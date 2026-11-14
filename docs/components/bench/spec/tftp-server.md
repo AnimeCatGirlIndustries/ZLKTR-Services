@@ -1,0 +1,106 @@
+# Relay TFTP service
+
+## Purpose
+
+Serve pinned boot artifacts from the relay and verify their contents after a real
+network transfer. The service is independent of the controller's boot selection.
+The [boot rehearsal](boot-rehearsal.md) owns the environment plan and its failure
+cases; the [utility image](utility-image.md) owns the RAM root and SSH checks.
+Measured transfers, input hashes and the reviewed startup-script evidence are
+in the [readiness record](../reference/tftp-readiness-2026-11-14.json).
+
+## Interfaces
+
+Source lives in [tools/relay-tftp/](../../../../tools/relay-tftp/).
+`dnsmasq.conf` defines the bench address, interface, service account and TFTP root.
+`xdj-tftp.init` is a separate OpenWrt procd service. It starts on relay boot and
+restarts on process failure. It does not use the router's dnsmasq UCI service.
+
+`prepare.py` validates the captured stock image, requires built-in Etnaviv in
+the supplied kernel configuration, and records the enabled Vivante device-tree
+nodes. It publishes five separately named files: stock uImage, utility zImage,
+hardware DT, emulator DT and utility initramfs. Names contain twelve SHA256 hex
+digits; the manifest and `SHA256SUMS` retain the full hashes and lengths.
+The utility parts are **not a U-Boot boot bundle**. The emulator DT is never a
+hardware boot input.
+
+From the repository root, after building the test kernel and utility root:
+
+```sh
+uv run python tools/relay-tftp/prepare.py \
+  --stock build/bench/boot-rehearsal/capture-final \
+  --kernel-dir build/kernel/test \
+  --initrd build/rootfs/utility/initramfs.cpio.gz \
+  --out build/bench/tftp-server/deploy-01
+tar -C build/bench/tftp-server/deploy-01 -cf - . | \
+  ssh casa-relay1 'umask 077; mkdir /tmp/xdj-tftp-stage && tar -xf - -C /tmp/xdj-tftp-stage'
+ssh casa-relay1 'sudo -n sh /tmp/xdj-tftp-stage/install.sh /tmp/xdj-tftp-stage'
+```
+
+Use fresh preparation, staging and check directories. Before installation,
+review the prepared config, manifest and `install.sh`. The installer checks the
+file hashes and dnsmasq syntax. It refuses different pre-existing service files
+or different contents at an already published filename. It installs only its
+own service/configuration and versioned artifacts. Existing DNS, DHCP, firewall
+and interface configuration are outside its scope.
+
+Check the service with `sudo -n ubus call service list '{"name":"xdj-tftp"}'`,
+`sudo -n netstat -ulnp` and `sudo -n logread -e dnsmasq` on the relay.
+Stop and disable it with `sudo -n /etc/init.d/xdj-tftp stop` and
+`sudo -n /etc/init.d/xdj-tftp disable`; the files remain available for inspection.
+
+## Behaviour
+
+Dnsmasq serves read-only TFTP on the configured LAN address. DNS is disabled,
+no DHCP range is supplied, and no router advertisement is enabled. It drops to
+the existing `dnsmasq` account. Secure TFTP mode requires served files to belong
+to that account. Block-size negotiation is disabled for a consistent 512-byte
+transfer with the vendor bootloader; at most four transfers run concurrently.
+Logs go through procd to the router's RAM log.
+These settings follow the [dnsmasq manual](https://dnsmasq.org/docs/dnsmasq-man.html).
+
+The boot filename must be the exact path in the prepared manifest. There is no
+mutable `latest` alias. Publishing an image does not change `bootcmd`, write a
+controller partition, or reboot either machine.
+
+## How it is checked
+
+```sh
+uv run python tests/e2e/relay_tftp/check.py \
+  --manifest build/bench/tftp-server/deploy-01/root/xdj/manifest-*.json \
+  --server 10.0.0.240 --controller root@10.0.0.162 \
+  --out build/bench/tftp-server/check-01 --boot-utility
+```
+
+The trusted manifest is local. The check fetches all five files from the real
+server with curl and compares full hashes and lengths. On the controller, it
+confirms `/dev/shm` is tmpfs, fetches each kernel separately into a fresh RAM
+directory with BusyBox TFTP, returns the bytes over SSH for hashing, and removes
+its temporary file. It compares the boot selection before and after. The
+controller need not have `sha256sum` installed.
+
+`--boot-utility` runs the seven utility SSH checks on the downloaded kernel,
+emulator DT and initramfs. QEMU starts Linux directly and supplies virtio
+networking. `--qemu` selects the executable; `--identity` selects the utility
+client's private key on the host. The key is never sent to the relay or guest.
+Each transfer is bounded by 90 seconds; the utility check by 180 seconds.
+`result.json` records hashes, lengths, durations, boot selection and the nested
+utility result, including failures.
+
+## Gaps
+
+- **Unverified:** U-Boot's FEC/RTL8309 path fetching from this service. The
+  emulator launcher attaches its network backend to virtio, which stock
+  U-Boot does not drive (`emulator.fec`). A Linux TFTP transfer cannot prove it.
+- **Unverified:** the utility's appended hardware DT, initramfs placement and
+  captured-U-Boot handoff (`bench.utility-handoff`, `kernel.boot-image`).
+- **Unverified:** physical reset-to-stock recovery after an interrupted or
+  failed nonredundant environment write (`bench.stock-tftp`, `bench.recovery`).
+  The [NAND fault rehearsals](../../emulator/notes/nand-plan.md#the-boot-rehearsals-nand-cases-on-the-models)
+  demonstrate that an erase failure can be reported as a successful save.
+  Defaults also omit the flag that prevents stock settings/GUI initialization
+  ([board reference](../../../boards/xdj-xz/boot-and-storage.md#text-configuration-and-supported-environment-tools),
+  `bench.stock-defaults`).
+- **Unverified:** physical Etnaviv binding and a 3D workload. Built-in driver
+  coverage and enabled hardware nodes are static checks, not rendering proof
+  (`bench.utility-gpu`, `emulator.gpu3d`).

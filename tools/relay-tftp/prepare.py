@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Prepare pinned TFTP files locally; never connects to a host.
+
+Procedure, artifact meanings and limits: docs/components/bench/spec/tftp-server.md.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+
+from unit_capture.stock_boot.bootenv import verify_capture
+from unit_capture.stock_boot.uboot_cpu import IMAGE_SHA256
+from kernel.dts.drivers import devices
+
+HERE = Path(__file__).resolve().parent
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stock', type=Path, required=True)
+    parser.add_argument('--kernel-dir', type=Path, required=True)
+    parser.add_argument('--initrd', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    if args.out.exists():
+        parser.error('--out must be new')
+    verify_capture(args.stock, IMAGE_SHA256)
+    config = (args.kernel_dir / 'config').read_text()
+    if 'CONFIG_DRM_ETNAVIV=y' not in config.splitlines():
+        parser.error('the utility kernel must have Etnaviv built in')
+    inputs = {
+        'stock-kernel': (args.stock / 'uImage-a', 'stock', '.uImage'),
+        'utility-kernel': (args.kernel_dir / 'zImage', 'utility-kernel', '.zImage'),
+        'hardware-tree': (args.kernel_dir / 'imx6q-xdj-xz.dtb', 'xz-hardware', '.dtb'),
+        'emulator-tree': (args.kernel_dir / 'imx6q-xdj-xz-emu.dtb', 'xz-emulator', '.dtb'),
+        'utility-root': (args.initrd, 'utility-root', '.cpio.gz'),
+    }
+    # Read all inputs before creating output. The stock file is the validated legacy
+    # image; the utility parts are separate and do not constitute a U-Boot boot bundle.
+    contents = {role: path.read_bytes() for role, (path, _, _) in inputs.items()}
+    gpus = {
+        role: [path for path, compatibles in devices(contents[role]) if 'vivante,gc' in compatibles]
+        for role in ('hardware-tree', 'emulator-tree')
+    }
+    if not gpus['hardware-tree'] or set(gpus['hardware-tree']) <= set(gpus['emulator-tree']):
+        parser.error('hardware tree must expose the additional Vivante cores disabled in the emulator')
+    root = args.out / 'root' / 'xdj'
+    root.mkdir(parents=True)
+    files = {}
+    for role, (_, prefix, suffix) in inputs.items():
+        data = contents[role]
+        sha = digest(data)
+        name = f'{prefix}-{sha[:12]}{suffix}'
+        (root / name).write_bytes(data)
+        files[role] = {'file': f'xdj/{name}', 'bytes': len(data), 'sha256': sha}
+    manifest = {
+        'files': files,
+        'kernel_version': (args.kernel_dir / 'version.txt').read_text().strip(),
+        'kernel_config_sha256': digest(config.encode()),
+        'stock_capture_manifest_sha256': digest((args.stock / 'manifest.json').read_bytes()),
+        'gpu': {'CONFIG_DRM_ETNAVIV': 'y', 'enabled_nodes': gpus},
+        'boundary': 'Utility components are separate zImage, DT and initramfs files. '
+                    'The emulator DT is never for a physical deck. '
+                    'Publication and transfer do not prove U-Boot handoff, physical boot or 3D rendering.',
+    }
+    data = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
+    manifest_name = f'manifest-{digest(data)[:12]}.json'
+    (root / manifest_name).write_bytes(data)
+    (args.out / 'SHA256SUMS').write_text(''.join(
+        f'{digest(path.read_bytes())}  xdj/{path.name}\n' for path in sorted(root.iterdir())))
+    for name in ('dnsmasq.conf', 'xdj-tftp.init', 'install.sh'):
+        shutil.copyfile(HERE / name, args.out / name)
+    print(f'Prepared {root}: {len(files)} images/components; manifest xdj/{manifest_name}')
+
+
+if __name__ == '__main__':
+    main()
