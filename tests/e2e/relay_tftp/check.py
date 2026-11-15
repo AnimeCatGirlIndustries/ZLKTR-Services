@@ -17,6 +17,7 @@ import sys
 import time
 
 from emulator import launch
+from tools.bench import hosts
 
 ROOT = Path(__file__).resolve().parents[3]
 TRANSFER_SECONDS = 90
@@ -38,13 +39,14 @@ def sha256(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', type=Path, required=True, help='trusted local prepared manifest')
-    parser.add_argument('--server', required=True, type=ipaddress.IPv4Address)
-    parser.add_argument('--controller', required=True, help='SSH target, e.g. root@10.0.0.162')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--boot-utility', action='store_true')
     parser.add_argument('--qemu', type=Path, default=launch.QEMU)
     parser.add_argument('--identity', type=Path)
     args = parser.parse_args()
+    bench = hosts.load()
+    args.server = ipaddress.IPv4Address(bench['BENCH_RELAY_ADDRESS'])
+    args.controller = bench['BENCH_UNIT_SSH']
     if args.out.exists():
         parser.error('--out must be new')
     manifest = json.loads(args.manifest.read_text())

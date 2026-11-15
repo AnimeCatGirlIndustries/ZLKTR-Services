@@ -12,7 +12,9 @@ in the [readiness record](../reference/tftp-readiness-2026-11-14.json).
 ## Interfaces
 
 Source lives in [tools/relay-tftp/](../../../../tools/relay-tftp/).
-`dnsmasq.conf` defines the bench address, interface, service account and TFTP root.
+`dnsmasq.conf` is a template: it defines the interface, service account and TFTP root,
+and `prepare.py` fills in the relay's address from the
+[bench hosts](README.md#bench-hosts).
 `xdj-tftp.init` is a separate OpenWrt procd service. It starts on relay boot and
 restarts on process failure. It does not use the router's dnsmasq UCI service.
 
@@ -27,14 +29,15 @@ hardware boot input.
 From the repository root, after building the test kernel and utility root:
 
 ```sh
+. ./.env
 uv run python tools/relay-tftp/prepare.py \
   --stock build/bench/boot-rehearsal/capture-final \
   --kernel-dir build/kernel/test \
   --initrd build/rootfs/utility/initramfs.cpio.gz \
   --out build/bench/tftp-server/deploy-01
 tar -C build/bench/tftp-server/deploy-01 -cf - . | \
-  ssh casa-relay1 'umask 077; mkdir /tmp/xdj-tftp-stage && tar -xf - -C /tmp/xdj-tftp-stage'
-ssh casa-relay1 'sudo -n sh /tmp/xdj-tftp-stage/install.sh /tmp/xdj-tftp-stage'
+  ssh "$BENCH_RELAY_SSH" 'umask 077; mkdir /tmp/xdj-tftp-stage && tar -xf - -C /tmp/xdj-tftp-stage'
+ssh "$BENCH_RELAY_SSH" 'sudo -n sh /tmp/xdj-tftp-stage/install.sh /tmp/xdj-tftp-stage'
 ```
 
 Use fresh preparation, staging and check directories. Before installation,
@@ -68,10 +71,10 @@ controller partition, or reboot either machine.
 ```sh
 uv run python tests/e2e/relay_tftp/check.py \
   --manifest build/bench/tftp-server/deploy-01/root/xdj/manifest-*.json \
-  --server 10.0.0.240 --controller root@10.0.0.162 \
   --out build/bench/tftp-server/check-01 --boot-utility
 ```
 
+The server and the controller come from the [bench hosts](README.md#bench-hosts).
 The trusted manifest is local. The check fetches all five files from the real
 server with curl and compares full hashes and lengths. On the controller, it
 confirms `/dev/shm` is tmpfs, fetches each kernel separately into a fresh RAM
