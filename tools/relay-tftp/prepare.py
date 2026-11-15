@@ -115,10 +115,10 @@ def main():
         'prepared_at': build_manifest.source(ROOT),
         'stock_capture_manifest_sha256': digest((args.stock / 'manifest.json').read_bytes()),
         **utility,
-        'boundary': 'The slot image is what a kernel slot holds; no unit has booted one over TFTP. '
-                    'Utility components are separate zImage, DT and initramfs files. '
-                    'The emulator DT is never for a physical deck. '
-                    'Publication and transfer do not prove U-Boot handoff, physical boot or 3D rendering.',
+        'boundary': ('The slot image is what a kernel slot holds; no unit has booted one over TFTP. ' if args.slot else '')
+                    + ('Utility components are separate zImage, DT and initramfs files. '
+                       'The emulator DT is never for a physical deck. ' if args.kernel_dir else '')
+                    + 'Publication and transfer do not prove U-Boot handoff or physical boot.',
     }
     data = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     manifest_name = f'manifest-{digest(data)[:12]}.json'
