@@ -9,12 +9,12 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 
 from unit_capture.stock_boot.bootenv import verify_capture
 from unit_capture.stock_boot.uboot_cpu import IMAGE_SHA256
 from images.slot import slotimg
 from kernel.dts.drivers import devices
+from tools.build import manifest as build_manifest
 from tools.bench import hosts
 
 HERE = Path(__file__).resolve().parent
@@ -25,11 +25,17 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source():
-    """The commit the checkout is at, and whether tracked files differ from it."""
-    def git(*args):
-        return subprocess.run(['git', '-C', str(ROOT), *args], check=True, capture_output=True, text=True).stdout
-    return {'commit': git('rev-parse', 'HEAD').strip(), 'modified': bool(git('status', '--porcelain', '--untracked-files=no').strip())}
+def built(record, build, path, data):
+    """Refuse a build input the build manifest does not name with exactly these bytes."""
+    try:
+        name = path.resolve().relative_to(build.resolve()).as_posix()
+    except ValueError:
+        raise SystemExit(f'{path} is not under {build}: build inputs come from the build the manifest records')
+    entries = [e for e in record['artifacts'] if e['path'] == name]
+    if not entries:
+        raise SystemExit(f'{name} is not in the build manifest')
+    if entries[0]['sha256'] != digest(data):
+        raise SystemExit(f'{name} differs from the build manifest: it was rebuilt since; run make manifest')
 
 
 def main():
@@ -39,6 +45,8 @@ def main():
     parser.add_argument('--initrd', type=Path, required=True)
     parser.add_argument('--slot', type=Path, help='a slot image (images/slot/slotimg.py) to publish as well; '
                         'it must fit what the stock environment reads of a slot')
+    parser.add_argument('--manifest', type=Path, default=ROOT / 'build' / 'manifest.json',
+                        help='the build manifest (tools/build/manifest.py) that names the build inputs')
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     if args.out.exists():
@@ -60,6 +68,14 @@ def main():
     if args.slot:
         inputs['slot-image'] = (args.slot, 'slot', '.img')
     contents = {role: path.read_bytes() for role, (path, _, _) in inputs.items()}
+    # every input but the stock capture is a build artifact: it must be the one the manifest names
+    if not args.manifest.is_file():
+        parser.error(f'{args.manifest} is missing: run make manifest after building')
+    record_bytes = args.manifest.read_bytes()
+    record = json.loads(record_bytes)
+    for role, (path, _, _) in inputs.items():
+        if role != 'stock-kernel':
+            built(record, args.manifest.parent, path, contents[role])
     if args.slot:
         # the image a kernel slot holds: kernel spec, The slot image
         if len(contents['slot-image']) > slotimg.SLOT_READ:
@@ -82,7 +98,9 @@ def main():
         files[role] = {'file': f'xdj/{name}', 'bytes': len(data), 'sha256': sha}
     manifest = {
         'files': files,
-        'source': source(),
+        'build': {'source': record['source'], 'kernel_compiler': record['kernel_compiler'],
+                  'manifest_sha256': digest(record_bytes)},
+        'prepared_at': build_manifest.source(ROOT),
         'kernel_version': (args.kernel_dir / 'version.txt').read_text().strip(),
         'kernel_config_sha256': digest(config.encode()),
         'stock_capture_manifest_sha256': digest((args.stock / 'manifest.json').read_bytes()),

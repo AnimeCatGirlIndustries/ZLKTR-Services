@@ -25,9 +25,14 @@ hardware DT, emulator DT and utility initramfs. With `--slot` it publishes a six
 [slot image](../../kernel/spec/README.md#the-slot-image) U-Boot would be given for our
 kernel; it is refused unless its checksums hold and it fits what the stock environment
 reads of a slot. Names contain twelve SHA256 hex digits; the manifest and `SHA256SUMS`
-retain the full hashes and lengths. The manifest's `source` records the commit the
-checkout was at and whether tracked files differed from it. That is where the
-preparation ran, not proof of what the inputs were built from.
+retain the full hashes and lengths.
+
+Every input except the stock capture must be an artifact the
+[build manifest](../../build/spec/README.md#the-build-manifest) names with exactly those
+bytes; a file outside `build/`, one the manifest does not list, or one rebuilt since is
+refused. The publication's manifest records the build under `build` (its `source`, the
+kernel compiler, the build manifest's SHA256) and, under `prepared_at`, the checkout the
+preparation ran in.
 The utility parts are **not a U-Boot boot bundle**. The emulator DT is never a
 hardware boot input.
 
@@ -103,8 +108,9 @@ utility result, including failures.
 
 ## Gaps
 
-- **Missing:** a record of the commit each published input was built from. The manifest
-  records only the checkout the preparation ran in (`bench.tftp-deploy`, `build.make`).
+- **Unverified:** that the build manifest's `source` is the commit the inputs were built
+  from. It is when `make build` wrote the manifest; nothing checks that it did
+  (`build.make`).
 - **Unverified:** a slot image fetched and started by U-Boot over TFTP, on the emulator or a
   unit (`emulator.fec`, `bench.tftp-boot`).
 - **Unverified:** that the service survives a firmware upgrade of the relay. The keep
