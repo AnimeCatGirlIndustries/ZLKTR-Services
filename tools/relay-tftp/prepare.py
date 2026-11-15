@@ -13,6 +13,7 @@ import shutil
 from unit_capture.stock_boot.bootenv import verify_capture
 from unit_capture.stock_boot.uboot_cpu import IMAGE_SHA256
 from kernel.dts.drivers import devices
+from tools.bench import hosts
 
 HERE = Path(__file__).resolve().parent
 
@@ -30,6 +31,7 @@ def main():
     args = parser.parse_args()
     if args.out.exists():
         parser.error('--out must be new')
+    relay_address = hosts.load()['BENCH_RELAY_ADDRESS']
     verify_capture(args.stock, IMAGE_SHA256)
     config = (args.kernel_dir / 'config').read_text()
     if 'CONFIG_DRM_ETNAVIV=y' not in config.splitlines():
@@ -74,7 +76,13 @@ def main():
     (root / manifest_name).write_bytes(data)
     (args.out / 'SHA256SUMS').write_text(''.join(
         f'{digest(path.read_bytes())}  xdj/{path.name}\n' for path in sorted(root.iterdir())))
-    for name in ('dnsmasq.conf', 'xdj-tftp.init', 'install.sh'):
+    # dnsmasq.conf is a template: the relay's address comes from .env (bench spec, Bench hosts)
+    template = (HERE / 'dnsmasq.conf').read_text()
+    config = template.replace('@BENCH_RELAY_ADDRESS@', relay_address)
+    if '@' in config or config == template:
+        parser.error('dnsmasq.conf: expected exactly the @BENCH_RELAY_ADDRESS@ placeholder')
+    (args.out / 'dnsmasq.conf').write_text(config)
+    for name in ('xdj-tftp.init', 'install.sh'):
         shutil.copyfile(HERE / name, args.out / name)
     print(f'Prepared {root}: {len(files)} images/components; manifest xdj/{manifest_name}')
 
