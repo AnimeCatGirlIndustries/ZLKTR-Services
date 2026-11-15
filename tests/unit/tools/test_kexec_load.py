@@ -5,17 +5,6 @@ import pytest
 from tools.bench import kexec_load
 
 
-def files(kernel='a', tree='b', root='c'):
-    return {'kernel': {'sha256': kernel}, 'tree': {'sha256': tree}, 'root': {'sha256': root}}
-
-
-def test_identity_names_all_three_files():
-    base = kexec_load.identity(files())
-    assert len(base) == 12 and base == kexec_load.identity(files())
-    assert len({base, kexec_load.identity(files(kernel='x')), kexec_load.identity(files(tree='x')),
-                kexec_load.identity(files(root='x'))}) == 4
-
-
 def test_command_line_replaces_earlier_identity_and_keeps_the_rest():
     running = 'console=ttymxc0,115200 rdinit=/init xzii.utility.address=192.0.2.2/24 xzii.trial=aaaaaaaaaaaa xzii.source=tftp'
     line = kexec_load.command_line(running, 'bbbbbbbbbbbb')
@@ -40,3 +29,13 @@ def test_built_refuses_unlisted_changed_and_stale(tmp_path):
             kexec_load.built(record, build, path, data)
     with pytest.raises(SystemExit):
         kexec_load.built({'artifacts': [entry]}, build, tmp_path / 'elsewhere', b'kernel')
+
+
+def test_one_identity_for_both_routes():
+    """The id a bundle writes into its tree is the id a kexec load of the same three files passes."""
+    from images import identity
+    from images.utility import bundle
+    assert kexec_load.image_id is identity.image_id is bundle.image_id
+    base = identity.image_id(b'k', b't', b'r')
+    assert len(base) == 12 and len({base, identity.image_id(b'x', b't', b'r'), identity.image_id(b'k', b'x', b'r'),
+                                    identity.image_id(b'k', b't', b'x')}) == 4

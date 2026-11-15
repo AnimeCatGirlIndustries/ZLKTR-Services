@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 
+from images.identity import WORD, image_id
 from tools.bench import hosts
 from tools.build import stamps
 
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Where the files go on the unit: its RAM scratch (images/utility/init.sh).
 STAGE = '/tmp/xzii-kexec'
 # The words this tool owns on the kernel command line; a U-Boot trial's marker does not outlive a kexec.
-OWNED = ('xzii.image=', 'xzii.source=', 'xzii.trial=')
+OWNED = (WORD, 'xzii.source=', 'xzii.trial=')
 SOURCE = 'xzii.source=kexec'
 ROLES = ('kernel', 'tree', 'root')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
@@ -40,15 +41,10 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def identity(files):
-    """The twelve hex digits that name this kernel, tree and root together."""
-    return sha256(json.dumps({role: files[role]['sha256'] for role in ROLES}, sort_keys=True).encode())[:12]
-
-
 def command_line(running, image):
     """The running kernel's command line with this load's identity in place of any earlier one."""
     kept = [word for word in running.split() if not word.startswith(OWNED)]
-    return ' '.join(kept + [f'xzii.image={image}', SOURCE])
+    return ' '.join(kept + [WORD + image, SOURCE])
 
 
 def redact(text):
@@ -153,7 +149,7 @@ def load(target, files, record, log=print):
             answer = target.run('cat /proc/cmdline', timeout=8, check=False)
         except subprocess.TimeoutExpired:
             continue
-        if answer.returncode == 0 and f'xzii.image={image}' in answer.stdout.decode(errors='replace').split():
+        if answer.returncode == 0 and WORD + image in answer.stdout.decode(errors='replace').split():
             record['seconds']['start'] = round(time.monotonic() - started, 1)
             record['after'] = {'uname': target.run('uname -a'), 'cmdline': redact(target.run('cat /proc/cmdline'))}
             return
@@ -163,7 +159,7 @@ def load(target, files, record, log=print):
 
 def run(target, files, build, out, do_load, log=print):
     """The whole procedure against any target; writes load.json under out. True when it did what was asked."""
-    record = {'image': identity(files), 'build': build, 'started': False, 'passed': False,
+    record = {'image': image_id(*(files[role]['data'] for role in ROLES)), 'build': build, 'started': False, 'passed': False,
               'files': {role: {'path': str(f['path']), 'bytes': f['bytes'], 'sha256': f['sha256']} for role, f in files.items()}}
     try:
         record['before'] = survey(target)
