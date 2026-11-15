@@ -34,8 +34,8 @@ uv run python tools/relay-tftp/prepare.py \
   --stock unit/bench/boot-rehearsal/capture-final \
   --kernel-dir build/kernel/test \
   --initrd build/rootfs/utility/initramfs.cpio.gz \
-  --out build/bench/tftp-server/deploy-01
-tar -C build/bench/tftp-server/deploy-01 -cf - . | \
+  --out build/tftp-server/deploy-01
+tar -C build/tftp-server/deploy-01 -cf - . | \
   ssh "$BENCH_RELAY_SSH" 'umask 077; mkdir /tmp/xdj-tftp-stage && tar -xf - -C /tmp/xdj-tftp-stage'
 ssh "$BENCH_RELAY_SSH" 'sudo -n sh /tmp/xdj-tftp-stage/install.sh /tmp/xdj-tftp-stage'
 ```
@@ -75,8 +75,8 @@ controller partition, or reboot either machine.
 
 ```sh
 uv run python tests/e2e/relay_tftp/check.py \
-  --manifest build/bench/tftp-server/deploy-01/root/xdj/manifest-*.json \
-  --out build/bench/tftp-server/check-01 --boot-utility
+  --manifest build/tftp-server/deploy-01/root/xdj/manifest-*.json \
+  --out .tmp/tftp-server/check-01 --boot-utility
 ```
 
 The server and the controller come from the [bench hosts](README.md#bench-hosts).
