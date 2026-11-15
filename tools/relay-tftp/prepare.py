@@ -9,17 +9,27 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
 
 from unit_capture.stock_boot.bootenv import verify_capture
 from unit_capture.stock_boot.uboot_cpu import IMAGE_SHA256
+from images.slot import slotimg
 from kernel.dts.drivers import devices
 from tools.bench import hosts
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def source():
+    """The commit the checkout is at, and whether tracked files differ from it."""
+    def git(*args):
+        return subprocess.run(['git', '-C', str(ROOT), *args], check=True, capture_output=True, text=True).stdout
+    return {'commit': git('rev-parse', 'HEAD').strip(), 'modified': bool(git('status', '--porcelain', '--untracked-files=no').strip())}
 
 
 def main():
@@ -27,6 +37,8 @@ def main():
     parser.add_argument('--stock', type=Path, required=True)
     parser.add_argument('--kernel-dir', type=Path, required=True)
     parser.add_argument('--initrd', type=Path, required=True)
+    parser.add_argument('--slot', type=Path, help='a slot image (images/slot/slotimg.py) to publish as well; '
+                        'it must fit what the stock environment reads of a slot')
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     if args.out.exists():
@@ -45,7 +57,14 @@ def main():
     }
     # Read all inputs before creating output. The stock file is the validated legacy
     # image; the utility parts are separate and do not constitute a U-Boot boot bundle.
+    if args.slot:
+        inputs['slot-image'] = (args.slot, 'slot', '.img')
     contents = {role: path.read_bytes() for role, (path, _, _) in inputs.items()}
+    if args.slot:
+        # the image a kernel slot holds: kernel spec, The slot image
+        if len(contents['slot-image']) > slotimg.SLOT_READ:
+            parser.error(f'the slot image is longer than the {slotimg.SLOT_READ} bytes the stock environment reads')
+        slotimg.unpack(contents['slot-image'])
     gpus = {
         role: [path for path, compatibles in devices(contents[role]) if 'vivante,gc' in compatibles]
         for role in ('hardware-tree', 'emulator-tree')
@@ -63,11 +82,13 @@ def main():
         files[role] = {'file': f'xdj/{name}', 'bytes': len(data), 'sha256': sha}
     manifest = {
         'files': files,
+        'source': source(),
         'kernel_version': (args.kernel_dir / 'version.txt').read_text().strip(),
         'kernel_config_sha256': digest(config.encode()),
         'stock_capture_manifest_sha256': digest((args.stock / 'manifest.json').read_bytes()),
         'gpu': {'CONFIG_DRM_ETNAVIV': 'y', 'enabled_nodes': gpus},
-        'boundary': 'Utility components are separate zImage, DT and initramfs files. '
+        'boundary': 'The slot image is what a kernel slot holds; no unit has booted one over TFTP. '
+                    'Utility components are separate zImage, DT and initramfs files. '
                     'The emulator DT is never for a physical deck. '
                     'Publication and transfer do not prove U-Boot handoff, physical boot or 3D rendering.',
     }

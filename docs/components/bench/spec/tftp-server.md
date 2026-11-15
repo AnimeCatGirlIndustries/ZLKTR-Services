@@ -21,8 +21,13 @@ restarts on process failure. It does not use the router's dnsmasq UCI service.
 `prepare.py` validates the captured stock image, requires built-in Etnaviv in
 the supplied kernel configuration, and records the enabled Vivante device-tree
 nodes. It publishes five separately named files: stock uImage, utility zImage,
-hardware DT, emulator DT and utility initramfs. Names contain twelve SHA256 hex
-digits; the manifest and `SHA256SUMS` retain the full hashes and lengths.
+hardware DT, emulator DT and utility initramfs. With `--slot` it publishes a sixth, the
+[slot image](../../kernel/spec/README.md#the-slot-image) U-Boot would be given for our
+kernel; it is refused unless its checksums hold and it fits what the stock environment
+reads of a slot. Names contain twelve SHA256 hex digits; the manifest and `SHA256SUMS`
+retain the full hashes and lengths. The manifest's `source` records the commit the
+checkout was at and whether tracked files differed from it. That is where the
+preparation ran, not proof of what the inputs were built from.
 The utility parts are **not a U-Boot boot bundle**. The emulator DT is never a
 hardware boot input.
 
@@ -34,6 +39,7 @@ uv run python tools/relay-tftp/prepare.py \
   --stock unit/bench/boot-rehearsal/capture-final \
   --kernel-dir build/kernel/test \
   --initrd build/rootfs/utility/initramfs.cpio.gz \
+  --slot build/slot/release/slot.img \
   --out build/tftp-server/deploy-01
 tar -C build/tftp-server/deploy-01 -cf - . | \
   ssh "$BENCH_RELAY_SSH" 'umask 077; mkdir /tmp/xdj-tftp-stage && tar -xf - -C /tmp/xdj-tftp-stage'
@@ -80,7 +86,7 @@ uv run python tests/e2e/relay_tftp/check.py \
 ```
 
 The server and the controller come from the [bench hosts](README.md#bench-hosts).
-The trusted manifest is local. The check fetches all five files from the real
+The trusted manifest is local. The check fetches every file of the manifest from the real
 server with curl and compares full hashes and lengths. On the controller, it
 confirms `/dev/shm` is tmpfs, fetches each kernel separately into a fresh RAM
 directory with BusyBox TFTP, returns the bytes over SSH for hashing, and removes
@@ -97,6 +103,10 @@ utility result, including failures.
 
 ## Gaps
 
+- **Missing:** a record of the commit each published input was built from. The manifest
+  records only the checkout the preparation ran in (`bench.tftp-deploy`, `build.make`).
+- **Unverified:** a slot image fetched and started by U-Boot over TFTP, on the emulator or a
+  unit (`emulator.fec`, `bench.tftp-boot`).
 - **Unverified:** that the service survives a firmware upgrade of the relay. The keep
   list names its files (`sysupgrade -l` shows them); no upgrade has been run.
 - **Unverified:** U-Boot's FEC/RTL8309 path fetching from this service. The
