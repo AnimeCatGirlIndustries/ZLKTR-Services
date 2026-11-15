@@ -92,6 +92,17 @@ file on the relay differs from the prepared one, or when the service is not runn
 Changing the service's own files is not something a publication does. A change on the
 relay is made with the owner's agreement; reading it is not restricted.
 
+### The unit's selection
+
+A unit with the [standing selection](boot-rehearsal.md#the-standing-selection) asks for one
+fixed name, `xdj/boot.img`. Publications stay as they are: files named by hash, added and
+never changed. `deploy.py --select` makes `xdj/boot.img` a hard link to the slot image of a
+publication already on the relay and writes `xdj/boot.json` beside it (the manifest, the
+file, its hash and length); each is put in place by rename, so a reader gets the old file or
+the new one. It then reads the name back and fetches it over TFTP. Publishing and selecting
+are separate steps, each agreed with the owner; rolling back is selecting the earlier
+publication. `select.json` under `--out` records what was selected and what was there before.
+
 A slot image is published only after that exact file has passed, on the emulator against
 a unit's stock boot capture: `images/slot/slotimg.py` (its checksums, and that it fits what
 the stock environment reads), the release chain check
@@ -167,7 +178,9 @@ utility result, including failures.
   anything under `build/kernel/<variant>/`, a device tree, or `devices()` in
   `kernel/dts/drivers.py`, which the preparation reads.
 - **No pointer to the newest publication on the server.** Which publication a commit of
-  the repository means is recorded in the repository, as a publication record.
+  the repository means is recorded in the repository, as a publication record. The one
+  mutable name, `xdj/boot.img`, is the unit's selection, not the newest publication (the
+  owner, 2026-11-15: TFTP boot is to be the unit's standing selection).
 
 ## Gaps
 
@@ -182,6 +195,8 @@ utility result, including failures.
 - **Unverified:** `deploy.py --publish`. Its reading and comparing run against the relay;
   its staging, installing and checking have not been run through the tool (the
   publication of 2026-11-15 was made with the three commands above, by hand).
+- **Unverified:** `deploy.py --select` on the relay, and that the service's secure mode
+  serves a hard-linked name; no unit has fetched `xdj/boot.img`.
 - **Missing:** an explicit way to change the service's own files; removal of old
   publications (`bench.tftp-deploy`).
 - **Not enforced:** the checks a slot image passes before it is published. They are run
