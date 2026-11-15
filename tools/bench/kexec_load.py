@@ -75,7 +75,13 @@ class Target:
         return ['ssh'] + SSH_OPTIONS + ['-o', f'UserKnownHostsFile={self.out / f"known_hosts-{self.boot}"}'] + self.destination
 
     def run(self, command, data=None, timeout=COMMAND_SECONDS, check=True):
-        result = subprocess.run(self.ssh() + [command], input=data, capture_output=True, timeout=timeout)
+        try:
+            result = subprocess.run(self.ssh() + [command], input=data, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if check:
+                raise
+            # a probe of a machine that is not up yet: no answer is an answer
+            return subprocess.CompletedProcess(command, 255, b'', b'')
         if check and result.returncode:
             raise RuntimeError(f'on the unit, `{command}` failed: {result.stderr.decode(errors="replace").strip()}')
         return result.stdout.decode(errors='replace').strip() if check else result
@@ -145,10 +151,7 @@ def load(target, files, record, log=print):
     deadline = started + START_SECONDS
     while time.monotonic() < deadline:
         time.sleep(1)
-        try:
-            answer = target.run('cat /proc/cmdline', timeout=8, check=False)
-        except subprocess.TimeoutExpired:
-            continue
+        answer = target.run('cat /proc/cmdline', timeout=8, check=False)
         if answer.returncode == 0 and WORD + image in answer.stdout.decode(errors='replace').split():
             record['seconds']['start'] = round(time.monotonic() - started, 1)
             record['after'] = {'uname': target.run('uname -a'), 'cmdline': redact(target.run('cat /proc/cmdline'))}
