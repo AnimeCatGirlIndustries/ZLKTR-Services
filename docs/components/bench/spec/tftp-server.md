@@ -14,7 +14,7 @@ serves now is in the [publication record](../reference/tftp-publication-2026-11-
 
 Source lives in [tools/relay-tftp/](../../../../tools/relay-tftp/).
 `dnsmasq.conf` is a template: it defines the interface, service account and TFTP root,
-and `prepare.py` fills in the relay's address from the
+and `prepare.py` fills in the relay's two addresses from the
 [bench hosts](README.md#bench-hosts).
 `xdj-tftp.init` is a separate OpenWrt procd service. It starts on relay boot and
 restarts on process failure. It does not use the router's dnsmasq UCI service.
@@ -94,7 +94,14 @@ relay is made with the owner's agreement; reading it is not restricted.
 
 ## Behaviour
 
-Dnsmasq serves read-only TFTP on the configured LAN address. DNS is disabled,
+Dnsmasq serves read-only TFTP on two addresses of the relay's bridge. `BENCH_RELAY_ADDRESS`
+is the relay's DHCP lease on the home network, which the bench computer uses.
+`BENCH_TFTP_ADDRESS` is a fixed address in a private bench subnet, defined on the relay
+as the static interface `bench` on its bridge; a boot loader is given this one, with
+`BENCH_TFTP_CLIENT` as its own address. The relay's vendor firmware releases the DHCP
+lease whenever a port's link comes up, the unit's included, so the leased address is
+not there when a boot loader starts its network; the fixed one is
+([findings](../notes/relay-address-release-2026-11-15.md)). DNS is disabled,
 no DHCP range is supplied, and no router advertisement is enabled. It drops to
 the existing `dnsmasq` account. Secure TFTP mode requires served files to belong
 to that account. Block-size negotiation is disabled for a consistent 512-byte
@@ -135,6 +142,11 @@ utility result, including failures.
 
 ## Gaps
 
+- **Unverified:** a boot loader fetching over the fixed bench address. The address
+  serves a client on the relay itself; no unit and no U-Boot has used it.
+- **Unverified:** that the vendor's lease release leaves the fixed address in place on a
+  live link-up of the unit's port. It follows from how the address is defined; it has
+  not been watched.
 - **To measure:** why a transfer to the bench computer runs at about 60 to 80 kB a second
   (3.9 MB in 50 s, 4.4 MB in 71 s on 2026-11-15) against the check's 90-second limit per
   file: the 512-byte blocks, the bench computer's wireless link, or the relay.

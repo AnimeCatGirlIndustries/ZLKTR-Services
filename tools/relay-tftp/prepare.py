@@ -55,7 +55,7 @@ def main():
         parser.error('--kernel-dir and --initrd go together: they are the utility set')
     if not (args.kernel_dir or args.slot):
         parser.error('nothing of ours to publish: give --slot, the utility set, or both')
-    relay_address = hosts.load()['BENCH_RELAY_ADDRESS']
+    bench = hosts.load()
     verify_capture(args.stock, IMAGE_SHA256)
     inputs = {'stock-kernel': (args.stock / 'uImage-a', 'stock', '.uImage')}
     if args.kernel_dir:
@@ -127,9 +127,13 @@ def main():
         f'{digest(path.read_bytes())}  xdj/{path.name}\n' for path in sorted(root.iterdir())))
     # dnsmasq.conf is a template: the relay's address comes from .env (bench spec, Bench hosts)
     template = (HERE / 'dnsmasq.conf').read_text()
-    config = template.replace('@BENCH_RELAY_ADDRESS@', relay_address)
-    if '@' in config or config == template:
-        parser.error('dnsmasq.conf: expected exactly the @BENCH_RELAY_ADDRESS@ placeholder')
+    config = template
+    for name in ('BENCH_RELAY_ADDRESS', 'BENCH_TFTP_ADDRESS'):
+        if config.count(f'@{name}@') != 1:
+            parser.error(f'dnsmasq.conf: expected the @{name}@ placeholder once')
+        config = config.replace(f'@{name}@', bench[name])
+    if '@' in config:
+        parser.error('dnsmasq.conf: a placeholder is left unfilled')
     (args.out / 'dnsmasq.conf').write_text(config)
     for name in ('xdj-tftp.init', 'install.sh'):
         shutil.copyfile(HERE / name, args.out / name)
