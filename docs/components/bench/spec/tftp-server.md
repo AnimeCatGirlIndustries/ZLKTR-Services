@@ -155,9 +155,11 @@ utility result, including failures.
   publication of 2026-11-15 was made with the three commands above, by hand).
 - **Missing:** an explicit way to change the service's own files; removal of old
   publications (`bench.tftp-deploy`).
-- **Unverified:** that the build manifest's `source` is the commit the inputs were built
-  from. It is when `make build` wrote the manifest; nothing checks that it did
-  (`build.make`).
+- **Not checked:** that an input was built from the commit the build manifest's `source`
+  names. The manifest gives each artifact the
+  [state](../../build/spec/README.md#the-steps-and-their-stamps) of the build that left it;
+  the preparation does not read it yet, so it takes a stale or unrecorded artifact
+  (`build.stamps`).
 - **Unverified:** a slot image fetched and started by U-Boot over TFTP, on the emulator or a
   unit (`emulator.fec`, `bench.tftp-boot`).
 - **Unverified:** that the service survives a firmware upgrade of the relay. The keep
