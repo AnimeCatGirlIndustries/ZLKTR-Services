@@ -69,6 +69,29 @@ Check the service with `sudo -n ubus call service list '{"name":"xdj-tftp"}'`,
 Stop and disable it with `sudo -n /etc/init.d/xdj-tftp stop` and
 `sudo -n /etc/init.d/xdj-tftp disable`; the files remain available for inspection.
 
+### Deploying
+
+`deploy.py` compares a prepared directory with what the relay holds and, only with
+`--publish`, puts it there. It never contacts the unit.
+
+```sh
+uv run tools/relay-tftp/deploy.py --prepared build/tftp-server/deploy-01
+uv run tools/relay-tftp/deploy.py --prepared build/tftp-server/deploy-01 --publish --out .tmp/tftp-server/deploy-01
+```
+
+Without `--publish` it reads the relay (the hash of every served file, of the service's two
+files, and the service's process) and prints, per file, `add` or `same`. With `--publish`
+it then stages the directory in a fresh directory in the relay's RAM, runs `install.sh`,
+reads the relay again to confirm every prepared file is there with its hash, and runs the
+transfer check below without `--controller`. `deploy.json` under `--out` records what was
+added, the service's process before and after, and the check's result.
+
+It refuses, before changing anything, when the prepared directory fails its own
+`SHA256SUMS`, when a served name is on the relay with other contents, when either service
+file on the relay differs from the prepared one, or when the service is not running.
+Changing the service's own files is not something a publication does. A change on the
+relay is made with the owner's agreement; reading it is not restricted.
+
 ## Behaviour
 
 Dnsmasq serves read-only TFTP on the configured LAN address. DNS is disabled,
@@ -115,8 +138,11 @@ utility result, including failures.
 - **To measure:** why a transfer to the bench computer runs at about 60 to 80 kB a second
   (3.9 MB in 50 s, 4.4 MB in 71 s on 2026-11-15) against the check's 90-second limit per
   file: the 512-byte blocks, the bench computer's wireless link, or the relay.
-- **Missing:** one command for stage, install and check; an explicit way to change the
-  service's own files; removal of old publications (`bench.tftp-deploy`).
+- **Unverified:** `deploy.py --publish`. Its reading and comparing run against the relay;
+  its staging, installing and checking have not been run through the tool (the
+  publication of 2026-11-15 was made with the three commands above, by hand).
+- **Missing:** an explicit way to change the service's own files; removal of old
+  publications (`bench.tftp-deploy`).
 - **Unverified:** that the build manifest's `source` is the commit the inputs were built
   from. It is when `make build` wrote the manifest; nothing checks that it did
   (`build.make`).

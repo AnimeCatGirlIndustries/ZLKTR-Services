@@ -1,0 +1,46 @@
+import hashlib
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+# tools/relay-tftp is not a package name Python can import; load the script by path
+SCRIPT = Path(__file__).resolve().parents[3] / 'tools' / 'relay-tftp' / 'deploy.py'
+spec = importlib.util.spec_from_file_location('relay_deploy', SCRIPT)
+deploy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(deploy)
+
+SERVICE = {'dnsmasq.conf': 'c1', 'xdj-tftp.init': 'i1'}
+ON_RELAY = {'/etc/xdj-tftp.conf': 'c1', '/etc/init.d/xdj-tftp': 'i1'}
+
+
+def prepared(**served):
+    return {'served': served, 'service': SERVICE}
+
+
+def test_new_files_are_added_and_identical_ones_left():
+    add, same, refuse = deploy.compare(prepared(**{'xdj/a': '1', 'xdj/b': '2'}), ON_RELAY | {'xdj/a': '1', 'xdj/old': '9'})
+    assert (add, same, refuse) == (['xdj/b'], ['xdj/a'], [])
+
+
+def test_a_published_name_with_other_contents_is_refused():
+    _, _, refuse = deploy.compare(prepared(**{'xdj/a': '1'}), ON_RELAY | {'xdj/a': 'other'})
+    assert refuse == ['xdj/a is on the relay with different contents']
+
+
+def test_a_different_or_missing_service_file_is_refused():
+    _, _, refuse = deploy.compare(prepared(), {'/etc/xdj-tftp.conf': 'changed'})
+    assert len(refuse) == 2 and 'separate, reviewed step' in refuse[0] and 'not installed' in refuse[1]
+
+
+def test_a_prepared_directory_is_checked_against_its_sums(tmp_path):
+    (tmp_path / 'root' / 'xdj').mkdir(parents=True)
+    for name in deploy.SERVICE_FILES:
+        (tmp_path / name).write_bytes(b'service')
+    (tmp_path / 'root' / 'xdj' / 'manifest-1.json').write_bytes(b'{}')
+    good = hashlib.sha256(b'{}').hexdigest()
+    (tmp_path / 'SHA256SUMS').write_text(f'{good}  xdj/manifest-1.json\n')
+    assert deploy.load(tmp_path)['served'] == {'xdj/manifest-1.json': good}
+    (tmp_path / 'root' / 'xdj' / 'manifest-1.json').write_bytes(b'{ }')
+    with pytest.raises(SystemExit):
+        deploy.load(tmp_path)
