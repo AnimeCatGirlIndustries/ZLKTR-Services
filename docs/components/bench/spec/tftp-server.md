@@ -18,13 +18,13 @@ and `prepare.py` fills in the relay's address from the
 `xdj-tftp.init` is a separate OpenWrt procd service. It starts on relay boot and
 restarts on process failure. It does not use the router's dnsmasq UCI service.
 
-`prepare.py` validates the captured stock image, requires built-in Etnaviv in
-the supplied kernel configuration, and records the enabled Vivante device-tree
-nodes. It publishes five separately named files: stock uImage, utility zImage,
-hardware DT, emulator DT and utility initramfs. With `--slot` it publishes a sixth, the
+`prepare.py` validates the captured stock image and always publishes it. Of ours it
+publishes what it is given, at least one of two sets. `--slot` is the
 [slot image](../../kernel/spec/README.md#the-slot-image) U-Boot would be given for our
 kernel; it is refused unless its checksums hold and it fits what the stock environment
-reads of a slot. Names contain twelve SHA256 hex digits; the manifest and `SHA256SUMS`
+reads of a slot. `--kernel-dir` with `--initrd` is the utility set, four separately named
+files (utility zImage, hardware DT, emulator DT, utility initramfs); it requires built-in
+Etnaviv in the kernel configuration and records the enabled Vivante device-tree nodes. Names contain twelve SHA256 hex digits; the manifest and `SHA256SUMS`
 retain the full hashes and lengths.
 
 Every input except the stock capture must be an artifact the
@@ -98,7 +98,7 @@ directory with BusyBox TFTP, returns the bytes over SSH for hashing, and removes
 its temporary file. It compares the boot selection before and after. The
 controller need not have `sha256sum` installed.
 
-`--boot-utility` runs the seven utility SSH checks on the downloaded kernel,
+`--boot-utility`, for a publication that holds the utility set, runs the seven utility SSH checks on the downloaded kernel,
 emulator DT and initramfs. QEMU starts Linux directly and supplies virtio
 networking. `--qemu` selects the executable; `--identity` selects the utility
 client's private key on the host. The key is never sent to the relay or guest.

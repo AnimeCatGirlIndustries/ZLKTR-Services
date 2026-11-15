@@ -41,8 +41,8 @@ def built(record, build, path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stock', type=Path, required=True)
-    parser.add_argument('--kernel-dir', type=Path, required=True)
-    parser.add_argument('--initrd', type=Path, required=True)
+    parser.add_argument('--kernel-dir', type=Path, help='the utility set: a kernel build directory; needs --initrd')
+    parser.add_argument('--initrd', type=Path, help='the utility set: its root image; needs --kernel-dir')
     parser.add_argument('--slot', type=Path, help='a slot image (images/slot/slotimg.py) to publish as well; '
                         'it must fit what the stock environment reads of a slot')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'build' / 'manifest.json',
@@ -51,18 +51,23 @@ def main():
     args = parser.parse_args()
     if args.out.exists():
         parser.error('--out must be new')
+    if bool(args.kernel_dir) != bool(args.initrd):
+        parser.error('--kernel-dir and --initrd go together: they are the utility set')
+    if not (args.kernel_dir or args.slot):
+        parser.error('nothing of ours to publish: give --slot, the utility set, or both')
     relay_address = hosts.load()['BENCH_RELAY_ADDRESS']
     verify_capture(args.stock, IMAGE_SHA256)
-    config = (args.kernel_dir / 'config').read_text()
-    if 'CONFIG_DRM_ETNAVIV=y' not in config.splitlines():
-        parser.error('the utility kernel must have Etnaviv built in')
-    inputs = {
-        'stock-kernel': (args.stock / 'uImage-a', 'stock', '.uImage'),
-        'utility-kernel': (args.kernel_dir / 'zImage', 'utility-kernel', '.zImage'),
-        'hardware-tree': (args.kernel_dir / 'imx6q-xdj-xz.dtb', 'xz-hardware', '.dtb'),
-        'emulator-tree': (args.kernel_dir / 'imx6q-xdj-xz-emu.dtb', 'xz-emulator', '.dtb'),
-        'utility-root': (args.initrd, 'utility-root', '.cpio.gz'),
-    }
+    inputs = {'stock-kernel': (args.stock / 'uImage-a', 'stock', '.uImage')}
+    if args.kernel_dir:
+        config = (args.kernel_dir / 'config').read_text()
+        if 'CONFIG_DRM_ETNAVIV=y' not in config.splitlines():
+            parser.error('the utility kernel must have Etnaviv built in')
+        inputs |= {
+            'utility-kernel': (args.kernel_dir / 'zImage', 'utility-kernel', '.zImage'),
+            'hardware-tree': (args.kernel_dir / 'imx6q-xdj-xz.dtb', 'xz-hardware', '.dtb'),
+            'emulator-tree': (args.kernel_dir / 'imx6q-xdj-xz-emu.dtb', 'xz-emulator', '.dtb'),
+            'utility-root': (args.initrd, 'utility-root', '.cpio.gz'),
+        }
     # Read all inputs before creating output. The stock file is the validated legacy
     # image; the utility parts are separate and do not constitute a U-Boot boot bundle.
     if args.slot:
@@ -81,12 +86,19 @@ def main():
         if len(contents['slot-image']) > slotimg.SLOT_READ:
             parser.error(f'the slot image is longer than the {slotimg.SLOT_READ} bytes the stock environment reads')
         slotimg.unpack(contents['slot-image'])
-    gpus = {
-        role: [path for path, compatibles in devices(contents[role]) if 'vivante,gc' in compatibles]
-        for role in ('hardware-tree', 'emulator-tree')
-    }
-    if not gpus['hardware-tree'] or set(gpus['hardware-tree']) <= set(gpus['emulator-tree']):
-        parser.error('hardware tree must expose the additional Vivante cores disabled in the emulator')
+    utility = {}
+    if args.kernel_dir:
+        gpus = {
+            role: [path for path, compatibles in devices(contents[role]) if 'vivante,gc' in compatibles]
+            for role in ('hardware-tree', 'emulator-tree')
+        }
+        if not gpus['hardware-tree'] or set(gpus['hardware-tree']) <= set(gpus['emulator-tree']):
+            parser.error('hardware tree must expose the additional Vivante cores disabled in the emulator')
+        utility = {
+            'kernel_version': (args.kernel_dir / 'version.txt').read_text().strip(),
+            'kernel_config_sha256': digest(config.encode()),
+            'gpu': {'CONFIG_DRM_ETNAVIV': 'y', 'enabled_nodes': gpus},
+        }
     root = args.out / 'root' / 'xdj'
     root.mkdir(parents=True)
     files = {}
@@ -101,10 +113,8 @@ def main():
         'build': {'source': record['source'], 'kernel_compiler': record['kernel_compiler'],
                   'manifest_sha256': digest(record_bytes)},
         'prepared_at': build_manifest.source(ROOT),
-        'kernel_version': (args.kernel_dir / 'version.txt').read_text().strip(),
-        'kernel_config_sha256': digest(config.encode()),
         'stock_capture_manifest_sha256': digest((args.stock / 'manifest.json').read_bytes()),
-        'gpu': {'CONFIG_DRM_ETNAVIV': 'y', 'enabled_nodes': gpus},
+        **utility,
         'boundary': 'The slot image is what a kernel slot holds; no unit has booted one over TFTP. '
                     'Utility components are separate zImage, DT and initramfs files. '
                     'The emulator DT is never for a physical deck. '
