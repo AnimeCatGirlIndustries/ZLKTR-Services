@@ -7,7 +7,8 @@ network transfer. The service is independent of the controller's boot selection.
 The [boot rehearsal](boot-rehearsal.md) owns the environment plan and its failure
 cases; the [utility image](utility-image.md) owns the RAM root and SSH checks.
 Measured transfers, input hashes and the reviewed startup-script evidence are
-in the [readiness record](../reference/tftp-readiness-2026-11-14.json).
+in the [readiness record](../reference/tftp-readiness-2026-11-14.json); what the relay
+serves now is in the [publication record](../reference/tftp-publication-2026-11-15.json).
 
 ## Interfaces
 
@@ -87,15 +88,18 @@ controller partition, or reboot either machine.
 ```sh
 uv run python tests/e2e/relay_tftp/check.py \
   --manifest build/tftp-server/deploy-01/root/xdj/manifest-*.json \
-  --out .tmp/tftp-server/check-01 --boot-utility
+  --out .tmp/tftp-server/check-01 [--controller] [--boot-utility]
 ```
 
 The server and the controller come from the [bench hosts](README.md#bench-hosts).
 The trusted manifest is local. The check fetches every file of the manifest from the real
-server with curl and compares full hashes and lengths. On the controller, it
-confirms `/dev/shm` is tmpfs, fetches each kernel separately into a fresh RAM
+server with curl and compares full hashes and lengths. Nothing connects to the unit unless
+`--controller` is given. With it, on the controller, it
+confirms `/dev/shm` is tmpfs, fetches each image a unit would load (stock kernel, utility
+kernel, slot image, whichever the manifest holds) separately into a fresh RAM
 directory with BusyBox TFTP, returns the bytes over SSH for hashing, and removes
-its temporary file. It compares the boot selection before and after. The
+its temporary file. It compares the boot selection before and after. It puts a
+temporary file in the unit's RAM, so it is run with the owner's agreement. The
 controller need not have `sha256sum` installed.
 
 `--boot-utility`, for a publication that holds the utility set, runs the seven utility SSH checks on the downloaded kernel,
@@ -108,6 +112,11 @@ utility result, including failures.
 
 ## Gaps
 
+- **To measure:** why a transfer to the bench computer runs at about 60 to 80 kB a second
+  (3.9 MB in 50 s, 4.4 MB in 71 s on 2026-11-15) against the check's 90-second limit per
+  file: the 512-byte blocks, the bench computer's wireless link, or the relay.
+- **Missing:** one command for stage, install and check; an explicit way to change the
+  service's own files; removal of old publications (`bench.tftp-deploy`).
 - **Unverified:** that the build manifest's `source` is the commit the inputs were built
   from. It is when `make build` wrote the manifest; nothing checks that it did
   (`build.make`).
