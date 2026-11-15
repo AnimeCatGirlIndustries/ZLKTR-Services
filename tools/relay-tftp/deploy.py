@@ -4,6 +4,7 @@
 
     uv run tools/relay-tftp/deploy.py --prepared DIR            # read the relay, print what would change
     uv run tools/relay-tftp/deploy.py --prepared DIR --publish  # stage, install, read back, transfer check
+    uv run tools/relay-tftp/deploy.py --prepared DIR --select   # make the published slot image the one the unit asks for
 
 Without --publish nothing on the relay changes. The unit is never contacted.
 Procedure, refusals and limits: docs/components/bench/spec/tftp-server.md, "Deploying".
@@ -34,6 +35,38 @@ for f in xdj/*; do [ -f "$f" ] && sha256sum "$f"; done
 sha256sum {' '.join(SERVICE_FILES.values())}
 echo "pid $(ubus call service list '{{"name":"{SERVICE}"}}' | sed -n 's/.*"pid": \\([0-9]*\\).*/\\1/p' | head -n 1)"
 '''
+
+
+# The one name a unit with the standing selection asks for, and the record beside it of which
+# publication it is (bench spec, TFTP server, "The unit's selection").
+SELECTED = 'xdj/boot.img'
+SELECTION = 'xdj/boot.json'
+
+
+def select_script(slot, selection):
+    """What runs on the relay to point the fixed name at a published slot image: a hard link and a
+    record, each put in place by rename, so a reader gets the old file or the new one, never a part."""
+    record = shlex.quote(json.dumps(selection, sort_keys=True))
+    return f'''set -eu
+cd {RELAY_ROOT}
+test -f {shlex.quote(slot)}
+ln -f {shlex.quote(slot)} {SELECTED}.new
+mv -f {SELECTED}.new {SELECTED}
+umask 022
+printf '%s\\n' {record} > {SELECTION}.new
+chown dnsmasq:dnsmasq {SELECTION}.new
+chmod 444 {SELECTION}.new
+mv -f {SELECTION}.new {SELECTION}
+'''
+
+
+def selection_of(prepared):
+    """What boot.json says for a prepared publication: its manifest and its slot image."""
+    manifest = json.loads(prepared['manifest'].read_text())
+    slot = manifest['files'].get('slot-image')
+    if not slot:
+        raise SystemExit('the prepared publication holds no slot image to select')
+    return {'manifest': 'xdj/' + prepared['manifest'].name, 'file': slot['file'], 'sha256': slot['sha256'], 'bytes': slot['bytes']}
 
 
 def sha256(data):
@@ -90,10 +123,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepared', type=Path, required=True, help='a directory made by prepare.py')
     parser.add_argument('--publish', action='store_true', help='change the relay; without it only read and report')
-    parser.add_argument('--out', type=Path, help='with --publish: a new directory for the record and the transfer check')
+    parser.add_argument('--select', action='store_true', help='change the relay: point the unit\'s fixed name at this '
+                        'publication\'s slot image, which must already be published')
+    parser.add_argument('--out', type=Path, help='with --publish or --select: a new directory for the record')
     args = parser.parse_args()
-    if args.publish and (not args.out or args.out.exists()):
-        parser.error('--publish needs --out, a new directory')
+    if args.publish and args.select:
+        parser.error('publish, then select: two steps, each agreed with the owner')
+    if (args.publish or args.select) and (not args.out or args.out.exists()):
+        parser.error('--publish and --select need --out, a new directory')
     prepared = load(args.prepared)
     bench = hosts.load()
     ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', bench['BENCH_RELAY_SSH']]
@@ -106,8 +143,36 @@ def main():
     for reason in refuse:
         print(f'REFUSED: {reason}', file=sys.stderr)
     print(f'service {SERVICE}: ' + (f'running, pid {pid}' if pid else 'not running'))
+    selected = held.get(SELECTED)
+    print(f'selected {SELECTED}: ' + (next((name for name, digest in sorted(held.items())
+                                             if digest == selected and name not in (SELECTED,)), 'no published file')
+                                       if selected else 'nothing'))
     if refuse or not pid:
         return 1
+    if args.select:
+        selection = selection_of(prepared)
+        if add or held.get(selection['file']) != selection['sha256']:
+            print('REFUSED: the publication is not on the relay yet; publish it first', file=sys.stderr)
+            return 1
+        args.out.mkdir(parents=True)
+        record = {'selected': selection, 'previous_sha256': selected, 'passed': False}
+        try:
+            subprocess.run(ssh + ['sudo -n sh -s'], input=select_script(selection['file'], selection).encode(), check=True, timeout=SSH_SECONDS)
+            held, _ = relay_state(ssh)
+            if held.get(SELECTED) != selection['sha256']:
+                raise RuntimeError(f'{SELECTED} does not read back as the selected image')
+            fetched = subprocess.run(['curl', '-sS', '--max-time', '120', f'tftp://{bench["BENCH_RELAY_ADDRESS"]}/{SELECTED}'],
+                                     capture_output=True, check=True).stdout
+            if sha256(fetched) != selection['sha256']:
+                raise RuntimeError(f'{SELECTED} fetched over TFTP is not the selected image')
+            record['passed'] = True
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            record['error'] = str(error)
+            print(f'FAIL {error}', file=sys.stderr)
+        finally:
+            (args.out / 'select.json').write_text(json.dumps(record, indent=2) + '\n')
+        print(('selected and fetched: ' if record['passed'] else 'NOT complete: ') + f'{SELECTED} -> {selection["file"]}; record in {args.out}/select.json')
+        return 0 if record['passed'] else 1
     if not args.publish:
         print('nothing changed on the relay (no --publish)')
         return 0

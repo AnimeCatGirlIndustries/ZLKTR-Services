@@ -44,3 +44,12 @@ def test_a_prepared_directory_is_checked_against_its_sums(tmp_path):
     (tmp_path / 'root' / 'xdj' / 'manifest-1.json').write_bytes(b'{ }')
     with pytest.raises(SystemExit):
         deploy.load(tmp_path)
+
+
+def test_select_script_links_and_records_by_rename():
+    script = deploy.select_script('xdj/slot-abc.img', {'file': 'xdj/slot-abc.img', 'sha256': 'abc'})
+    lines = script.splitlines()
+    assert 'ln -f xdj/slot-abc.img xdj/boot.img.new' in lines and 'mv -f xdj/boot.img.new xdj/boot.img' in lines
+    assert 'mv -f xdj/boot.json.new xdj/boot.json' in lines
+    assert lines.index('test -f xdj/slot-abc.img') < lines.index('ln -f xdj/slot-abc.img xdj/boot.img.new')
+    assert not any(line.startswith('rm ') for line in lines)
