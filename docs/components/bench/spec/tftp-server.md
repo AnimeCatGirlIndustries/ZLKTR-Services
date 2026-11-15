@@ -47,6 +47,11 @@ or different contents at an already published filename. It installs only its
 own service/configuration and versioned artifacts. Existing DNS, DHCP, firewall
 and interface configuration are outside its scope.
 
+The relay's `/etc/sysupgrade.conf` lists the service's configuration, init script, its
+two `rc.d` links and `/srv/xdj-tftp`, so a firmware upgrade of the router that keeps
+settings keeps the service and what it publishes; a factory reset does not. The list is
+edited on the relay by hand: `install.sh` does not write it.
+
 Check the service with `sudo -n ubus call service list '{"name":"xdj-tftp"}'`,
 `sudo -n netstat -ulnp` and `sudo -n logread -e dnsmasq` on the relay.
 Stop and disable it with `sudo -n /etc/init.d/xdj-tftp stop` and
@@ -92,6 +97,8 @@ utility result, including failures.
 
 ## Gaps
 
+- **Unverified:** that the service survives a firmware upgrade of the relay. The keep
+  list names its files (`sysupgrade -l` shows them); no upgrade has been run.
 - **Unverified:** U-Boot's FEC/RTL8309 path fetching from this service. The
   emulator launcher attaches its network backend to virtio, which stock
   U-Boot does not drive (`emulator.fec`). A Linux TFTP transfer cannot prove it.
