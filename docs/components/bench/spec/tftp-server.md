@@ -31,7 +31,7 @@ From the repository root, after building the test kernel and utility root:
 ```sh
 . ./.env
 uv run python tools/relay-tftp/prepare.py \
-  --stock build/bench/boot-rehearsal/capture-final \
+  --stock unit/bench/boot-rehearsal/capture-final \
   --kernel-dir build/kernel/test \
   --initrd build/rootfs/utility/initramfs.cpio.gz \
   --out build/bench/tftp-server/deploy-01
