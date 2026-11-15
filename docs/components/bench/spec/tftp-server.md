@@ -92,6 +92,18 @@ file on the relay differs from the prepared one, or when the service is not runn
 Changing the service's own files is not something a publication does. A change on the
 relay is made with the owner's agreement; reading it is not restricted.
 
+A slot image is published only after that exact file has passed, on the emulator against
+a unit's stock boot capture: `images/slot/slotimg.py` (its checksums, and that it fits what
+the stock environment reads), the release chain check
+(`tests/e2e/emulator/chain_release.py`) from banks A and B, and
+`tests/e2e/stock_boot/rehearse_nand.py --slot-image` on every case. The
+[publication record](../reference/tftp-publication-2026-11-15.json) holds the counts under
+`gate_before_publication`. The session that merges runs it; `deploy.py` does not.
+
+A publication adds files and removes none. The checks and rehearsals of other components
+name files by the path in a prepared manifest (the stock kernel, the slot image), so
+removing an old publication, when there is a way to, must leave the files they name.
+
 ## Behaviour
 
 Dnsmasq serves read-only TFTP on two addresses of the relay's bridge. `BENCH_RELAY_ADDRESS`
@@ -111,7 +123,9 @@ These settings follow the [dnsmasq manual](https://dnsmasq.org/docs/dnsmasq-man.
 
 The boot filename must be the exact path in the prepared manifest. There is no
 mutable `latest` alias. Publishing an image does not change `bootcmd`, write a
-controller partition, or reboot either machine.
+controller partition, or reboot either machine. The service answers any client that
+reaches one of its two addresses; it keeps no list of clients. An emulated machine's
+requests reach it from the bench computer's address, not from the address a unit has.
 
 ## How it is checked
 
@@ -140,6 +154,21 @@ Each transfer is bounded by 90 seconds; the utility check by 180 seconds.
 `result.json` records hashes, lengths, durations, boot selection and the nested
 utility result, including failures.
 
+## Decisions
+
+- **The checks use the relay's server; there is no local one.** The owner, 2026-11-15:
+  "right now, e2e means it uses the tftp server, local isn't a requirement." A run in
+  which an emulated boot loader fetches over TFTP therefore needs `.env` and the relay
+  up, and is kept apart from the plain emulator check and the merge gates, which need
+  neither.
+- **The preparation is given each build artifact as an argument** and names none itself
+  (only the build manifest has a default path), so the layout of `build/` can change
+  without it. The kernel's side says before it renames
+  anything under `build/kernel/<variant>/`, a device tree, or `devices()` in
+  `kernel/dts/drivers.py`, which the preparation reads.
+- **No pointer to the newest publication on the server.** Which publication a commit of
+  the repository means is recorded in the repository, as a publication record.
+
 ## Gaps
 
 - **Unverified:** a boot loader fetching over the fixed bench address. The address
@@ -155,6 +184,19 @@ utility result, including failures.
   publication of 2026-11-15 was made with the three commands above, by hand).
 - **Missing:** an explicit way to change the service's own files; removal of old
   publications (`bench.tftp-deploy`).
+- **Not enforced:** the checks a slot image passes before it is published. They are run
+  by hand and recorded; `deploy.py --publish` does not ask for their result
+  (`bench.tftp-deploy`).
+- **Not built:** a boot rehearsal that takes the staged filename from a prepared manifest.
+  Agreed with the kernel's side on 2026-11-15: a rehearsal that stands for what a unit
+  will be given names the manifest and is then refused `--filename`; the plain rehearsal
+  keeps needing neither `.env` nor a prepared directory. Today
+  [the rehearsal](boot-rehearsal.md#rehearse) is given the filename by hand
+  (`bench.tftp-deploy`).
+- **Undecided:** tagging and releasing `main`. There is no remote and no CI, so it would
+  be a step at merge time: tag, build, publish, and record the publication in the tree.
+  Proposed to the owner on 2026-11-15, who called such automation welcome and "not super
+  important"; left until a publication has been booted (`bench.tftp-deploy`).
 - **Not checked:** that an input was built from the commit the build manifest's `source`
   names. The manifest gives each artifact the
   [state](../../build/spec/README.md#the-steps-and-their-stamps) of the build that left it;
