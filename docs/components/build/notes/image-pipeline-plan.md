@@ -135,6 +135,22 @@ them, and are removed in that phase (docs rule 11).
 Phases 1 to 4 are about four days of work for one position; 5 depends on what of the 3.0
 recipe comes into the tree; 6 is small once 1 exists.
 
+## The check of a TFTP image is one rehearsal, not two
+
+The real boot runs U-Boot's own network stack, TFTP client and `bootm` with nothing
+substituted; the debugger harness (`unit_capture/stock_boot/uboot_cpu.py`, used by
+`tests/e2e/stock_boot/rehearse_standing.py`) stops U-Boot before its network exists and stands
+in for ping, fetch and the kernel's start. Both rehearse the same path, so only one stays
+(agreed with the emulator's position, 2026-11-16):
+
+- The real boot becomes the rehearsal of what the armed unit does, in phase 2.
+- The harness is kept only for the cases the real boot does not yet produce: the server absent,
+  the file missing, a bad header or checksum, the fallback to NAND. Each is a matter of what
+  the emulated TFTP server holds; each moves to the real boot as it is reproduced there.
+- When the last has moved, the harness's standing rehearsal is removed.
+- The machine's command line comes from `emulator/launch.py`, through an option for "network on
+  the SoC's own controller" that the emulator's position adds; no script builds its own.
+
 ## Decisions for the owner
 
 1. **Whether artifacts are tracked.** Proposed above: kept in the folder and ignored, with one
