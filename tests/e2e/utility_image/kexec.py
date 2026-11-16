@@ -63,7 +63,11 @@ def main():
                           and not any(w.startswith('xzii.trial=') for w in words))
                     check('it is a new boot of the same machine',
                           target.run('cat /proc/sys/kernel/random/boot_id') != first_boot and process.poll() is None)
-                    check('all four cores are back', target.run('nproc') == '4')
+                    cpu = '/sys/devices/system/cpu/'
+                    check('all four cores are back', target.run(f'cat {cpu}online') == '0-3')
+                    # the tree's policy words were on the loaded line and took effect
+                    check('the tree\'s isolation and tick suppression are in force',
+                          target.run(f'cat {cpu}isolated') == '3' and target.run(f'cat {cpu}nohz_full') == '3')
                     check('the root is the utility, in RAM', 'image=xz-utility' in target.run('cat /etc/utility/image'))
                     again = kexec_load.survey(target)
                     check('the started image can start another', not again['refusals'])
@@ -75,7 +79,7 @@ def main():
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
-            passed = len(checks) == 7 and all(row['passed'] for row in checks)
+            passed = len(checks) == 8 and all(row['passed'] for row in checks)
             (args.out / 'result.json').write_text(json.dumps({
                 'checks': checks, 'passed': passed,
                 'boundary': 'Emulated machine, emulator device tree, virtio network. It shows the kernel option, the tool and '

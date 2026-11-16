@@ -54,6 +54,14 @@ def ours(running):
     return any(word.startswith((WORD, 'xzii.trial=')) for word in running.split())
 
 
+def started_by_this_load(answer, image, boot_before):
+    """Whether an answer (the boot id, then the command line) is from the kernel this load started: another
+    boot than the one that was asked, naming this image and kexec. The same image loaded again has the same id."""
+    boot_id, _, line = answer.partition('\n')
+    words = line.split()
+    return bool(boot_id.strip()) and boot_id.strip() != boot_before and WORD + image in words and SOURCE in words
+
+
 def redact(text):
     """Records and reports carry no Ethernet address (bench spec, Bench hosts)."""
     return MAC.sub('<mac>', text)
@@ -78,8 +86,14 @@ class Target:
     def __init__(self, destination, out):
         self.destination, self.out, self.boot = list(destination), out, 0
 
+    def known_hosts(self):
+        return self.out / f'known_hosts-{self.boot}'
+
+    def forget_host(self):
+        self.known_hosts().unlink(missing_ok=True)
+
     def ssh(self):
-        return ['ssh'] + SSH_OPTIONS + ['-o', f'UserKnownHostsFile={self.out / f"known_hosts-{self.boot}"}'] + self.destination
+        return ['ssh'] + SSH_OPTIONS + ['-o', f'UserKnownHostsFile={self.known_hosts()}'] + self.destination
 
     def run(self, command, data=None, timeout=COMMAND_SECONDS, check=True):
         try:
@@ -115,6 +129,7 @@ def read_inputs(paths, manifest):
 def survey(target):
     """What the running image is and whether it can start another: read only."""
     state = {'uname': target.run('uname -a'), 'cmdline': target.run('cat /proc/cmdline'),
+             'boot_id': target.run('cat /proc/sys/kernel/random/boot_id'),
              'kexec_loaded': target.run('cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent'),
              'kexec_tool': target.run('command -v kexec || echo absent'),
              'scratch': target.run("awk '$2 == \"/tmp\" {print $3}' /proc/mounts"),
@@ -158,8 +173,12 @@ def load(target, files, record, log=print):
     deadline = started + START_SECONDS
     while time.monotonic() < deadline:
         time.sleep(1)
-        answer = target.run('cat /proc/cmdline', timeout=8, check=False)
-        if answer.returncode == 0 and WORD + image in answer.stdout.decode(errors='replace').split():
+        # The old kernel answers for a moment after the start is asked for. A probe that reaches it
+        # would pin its host key, and the new kernel's would then be refused for good: so no key is
+        # kept until an answer carries this load's identity.
+        target.forget_host()
+        answer = target.run('cat /proc/sys/kernel/random/boot_id /proc/cmdline', timeout=8, check=False)
+        if answer.returncode == 0 and started_by_this_load(answer.stdout.decode(errors='replace'), image, record['before']['boot_id']):
             record['seconds']['start'] = round(time.monotonic() - started, 1)
             record['after'] = {'uname': target.run('uname -a'), 'cmdline': redact(target.run('cat /proc/cmdline'))}
             return

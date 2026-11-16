@@ -76,3 +76,23 @@ def test_ours_accepts_every_route_and_refuses_stock():
     assert kexec_load.ours('console=ttymxc0 xzii.image=462039feddfa xzii.source=kexec')
     assert kexec_load.ours('console=ttymxc0 xzii.trial=a6f45852eaff xzii.source=tftp')      # the one-shot trial's image
     assert not kexec_load.ours('console=ttymxc0,115200 ip=none rootwait video=mxcfb0')      # the stock system
+
+
+def test_no_host_key_is_kept_from_a_probe_that_may_have_reached_the_old_kernel(tmp_path):
+    target = kexec_load.Target(['root@192.0.2.2'], tmp_path)
+    target.boot = 1
+    target.known_hosts().write_text('192.0.2.2 ssh-ed25519 OLDKERNELKEY\n')
+    target.forget_host()
+    assert not target.known_hosts().exists()
+    target.forget_host()   # nothing there: not an error
+    assert f'UserKnownHostsFile={tmp_path / "known_hosts-1"}' in target.ssh()
+
+
+def test_an_answer_from_the_old_kernel_is_not_taken_for_the_new_one():
+    line = 'console=ttymxc0 xzii.image=aaaaaaaaaaaa xzii.source=kexec'
+    assert kexec_load.started_by_this_load('new-boot\n' + line, 'aaaaaaaaaaaa', 'old-boot')
+    # the same image loaded again: the old kernel names the same id, and is still not the answer
+    assert not kexec_load.started_by_this_load('old-boot\n' + line, 'aaaaaaaaaaaa', 'old-boot')
+    assert not kexec_load.started_by_this_load('new-boot\n' + line.replace('kexec', 'tftp'), 'aaaaaaaaaaaa', 'old-boot')
+    assert not kexec_load.started_by_this_load('new-boot\n' + line, 'bbbbbbbbbbbb', 'old-boot')
+    assert not kexec_load.started_by_this_load('', 'aaaaaaaaaaaa', 'old-boot')
