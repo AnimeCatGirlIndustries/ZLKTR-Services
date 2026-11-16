@@ -63,7 +63,9 @@ Without `--publish` it reads the relay (the hash of every served file, of the se
 files, and the service's process) and prints, per file, `add` or `same`. With `--publish`
 it then stages the directory in a fresh directory in the relay's RAM, runs `install.sh`,
 reads the relay again to confirm every prepared file is there with its hash, and runs the
-transfer check below without `--controller`. `deploy.json` under `--out` records what was
+transfer check below without `--controller`. Before staging it reads the relay's available memory and its `/tmp`:
+it refuses when a stage is already there or when the memory does not cover the stage and a margin, and it
+removes its own stage whatever the outcome ([why](../notes/relay-restart-2026-11-16.md)). `deploy.json` under `--out` records what was
 added, the service's process before and after, and the check's result.
 
 It refuses, before changing anything, when the prepared directory fails its own
