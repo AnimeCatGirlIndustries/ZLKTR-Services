@@ -39,3 +39,10 @@ def test_one_identity_for_both_routes():
     base = identity.image_id(b'k', b't', b'r')
     assert len(base) == 12 and len({base, identity.image_id(b'x', b't', b'r'), identity.image_id(b'k', b'x', b'r'),
                                     identity.image_id(b'k', b't', b'x')}) == 4
+
+
+def test_ours_accepts_every_route_and_refuses_stock():
+    assert kexec_load.ours('console=ttymxc0 xzii.image=462039feddfa xzii.source=tftp')      # the standing TFTP boot
+    assert kexec_load.ours('console=ttymxc0 xzii.image=462039feddfa xzii.source=kexec')
+    assert kexec_load.ours('console=ttymxc0 xzii.trial=a6f45852eaff xzii.source=tftp')      # the one-shot trial's image
+    assert not kexec_load.ours('console=ttymxc0,115200 ip=none rootwait video=mxcfb0')      # the stock system

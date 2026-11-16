@@ -47,6 +47,11 @@ def command_line(running, image):
     return ' '.join(kept + [WORD + image, SOURCE])
 
 
+def ours(running):
+    """Whether a command line is one of our images': it names an image id, or an earlier trial's marker."""
+    return any(word.startswith((WORD, 'xzii.trial=')) for word in running.split())
+
+
 def redact(text):
     """Records and reports carry no Ethernet address (bench spec, Bench hosts)."""
     return MAC.sub('<mac>', text)
@@ -116,7 +121,7 @@ def survey(target):
         (state['kexec_loaded'] == 'absent', 'the running kernel has no kexec (CONFIG_KEXEC)'),
         (state['kexec_tool'] == 'absent', 'the running root has no kexec tool'),
         (state['scratch'] != 'tmpfs', '/tmp is not RAM'),
-        (SOURCE not in state['cmdline'].split() and not any(w.startswith('xzii.trial=') for w in state['cmdline'].split()),
+        (not ours(state['cmdline']),
          'the running image is not one of ours (no xzii marker on its command line)'),
     ) if wrong]
     return state
