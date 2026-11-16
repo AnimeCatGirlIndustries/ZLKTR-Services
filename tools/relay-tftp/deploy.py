@@ -25,7 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 RELAY_ROOT = '/srv/xdj-tftp'
 SERVICE_FILES = {'dnsmasq.conf': '/etc/xdj-tftp.conf', 'xdj-tftp.init': '/etc/init.d/xdj-tftp'}
 SERVICE = 'xdj-tftp'
-SSH_SECONDS = 30
+# Reading the relay hashes every served file on the router itself: about ten seconds for each 35 MB
+# image, so the limit allows for a root full of them (2026-11-16: 30 s failed a good publication).
+SSH_SECONDS = 300
 STAGE_SECONDS = 300
 # Reads on the relay: every served file's hash, the service files' hashes, the service's process.
 READ = f'''
