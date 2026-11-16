@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Hash-check the real relay TFTP service and, optionally, boot the fetched utility in QEMU.
+"""Hash-check the real relay TFTP service.
 
 Without --controller nothing connects to the unit. With it, the unit fetches each kernel
 image into a fresh temporary RAM directory. No reboot, environment write or flash operation. Procedure and qualification boundary:
@@ -16,7 +16,6 @@ import subprocess
 import sys
 import time
 
-from emulator import launch
 from tools.bench import hosts, unit_ssh
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,8 +29,7 @@ def transfer_seconds(size):
     """How long a transfer of this many bytes may take before it counts as failed."""
     return max(TRANSFER_SECONDS, size // SLOWEST_BYTES_A_SECOND + 30)
 # the roles a unit would load: with --controller each one the manifest holds is fetched into its RAM
-CONTROLLER_ROLES = ('stock-kernel', 'utility-kernel', 'slot-image')
-UTILITY_ROLES = ('utility-kernel', 'emulator-tree', 'utility-root')
+CONTROLLER_ROLES = ('stock-kernel', 'slot-image')
 REMOTE = r'''
 set -eu
 test "$(awk '$2 == "/dev/shm" { print $3 }' /proc/mounts)" = tmpfs
@@ -53,9 +51,6 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--controller', action='store_true',
                         help='also fetch the kernel images on the unit, into RAM, over SSH (BENCH_UNIT_SSH)')
-    parser.add_argument('--boot-utility', action='store_true', help='needs a publication that holds the utility set')
-    parser.add_argument('--qemu', type=Path, default=launch.QEMU)
-    parser.add_argument('--identity', type=Path)
     args = parser.parse_args()
     bench = hosts.load()
     args.server = ipaddress.IPv4Address(bench['BENCH_RELAY_ADDRESS'])
@@ -68,17 +63,14 @@ def main():
         path = PurePosixPath(entry['file'])
         if path.parts != ('xdj', path.name) or not path.name or any(c.isspace() for c in str(path)):
             parser.error('manifest filenames must be xdj/<basename>')
-    if args.boot_utility and not all(role in files for role in UTILITY_ROLES):
-        parser.error('--boot-utility needs a publication that holds the utility set')
     args.out.mkdir(parents=True)
     checks = []
     fetched = {}
     result = {'server': str(args.server), 'controller': unit if args.controller else 'not contacted',
               'manifest_sha256': sha256(args.manifest.read_bytes()), 'checks': checks,
               'passed': False,
-              'boundary': 'Real TFTP transfers to this host and stock Linux RAM. '
-                          'Optional QEMU run starts fetched Linux directly with emulator DT and virtio. '
-                          'No U-Boot TFTP, physical reboot, NAND write, physical FEC-driver or 3D-rendering qualification.'}
+              'boundary': 'Real TFTP transfers to this host and, with --controller, into stock Linux RAM. '
+                          'No U-Boot TFTP, physical reboot or NAND write.'}
     ssh = unit_ssh.argv('stock', bench)
 
     def record(role, route, data, seconds):
@@ -117,17 +109,6 @@ def main():
             result['controller_boot_selection'] = {'before': before.decode(), 'after': after.decode()}
             if before != after:
                 raise RuntimeError('controller boot selection changed during the transfer check')
-        if args.boot_utility:
-            command = [sys.executable, str(ROOT / 'tests/e2e/utility_image/check.py'),
-                       '--out', str(args.out / 'utility'), '--qemu', str(args.qemu.resolve()),
-                       '--kernel', str(fetched['utility-kernel']), '--dtb', str(fetched['emulator-tree']),
-                       '--initrd', str(fetched['utility-root'])]
-            if args.identity:
-                command += ['--identity', str(args.identity.resolve())]
-            subprocess.run(command, check=True, timeout=180)
-            result['utility'] = json.loads((args.out / 'utility/result.json').read_text())
-            if not result['utility']['passed']:
-                raise RuntimeError('utility check failed')
         result['passed'] = True
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         result['error'] = str(error)

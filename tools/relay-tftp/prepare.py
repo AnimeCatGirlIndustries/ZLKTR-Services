@@ -13,7 +13,6 @@ import shutil
 from unit_capture.stock_boot.bootenv import verify_capture
 from unit_capture.stock_boot.uboot_cpu import IMAGE_SHA256
 from images.slot import slotimg
-from kernel.dts.drivers import devices
 from tools.build import manifest as build_manifest
 from tools.build import stamps
 from tools.bench import hosts
@@ -46,10 +45,8 @@ def built(record, build, path, data, allow_stale=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stock', type=Path, required=True)
-    parser.add_argument('--kernel-dir', type=Path, help='the utility set: a kernel build directory; needs --initrd')
-    parser.add_argument('--initrd', type=Path, help='the utility set: its root image; needs --kernel-dir')
-    parser.add_argument('--slot', type=Path, help='a slot image (images/slot/slotimg.py) to publish as well; '
-                        'it must fit what the stock environment reads of a slot')
+    parser.add_argument('--slot', type=Path, required=True, help='the slot image to publish (images/slot/slotimg.py, or a '
+                        'utility bundle); it must fit what the stock environment reads of a slot')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'build' / 'manifest.json',
                         help='the build manifest (tools/build/manifest.py) that names the build inputs')
     parser.add_argument('--allow-stale', action='store_true', help='publish an artifact whose build is not current, knowingly')
@@ -57,27 +54,11 @@ def main():
     args = parser.parse_args()
     if args.out.exists():
         parser.error('--out must be new')
-    if bool(args.kernel_dir) != bool(args.initrd):
-        parser.error('--kernel-dir and --initrd go together: they are the utility set')
-    if not (args.kernel_dir or args.slot):
-        parser.error('nothing of ours to publish: give --slot, the utility set, or both')
     bench = hosts.load()
     verify_capture(args.stock, IMAGE_SHA256)
     inputs = {'stock-kernel': (args.stock / 'uImage-a', 'stock', '.uImage')}
-    if args.kernel_dir:
-        config = (args.kernel_dir / 'config').read_text()
-        if 'CONFIG_DRM_ETNAVIV=y' not in config.splitlines():
-            parser.error('the utility kernel must have Etnaviv built in')
-        inputs |= {
-            'utility-kernel': (args.kernel_dir / 'zImage', 'utility-kernel', '.zImage'),
-            'hardware-tree': (args.kernel_dir / 'imx6q-xdj-xz.dtb', 'xz-hardware', '.dtb'),
-            'emulator-tree': (args.kernel_dir / 'imx6q-xdj-xz-emu.dtb', 'xz-emulator', '.dtb'),
-            'utility-root': (args.initrd, 'utility-root', '.cpio.gz'),
-        }
-    # Read all inputs before creating output. The stock file is the validated legacy
-    # image; the utility parts are separate and do not constitute a U-Boot boot bundle.
-    if args.slot:
-        inputs['slot-image'] = (args.slot, 'slot', '.img')
+    # Read all inputs before creating output. The stock file is the validated legacy image.
+    inputs['slot-image'] = (args.slot, 'slot', '.img')
     contents = {role: path.read_bytes() for role, (path, _, _) in inputs.items()}
     # every input but the stock capture is a build artifact: it must be the one the manifest names
     if not args.manifest.is_file():
@@ -87,24 +68,10 @@ def main():
     for role, (path, _, _) in inputs.items():
         if role != 'stock-kernel':
             built(record, args.manifest.parent, path, contents[role], args.allow_stale)
-    if args.slot:
-        # the image a kernel slot holds: kernel spec, The slot image
-        if len(contents['slot-image']) > slotimg.SLOT_READ:
-            parser.error(f'the slot image is longer than the {slotimg.SLOT_READ} bytes the stock environment reads')
-        slotimg.unpack(contents['slot-image'])
-    utility = {}
-    if args.kernel_dir:
-        gpus = {
-            role: [path for path, compatibles in devices(contents[role]) if 'vivante,gc' in compatibles]
-            for role in ('hardware-tree', 'emulator-tree')
-        }
-        if not gpus['hardware-tree'] or set(gpus['hardware-tree']) <= set(gpus['emulator-tree']):
-            parser.error('hardware tree must expose the additional Vivante cores disabled in the emulator')
-        utility = {
-            'kernel_version': (args.kernel_dir / 'version.txt').read_text().strip(),
-            'kernel_config_sha256': digest(config.encode()),
-            'gpu': {'CONFIG_DRM_ETNAVIV': 'y', 'enabled_nodes': gpus},
-        }
+    # the image a kernel slot holds: kernel spec, The slot image
+    if len(contents['slot-image']) > slotimg.SLOT_READ:
+        parser.error(f'the slot image is longer than the {slotimg.SLOT_READ} bytes the stock environment reads')
+    slotimg.unpack(contents['slot-image'])
     root = args.out / 'root' / 'xdj'
     root.mkdir(parents=True)
     files = {}
@@ -120,11 +87,8 @@ def main():
                   'manifest_sha256': digest(record_bytes)},
         'prepared_at': build_manifest.source(ROOT),
         'stock_capture_manifest_sha256': digest((args.stock / 'manifest.json').read_bytes()),
-        **utility,
-        'boundary': ('The slot image is what a kernel slot holds; no unit has booted one over TFTP. ' if args.slot else '')
-                    + ('Utility components are separate zImage, DT and initramfs files. '
-                       'The emulator DT is never for a physical deck. ' if args.kernel_dir else '')
-                    + 'Publication and transfer do not prove U-Boot handoff or physical boot.',
+        'boundary': 'The slot image is what a kernel slot holds, or a utility bundle in that form. '
+                    'Publication and transfer do not prove U-Boot handoff or physical boot.',
     }
     data = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
     manifest_name = f'manifest-{digest(data)[:12]}.json'

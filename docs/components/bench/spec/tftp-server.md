@@ -20,45 +20,19 @@ and `prepare.py` fills in the relay's two addresses from the
 `xdj-tftp.init` is a separate OpenWrt procd service. It starts on relay boot and
 restarts on process failure. It does not use the router's dnsmasq UCI service.
 
-`prepare.py` validates the captured stock image and always publishes it. Of ours it
-publishes what it is given, at least one of two sets. `--slot` is the
-[slot image](../../kernel/spec/README.md#the-slot-image) U-Boot would be given for our
-kernel; it is refused unless its checksums hold and it fits what the stock environment
-reads of a slot. `--kernel-dir` with `--initrd` is the utility set, four separately named
-files (utility zImage, hardware DT, emulator DT, utility initramfs); it requires built-in
-Etnaviv in the kernel configuration and records the enabled Vivante device-tree nodes. Names contain twelve SHA256 hex digits; the manifest and `SHA256SUMS`
-retain the full hashes and lengths.
+`prepare.py` validates the captured stock image and always publishes it, and publishes the
+slot image it is given (`--slot`): the [slot image](../../kernel/spec/README.md#the-slot-image)
+of a release build, or a [utility bundle](utility-image.md#building-and-publishing-an-image) in
+the same form. It is refused unless its checksums hold and it fits what the stock environment
+reads of a slot. Names contain twelve SHA256 hex digits; the manifest and `SHA256SUMS` retain
+the full hashes and lengths.
 
 Every input except the stock capture must be an artifact the
 [build manifest](../../build/spec/README.md#the-build-manifest) names with exactly those
-bytes; a file outside `build/`, one the manifest does not list, or one rebuilt since is
-refused. The publication's manifest records the build under `build` (its `source`, the
-kernel compiler, the build manifest's SHA256) and, under `prepared_at`, the checkout the
-preparation ran in.
-The utility parts are **not a U-Boot boot bundle**. The emulator DT is never a
-hardware boot input.
-
-From the repository root, after building the test kernel and utility root:
-
-```sh
-. ./.env
-uv run python tools/relay-tftp/prepare.py \
-  --stock unit/bench/boot-rehearsal/capture-final \
-  --kernel-dir build/kernel/test \
-  --initrd build/rootfs/utility/initramfs.cpio.gz \
-  --slot build/slot/release/slot.img \
-  --out build/tftp-server/deploy-01
-tar -C build/tftp-server/deploy-01 -cf - . | \
-  ssh "$BENCH_RELAY_SSH" 'umask 077; mkdir /tmp/xdj-tftp-stage && tar -xf - -C /tmp/xdj-tftp-stage'
-ssh "$BENCH_RELAY_SSH" 'sudo -n sh /tmp/xdj-tftp-stage/install.sh /tmp/xdj-tftp-stage'
-```
-
-Use fresh preparation, staging and check directories. Before installation,
-review the prepared config, manifest and `install.sh`. The installer checks the
-file hashes and dnsmasq syntax. It refuses different pre-existing service files
-or different contents at an already published filename. It installs only its
-own service/configuration and versioned artifacts. Existing DNS, DHCP, firewall
-and interface configuration are outside its scope.
+bytes, from a build that is current; a file outside `build/`, one the manifest does not list,
+one rebuilt since or one whose build is stale is refused (`--allow-stale` for the last). The
+publication's manifest records the build under `build` (its `source`, the kernel compiler, the
+build manifest's SHA256) and, under `prepared_at`, the checkout the preparation ran in.
 
 The relay's `/etc/sysupgrade.conf` lists the service's configuration, init script, its
 two `rc.d` links and `/srv/xdj-tftp`, so a firmware upgrade of the router that keeps
@@ -71,6 +45,11 @@ Stop and disable it with `sudo -n /etc/init.d/xdj-tftp stop` and
 `sudo -n /etc/init.d/xdj-tftp disable`; the files remain available for inspection.
 
 ### Deploying
+
+`install.sh`, which `deploy.py --publish` runs on the relay from a staging directory in its RAM,
+checks the file hashes and dnsmasq syntax, refuses different pre-existing service files or different
+contents at an already published name, and installs only the service's own files and the versioned
+artifacts; DNS, DHCP, firewall and interface configuration are outside its scope.
 
 `deploy.py` compares a prepared directory with what the relay holds and, only with
 `--publish`, puts it there. It never contacts the unit.
@@ -147,27 +126,22 @@ requests reach it from the bench computer's address, not from the address a unit
 ```sh
 uv run python tests/e2e/relay_tftp/check.py \
   --manifest build/tftp-server/deploy-01/root/xdj/manifest-*.json \
-  --out .tmp/tftp-server/check-01 [--controller] [--boot-utility]
+  --out .tmp/tftp-server/check-01 [--controller]
 ```
 
 The server and the controller come from the [bench hosts](README.md#bench-hosts).
 The trusted manifest is local. The check fetches every file of the manifest from the real
 server with curl and compares full hashes and lengths. Nothing connects to the unit unless
 `--controller` is given. With it, on the controller, it
-confirms `/dev/shm` is tmpfs, fetches each image a unit would load (stock kernel, utility
-kernel, slot image, whichever the manifest holds) separately into a fresh RAM
+confirms `/dev/shm` is tmpfs, fetches each image a unit would load (the stock kernel and the slot
+image) separately into a fresh RAM
 directory with BusyBox TFTP, returns the bytes over SSH for hashing, and removes
 its temporary file. It compares the boot selection before and after. It puts a
 temporary file in the unit's RAM, so it is run with the owner's agreement. The
 controller need not have `sha256sum` installed.
 
-`--boot-utility`, for a publication that holds the utility set, runs the seven utility SSH checks on the downloaded kernel,
-emulator DT and initramfs. QEMU starts Linux directly and supplies virtio
-networking. `--qemu` selects the executable; `--identity` selects the utility
-client's private key on the host. The key is never sent to the relay or guest.
-Each transfer is bounded by 90 seconds; the utility check by 180 seconds.
-`result.json` records hashes, lengths, durations, boot selection and the nested
-utility result, including failures.
+A transfer's limit follows the file's size (above). `result.json` records hashes, lengths, durations and the
+boot selection before and after, including failures.
 
 ## Decisions
 
