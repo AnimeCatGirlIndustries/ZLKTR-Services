@@ -64,6 +64,30 @@ def unpublished(record_path, manifest_name):
     return None
 
 
+# What the relay must have free, beyond the stage itself, before a publication is staged in its RAM: the
+# install then writes the same bytes to flash through the page cache. The relay has about 490 MB in all.
+STAGE_MARGIN_BYTES = 96 * 1024 * 1024
+
+
+def stage_refusal(available_kb, stages, stage_bytes):
+    """Why a publication must not be staged on the relay now, or None. Never two stages; never a stage the
+    relay's free memory does not cover with the margin (two 33 MB stages preceded its restart of 2026-11-16)."""
+    if stages:
+        return f'a stage is already in the relay\'s RAM ({", ".join(stages)}): remove it first'
+    need = stage_bytes + STAGE_MARGIN_BYTES
+    if available_kb * 1024 < need:
+        return (f'the relay has {available_kb // 1024} MB of memory available and this publication needs '
+                f'{need // (1024 * 1024)} MB (its {stage_bytes // (1024 * 1024)} MB stage and the margin)')
+    return None
+
+
+def relay_memory(ssh):
+    """(MemAvailable in kB, the stage directories in the relay's /tmp)."""
+    out = subprocess.run(ssh + ["awk '/^MemAvailable:/ {print $2}' /proc/meminfo; ls -d /tmp/xdj-tftp-stage-* 2>/dev/null; true"],
+                         capture_output=True, check=True, timeout=SSH_SECONDS).stdout.decode().split()
+    return int(out[0]), out[1:]
+
+
 def select_script(slot, selection):
     """What runs on the relay to point the fixed name at a published slot image: a hard link and a
     record, each put in place by rename, so a reader gets the old file or the new one, never a part."""
@@ -207,6 +231,13 @@ def main():
     if not args.publish:
         print('nothing changed on the relay (no --publish)')
         return 0
+    stage_bytes = sum(path.stat().st_size for path in args.prepared.rglob('*') if path.is_file())
+    available, stages = relay_memory(ssh)
+    problem = stage_refusal(available, stages, stage_bytes)
+    print(f'relay memory available {available // 1024} MB; stage {stage_bytes // (1024 * 1024)} MB; stages there: {len(stages)}')
+    if problem:
+        print(f'REFUSED: {problem}', file=sys.stderr)
+        return 1
     args.out.mkdir(parents=True)
     stage = f'/tmp/xdj-tftp-stage-{time.strftime("%Y%m%d-%H%M%S")}'
     record = {'prepared': str(args.prepared), 'manifest': prepared['manifest'].name, 'added': add, 'already_there': same,

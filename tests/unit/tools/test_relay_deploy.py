@@ -66,3 +66,12 @@ def test_select_needs_a_publish_record_that_passed(tmp_path):
     assert deploy.unpublished(record, 'manifest-a.json')
     record.write_text(json.dumps({'manifest': 'manifest-a.json', 'passed': True}))
     assert deploy.unpublished(record, 'manifest-a.json') is None
+
+
+def test_a_publication_is_not_staged_beside_another_or_into_too_little_memory():
+    mib = 1024 * 1024
+    assert deploy.stage_refusal(200 * 1024, [], 33 * mib) is None
+    assert 'already' in deploy.stage_refusal(400 * 1024, ['/tmp/xdj-tftp-stage-20261116-123946'], 33 * mib)
+    # the relay on 2026-11-16 after its first stage: about 100 MB available, a second 33 MB stage refused
+    assert 'available' in deploy.stage_refusal(100 * 1024, [], 33 * mib)
+    assert deploy.stage_refusal((33 + 96) * 1024, [], 33 * mib) is None
