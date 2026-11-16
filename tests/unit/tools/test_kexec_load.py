@@ -79,7 +79,7 @@ def test_ours_accepts_every_route_and_refuses_stock():
 
 
 def test_no_host_key_is_kept_from_a_probe_that_may_have_reached_the_old_kernel(tmp_path):
-    target = kexec_load.Target(['root@192.0.2.2'], tmp_path)
+    target = kexec_load.Target(lambda known: ['ssh', '-o', f'UserKnownHostsFile={known}', 'root@192.0.2.2'], tmp_path)
     target.boot = 1
     target.known_hosts().write_text('192.0.2.2 ssh-ed25519 OLDKERNELKEY\n')
     target.forget_host()

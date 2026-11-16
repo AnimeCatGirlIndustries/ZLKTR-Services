@@ -15,7 +15,7 @@ import sys
 import time
 
 from emulator import launch
-from tools.bench import kexec_load
+from tools.bench import kexec_load, unit_ssh
 
 # what U-Boot's trial leaves on the command line, so the first image counts as one of ours
 FIRST = 'xzii.trial=emulator xzii.source=tftp'
@@ -36,7 +36,7 @@ def main():
     machine.append += ' ' + FIRST
     # a kexec is not a machine reset: the emulator must keep running across it
     machine.no_reboot = False
-    target = kexec_load.Target(['-p', str(port), 'root@127.0.0.1'], args.out.resolve())
+    target = kexec_load.Target(lambda known: unit_ssh.emulated(port, known), args.out.resolve())
     checks = []
 
     def check(name, condition):

@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-from tools.bench import hosts
+from tools.bench import hosts, unit_ssh
 
 ROOT = Path(__file__).resolve().parents[2]
 # Where the service keeps things on the relay; the same values as dnsmasq.conf and install.sh.
@@ -156,7 +156,7 @@ def main():
         parser.error('--publish and --select need --out, a new directory')
     prepared = load(args.prepared)
     bench = hosts.load()
-    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', bench['BENCH_RELAY_SSH']]
+    ssh = unit_ssh.argv('relay', bench)
     held, pid = relay_state(ssh)
     add, same, refuse = compare(prepared, held)
     for name in add:

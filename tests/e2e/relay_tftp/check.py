@@ -17,7 +17,7 @@ import sys
 import time
 
 from emulator import launch
-from tools.bench import hosts
+from tools.bench import hosts, unit_ssh
 
 ROOT = Path(__file__).resolve().parents[3]
 # A transfer's limit follows its size: the slowest rate seen to the bench host is about 29 kB a second
@@ -79,7 +79,7 @@ def main():
               'boundary': 'Real TFTP transfers to this host and stock Linux RAM. '
                           'Optional QEMU run starts fetched Linux directly with emulator DT and virtio. '
                           'No U-Boot TFTP, physical reboot, NAND write, physical FEC-driver or 3D-rendering qualification.'}
-    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', unit]
+    ssh = unit_ssh.argv('stock', bench)
 
     def record(role, route, data, seconds):
         expected = files[role]

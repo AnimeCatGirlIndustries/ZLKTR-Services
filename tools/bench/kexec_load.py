@@ -20,7 +20,7 @@ import time
 
 from images.cmdline import merged
 from images.identity import WORD, image_id
-from tools.bench import hosts
+from tools.bench import hosts, unit_ssh
 from tools.build import stamps
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,8 +30,6 @@ STAGE = '/tmp/xzii-kexec'
 OWNED = (WORD, 'xzii.source=', 'xzii.trial=')
 SOURCE = 'xzii.source=kexec'
 ROLES = ('kernel', 'tree', 'root')
-SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
-               '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR']
 COMMAND_SECONDS = 30
 TRANSFER_SECONDS = 180
 START_SECONDS = 120
@@ -81,10 +79,11 @@ def built(record, build, path, data):
 
 
 class Target:
-    """A utility image reached over SSH. Its host key is new at every boot, so each boot gets its own file."""
+    """A utility image reached over SSH. Its host key is new at every boot, so each boot gets its own key file;
+    `line(known)` gives the ssh arguments for a key file (tools/bench/unit_ssh.py: the unit, or an emulated machine)."""
 
-    def __init__(self, destination, out):
-        self.destination, self.out, self.boot = list(destination), out, 0
+    def __init__(self, line, out):
+        self.line, self.out, self.boot = line, out, 0
 
     def known_hosts(self):
         return self.out / f'known_hosts-{self.boot}'
@@ -93,7 +92,7 @@ class Target:
         self.known_hosts().unlink(missing_ok=True)
 
     def ssh(self):
-        return ['ssh'] + SSH_OPTIONS + ['-o', f'UserKnownHostsFile={self.known_hosts()}'] + self.destination
+        return self.line(self.known_hosts())
 
     def run(self, command, data=None, timeout=COMMAND_SECONDS, check=True):
         try:
@@ -109,7 +108,7 @@ class Target:
 
 
 def unit_target(bench, out):
-    return Target(['-J', bench['BENCH_RELAY_SSH'], 'root@' + bench['BENCH_TFTP_CLIENT']], out)
+    return Target(lambda known: unit_ssh.argv('utility', bench, known), out)
 
 
 def read_inputs(paths, manifest):
