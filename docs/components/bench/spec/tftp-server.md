@@ -7,8 +7,9 @@ network transfer. The service is independent of the controller's boot selection.
 The [boot rehearsal](boot-rehearsal.md) owns the environment plan and its failure
 cases; the [utility image](utility-image.md) owns the RAM root and SSH checks.
 Measured transfers, input hashes and the reviewed startup-script evidence are
-in the [readiness record](../reference/tftp-readiness-2026-11-14.json); what the relay
-serves now is in the [publication record](../reference/tftp-publication-2026-11-15.json).
+in the [readiness record](../reference/tftp-readiness-2026-11-14.json); the publications
+are recorded in [tftp-publication-2026-11-15.json](../reference/tftp-publication-2026-11-15.json) and, for what
+the unit boots now, [standing-selection-2026-11-15.json](../reference/standing-selection-2026-11-15.json).
 
 ## Interfaces
 
@@ -184,19 +185,11 @@ utility result, including failures.
 
 ## Gaps
 
-- **Unverified:** a boot loader fetching over the fixed bench address. The address
-  serves a client on the relay itself; no unit and no U-Boot has used it.
-- **Unverified:** that the vendor's lease release leaves the fixed address in place on a
-  live link-up of the unit's port. It follows from how the address is defined; it has
-  not been watched.
+- **Seen, not studied:** the fixed address through the unit's link-up. The unit's U-Boot fetched over it at three
+  power-ons on 2026-11-15; the relay's handling of the lease at those moments was not watched.
 - **To measure:** why a transfer to the bench computer runs at about 60 to 80 kB a second
   (3.9 MB in 50 s, 4.4 MB in 71 s on 2026-11-15) against the check's 90-second limit per
   file: the 512-byte blocks, the bench computer's wireless link, or the relay.
-- **Unverified:** `deploy.py --publish`. Its reading and comparing run against the relay;
-  its staging, installing and checking have not been run through the tool (the
-  publication of 2026-11-15 was made with the three commands above, by hand).
-- **Unverified:** `deploy.py --select` on the relay, and that the service's secure mode
-  serves a hard-linked name; no unit has fetched `xdj/boot.img`.
 - **Missing:** an explicit way to change the service's own files; removal of old
   publications (`bench.tftp-deploy`).
 - **Not enforced:** the checks a slot image passes before it is published. They are run
@@ -217,15 +210,14 @@ utility result, including failures.
   [state](../../build/spec/README.md#the-steps-and-their-stamps) of the build that left it;
   the preparation does not read it yet, so it takes a stale or unrecorded artifact
   (`build.stamps`).
-- **Unverified:** a slot image fetched and started by U-Boot over TFTP, on the emulator or a
-  unit (`emulator.fec`, `bench.tftp-boot`).
+- **Unverified:** a slot image fetched and started by U-Boot over TFTP on the emulator (`emulator.fec`). On the
+  unit it is done: the standing selection's boot of 2026-11-15.
 - **Unverified:** that the service survives a firmware upgrade of the relay. The keep
   list names its files (`sysupgrade -l` shows them); no upgrade has been run.
-- **Unverified:** U-Boot's FEC/RTL8309 path fetching from this service. The
-  emulator launcher attaches its network backend to virtio, which stock
-  U-Boot does not drive (`emulator.fec`). A Linux TFTP transfer cannot prove it.
-- **Unverified:** the utility's appended hardware DT, initramfs placement and
-  captured-U-Boot handoff (`bench.utility-handoff`, `kernel.boot-image`).
+- **Unverified on the emulator:** U-Boot's FEC/RTL8309 path fetching from this service: the launcher attaches its
+  network backend to virtio, which stock U-Boot does not drive (`emulator.fec`). On the unit it fetches.
+- **Done on the unit:** the utility's appended hardware DT, initramfs placement and captured-U-Boot handoff
+  ([standing-selection-2026-11-15.json](../reference/standing-selection-2026-11-15.json)).
 - **Unverified:** physical reset-to-stock recovery after an interrupted or
   failed nonredundant environment write (`bench.stock-tftp`, `bench.recovery`).
   The [NAND fault rehearsals](../../emulator/notes/nand-plan.md#the-boot-rehearsals-nand-cases-on-the-models)
