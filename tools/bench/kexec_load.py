@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 
+from images.cmdline import merged
 from images.identity import WORD, image_id
 from tools.bench import hosts
 from tools.build import stamps
@@ -41,10 +42,11 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def command_line(running, image):
-    """The running kernel's command line with this load's identity in place of any earlier one."""
+def command_line(running, image, tree):
+    """The command line a load starts with: the new tree's own words (its scheduling policy), then
+    what the running line carries that the tree does not set, then this load's identity."""
     kept = [word for word in running.split() if not word.startswith(OWNED)]
-    return ' '.join(kept + [WORD + image, SOURCE])
+    return ' '.join(merged(tree, kept) + [WORD + image, SOURCE])
 
 
 def ours(running):
@@ -130,7 +132,7 @@ def survey(target):
 def load(target, files, record, log=print):
     """Stage, check, load and start; returns once the new kernel answers with this load's identity."""
     image = record['image']
-    line = command_line(record['before']['cmdline'], image)
+    line = command_line(record['before']['cmdline'], image, files['tree']['data'])
     need_kb = sum(f['bytes'] for f in files.values()) // 1024 + 64
     if record['before']['scratch_free_kb'] < need_kb:
         raise RuntimeError(f'the unit has {record["before"]["scratch_free_kb"]} kB of scratch, {need_kb} needed')

@@ -5,11 +5,41 @@ import pytest
 from tools.bench import kexec_load
 
 
-def test_command_line_replaces_earlier_identity_and_keeps_the_rest():
-    running = 'console=ttymxc0,115200 rdinit=/init xzii.utility.address=192.0.2.2/24 xzii.trial=aaaaaaaaaaaa xzii.source=tftp'
-    line = kexec_load.command_line(running, 'bbbbbbbbbbbb')
-    assert line == 'console=ttymxc0,115200 rdinit=/init xzii.utility.address=192.0.2.2/24 xzii.image=bbbbbbbbbbbb xzii.source=kexec'
-    assert kexec_load.command_line(line, 'cccccccccccc').split()[-2:] == ['xzii.image=cccccccccccc', 'xzii.source=kexec']
+def tree(bootargs):
+    """A flattened tree holding only /chosen/bootargs."""
+    import struct
+    name, value = b'bootargs\0', bootargs.encode() + b'\0'
+    pad = lambda data: data + b'\0' * (-len(data) % 4)
+    body = (struct.pack('>I', 1) + pad(b'\0') + struct.pack('>I', 1) + pad(b'chosen\0')
+            + struct.pack('>III', 3, len(value), 0) + pad(value) + struct.pack('>III', 2, 2, 9))
+    header = struct.pack('>10I', 0xD00DFEED, 40 + len(body) + len(name), 40, 40 + len(body), 40, 17, 16, 0, len(name), len(body))
+    return header + body + name
+
+
+POLICY = 'isolcpus=3 nohz_full=3 irqaffinity=0-1'
+
+
+def test_command_line_takes_the_tree_policy_and_replaces_the_identity():
+    running = 'xzii.image=aaaaaaaaaaaa console=ttymxc0,115200 isolcpus=3 rdinit=/init xzii.utility.address=192.0.2.2/24 xzii.source=tftp'
+    line = kexec_load.command_line(running, 'bbbbbbbbbbbb', tree(POLICY + ' ubi.mtd=settings'))
+    assert line == (POLICY + ' console=ttymxc0,115200 rdinit=/init xzii.utility.address=192.0.2.2/24 '
+                    'xzii.image=bbbbbbbbbbbb xzii.source=kexec')
+    # a second load with a changed policy in its tree carries the new one, once
+    again = kexec_load.command_line(line, 'cccccccccccc', tree('isolcpus=2-3 nohz_full=2-3 irqaffinity=0-1'))
+    assert again.split()[:3] == ['isolcpus=2-3', 'nohz_full=2-3', 'irqaffinity=0-1'] and again.count('isolcpus=') == 1
+    assert again.split()[-2:] == ['xzii.image=cccccccccccc', 'xzii.source=kexec']
+
+
+def test_a_one_shot_trial_marker_does_not_outlive_a_load():
+    line = kexec_load.command_line('console=ttymxc0 xzii.trial=aaaaaaaaaaaa xzii.source=tftp', 'bbbbbbbbbbbb', tree(POLICY))
+    assert 'xzii.trial=' not in line
+
+
+def test_the_bundle_and_the_load_start_the_same_policy():
+    from images import cmdline
+    built = tree(POLICY + ' ubi.mtd=settings')
+    assert cmdline.utility_words(built) == POLICY.split()                       # what bundle.py writes ahead of the id
+    assert kexec_load.command_line('', 'bbbbbbbbbbbb', built).split()[:3] == POLICY.split()
 
 
 def test_redact_removes_ethernet_addresses():
