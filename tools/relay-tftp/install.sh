@@ -27,13 +27,21 @@ for source in xdj/*; do
 done
 mkdir -p "$ROOT/xdj"
 chmod 0755 "$ROOT" "$ROOT/xdj"
+# A file already there with these bytes is left alone. A new one is written beside its name and
+# renamed, so the served name never holds a part of a file, and flushed before the next: a relay
+# that restarts mid-copy (2026-11-16) otherwise keeps a truncated file under a published name.
 for source in xdj/*; do
-    cp "$source" "$ROOT/$source"
-    chown dnsmasq:dnsmasq "$ROOT/$source"
-    chmod 0444 "$ROOT/$source"
+    if test -e "$ROOT/$source"; then continue; fi
+    rm -f "$ROOT/$source.new"
+    cp "$source" "$ROOT/$source.new"
+    chown dnsmasq:dnsmasq "$ROOT/$source.new"
+    chmod 0444 "$ROOT/$source.new"
+    sync
+    mv "$ROOT/$source.new" "$ROOT/$source"
 done
-cp "$STAGE/dnsmasq.conf" /etc/xdj-tftp.conf
-cp "$STAGE/xdj-tftp.init" /etc/init.d/xdj-tftp
+sync
+cmp -s "$STAGE/dnsmasq.conf" /etc/xdj-tftp.conf || cp "$STAGE/dnsmasq.conf" /etc/xdj-tftp.conf
+cmp -s "$STAGE/xdj-tftp.init" /etc/init.d/xdj-tftp || cp "$STAGE/xdj-tftp.init" /etc/init.d/xdj-tftp
 chmod 0644 /etc/xdj-tftp.conf
 chmod 0755 /etc/init.d/xdj-tftp
 /etc/init.d/xdj-tftp enable

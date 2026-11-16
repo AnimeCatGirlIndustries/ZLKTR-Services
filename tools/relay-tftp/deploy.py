@@ -231,8 +231,11 @@ def main():
         print(f'FAIL {error}', file=sys.stderr)
     finally:
         (args.out / 'deploy.json').write_text(json.dumps(record, indent=2) + '\n')
+    # the stage is a whole copy of the publication in the relay's RAM: it is taken away whatever happened,
+    # or the next publication stages beside it (two 33 MB stages preceded the relay's restart of 2026-11-16)
+    removed = subprocess.run(ssh + [f'rm -rf {shlex.quote(stage)}'], capture_output=True, timeout=SSH_SECONDS).returncode == 0
     print(('published and checked: ' if record['passed'] else 'NOT complete: ') + f'record in {args.out}/deploy.json; '
-          f'the staging directory {stage} is left in the relay\'s RAM')
+          f'the staging directory {stage} ' + ('was removed from' if removed else 'is LEFT in') + ' the relay\'s RAM')
     return 0 if record['passed'] else 1
 
 
