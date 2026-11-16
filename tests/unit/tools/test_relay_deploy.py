@@ -53,3 +53,16 @@ def test_select_script_links_and_records_by_rename():
     assert 'mv -f xdj/boot.json.new xdj/boot.json' in lines
     assert lines.index('test -f xdj/slot-abc.img') < lines.index('ln -f xdj/slot-abc.img xdj/boot.img.new')
     assert not any(line.startswith('rm ') for line in lines)
+
+
+def test_select_needs_a_publish_record_that_passed(tmp_path):
+    import json
+    record = tmp_path / 'deploy.json'
+    assert deploy.unpublished(None, 'manifest-a.json')
+    assert deploy.unpublished(record, 'manifest-a.json')                      # no such file
+    record.write_text(json.dumps({'manifest': 'manifest-a.json', 'passed': False}))
+    assert 'did not pass' in deploy.unpublished(record, 'manifest-a.json')    # the 2026-11-15 case: a timed-out transfer
+    record.write_text(json.dumps({'manifest': 'manifest-b.json', 'passed': True}))
+    assert deploy.unpublished(record, 'manifest-a.json')
+    record.write_text(json.dumps({'manifest': 'manifest-a.json', 'passed': True}))
+    assert deploy.unpublished(record, 'manifest-a.json') is None

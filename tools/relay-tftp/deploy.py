@@ -43,6 +43,25 @@ SELECTED = 'xdj/boot.img'
 SELECTION = 'xdj/boot.json'
 
 
+# The slowest transfer rate allowed for; the same figure as tests/e2e/relay_tftp/check.py (bench spec, TFTP server).
+SLOWEST_BYTES_A_SECOND = 15_000
+
+
+def unpublished(record_path, manifest_name):
+    """Why a publication may not be selected yet, or None: its --publish record must name this manifest and have passed."""
+    if record_path is None:
+        return 'no --published record given'
+    try:
+        record = json.loads(Path(record_path).read_text())
+    except (OSError, ValueError):
+        return f'{record_path} does not read as a deploy record'
+    if record.get('manifest') != manifest_name:
+        return 'the --published record is of another publication'
+    if record.get('passed') is not True:
+        return 'the publication\'s transfer check did not pass'
+    return None
+
+
 def select_script(slot, selection):
     """What runs on the relay to point the fixed name at a published slot image: a hard link and a
     record, each put in place by rename, so a reader gets the old file or the new one, never a part."""
@@ -125,6 +144,10 @@ def main():
     parser.add_argument('--publish', action='store_true', help='change the relay; without it only read and report')
     parser.add_argument('--select', action='store_true', help='change the relay: point the unit\'s fixed name at this '
                         'publication\'s slot image, which must already be published')
+    parser.add_argument('--published', type=Path, help='with --select: the deploy.json of this publication\'s --publish, '
+                        'which must have passed its transfer check')
+    parser.add_argument('--select-without-transfer-check', action='store_true', help='with --select: go on although the '
+                        'publication\'s transfer check is missing or failed; say why in the record of the session')
     parser.add_argument('--out', type=Path, help='with --publish or --select: a new directory for the record')
     args = parser.parse_args()
     if args.publish and args.select:
@@ -151,18 +174,24 @@ def main():
         return 1
     if args.select:
         selection = selection_of(prepared)
+        problem = unpublished(args.published, prepared['manifest'].name)
+        if problem and not args.select_without_transfer_check:
+            print(f'REFUSED: {problem}; publish and pass its transfer check first '
+                  '(or --select-without-transfer-check)', file=sys.stderr)
+            return 1
         if add or held.get(selection['file']) != selection['sha256']:
             print('REFUSED: the publication is not on the relay yet; publish it first', file=sys.stderr)
             return 1
         args.out.mkdir(parents=True)
-        record = {'selected': selection, 'previous_sha256': selected, 'passed': False}
+        record = {'selected': selection, 'previous_sha256': selected, 'passed': False, 'transfer_check_overridden': bool(problem)}
         try:
             subprocess.run(ssh + ['sudo -n sh -s'], input=select_script(selection['file'], selection).encode(), check=True, timeout=SSH_SECONDS)
             held, _ = relay_state(ssh)
             if held.get(SELECTED) != selection['sha256']:
                 raise RuntimeError(f'{SELECTED} does not read back as the selected image')
-            fetched = subprocess.run(['curl', '-sS', '--max-time', '120', f'tftp://{bench["BENCH_RELAY_ADDRESS"]}/{SELECTED}'],
-                                     capture_output=True, check=True).stdout
+            limit = max(90, selection['bytes'] // SLOWEST_BYTES_A_SECOND + 30)
+            fetched = subprocess.run(['curl', '-sS', '--noproxy', '*', '--proto', '=tftp', '--max-time', str(limit),
+                                      f'tftp://{bench["BENCH_RELAY_ADDRESS"]}/{SELECTED}'], capture_output=True, check=True).stdout
             if sha256(fetched) != selection['sha256']:
                 raise RuntimeError(f'{SELECTED} fetched over TFTP is not the selected image')
             record['passed'] = True

@@ -102,7 +102,10 @@ publication already on the relay and writes `xdj/boot.json` beside it (the manif
 file, its hash and length); each is put in place by rename, so a reader gets the old file or
 the new one. It then reads the name back and fetches it over TFTP. Publishing and selecting
 are separate steps, each agreed with the owner; rolling back is selecting the earlier
-publication. `select.json` under `--out` records what was selected and what was there before.
+publication. `--select` is given the publication's `deploy.json` (`--published`) and refuses unless that
+publish passed its transfer check; `--select-without-transfer-check` overrides, by name. A transfer's limit
+follows the file's size at 15 kB a second, half the slowest rate seen to the bench host (about 29 kB a second
+on 2026-11-15, when a 90-second limit failed a good publication), and is never under 90 seconds. `select.json` under `--out` records what was selected and what was there before.
 
 A slot image is published only after that exact file has passed, on the emulator against
 a unit's stock boot capture: `images/slot/slotimg.py` (its checksums, and that it fits what

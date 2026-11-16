@@ -20,7 +20,15 @@ from emulator import launch
 from tools.bench import hosts
 
 ROOT = Path(__file__).resolve().parents[3]
+# A transfer's limit follows its size: the slowest rate seen to the bench host is about 29 kB a second
+# (2026-11-15, its wireless leg; 512-byte blocks), so the floor is half that, and never under 90 seconds.
+SLOWEST_BYTES_A_SECOND = 15_000
 TRANSFER_SECONDS = 90
+
+
+def transfer_seconds(size):
+    """How long a transfer of this many bytes may take before it counts as failed."""
+    return max(TRANSFER_SECONDS, size // SLOWEST_BYTES_A_SECOND + 30)
 # the roles a unit would load: with --controller each one the manifest holds is fetched into its RAM
 CONTROLLER_ROLES = ('stock-kernel', 'utility-kernel', 'slot-image')
 UTILITY_ROLES = ('utility-kernel', 'emulator-tree', 'utility-root')
@@ -91,8 +99,8 @@ def main():
             target = args.out / PurePosixPath(entry['file']).name
             start = time.monotonic()
             subprocess.run(['curl', '--fail', '--silent', '--show-error', '--noproxy', '*',
-                            '--proto', '=tftp', '--max-time', str(TRANSFER_SECONDS), '--output', str(target),
-                            f'tftp://{args.server}/{entry["file"]}'], check=True, timeout=TRANSFER_SECONDS + 5)
+                            '--proto', '=tftp', '--max-time', str(transfer_seconds(entry['bytes'])), '--output', str(target),
+                            f'tftp://{args.server}/{entry["file"]}'], check=True, timeout=transfer_seconds(entry['bytes']) + 5)
             record(role, 'relay-to-host', target.read_bytes(), time.monotonic() - start)
             fetched[role] = target.resolve()
         # The controller has no sha256sum: return the bytes over SSH and hash them here.
