@@ -15,6 +15,7 @@ from unit_capture.stock_boot.uboot_cpu import IMAGE_SHA256
 from images.slot import slotimg
 from kernel.dts.drivers import devices
 from tools.build import manifest as build_manifest
+from tools.build import stamps
 from tools.bench import hosts
 
 HERE = Path(__file__).resolve().parent
@@ -25,7 +26,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def built(record, build, path, data):
+def built(record, build, path, data, allow_stale=False):
     """Refuse a build input the build manifest does not name with exactly these bytes."""
     try:
         name = path.resolve().relative_to(build.resolve()).as_posix()
@@ -36,6 +37,10 @@ def built(record, build, path, data):
         raise SystemExit(f'{name} is not in the build manifest')
     if entries[0]['sha256'] != digest(data):
         raise SystemExit(f'{name} differs from the build manifest: it was rebuilt since; run make manifest')
+    # the manifest gives each artifact the state of the build that left it; a bundle's own manifest has none
+    state = entries[0].get('state', stamps.CURRENT)
+    if state != stamps.CURRENT and not allow_stale:
+        raise SystemExit(f'{name} is {state} in the build manifest: rebuild it through make, or --allow-stale to publish it knowingly')
 
 
 def main():
@@ -47,6 +52,7 @@ def main():
                         'it must fit what the stock environment reads of a slot')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'build' / 'manifest.json',
                         help='the build manifest (tools/build/manifest.py) that names the build inputs')
+    parser.add_argument('--allow-stale', action='store_true', help='publish an artifact whose build is not current, knowingly')
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     if args.out.exists():
@@ -80,7 +86,7 @@ def main():
     record = json.loads(record_bytes)
     for role, (path, _, _) in inputs.items():
         if role != 'stock-kernel':
-            built(record, args.manifest.parent, path, contents[role])
+            built(record, args.manifest.parent, path, contents[role], args.allow_stale)
     if args.slot:
         # the image a kernel slot holds: kernel spec, The slot image
         if len(contents['slot-image']) > slotimg.SLOT_READ:

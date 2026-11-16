@@ -205,11 +205,9 @@ utility result, including failures.
   be a step at merge time: tag, build, publish, and record the publication in the tree.
   Proposed to the owner on 2026-11-15, who called such automation welcome and "not super
   important"; left until a publication has been booted (`bench.tftp-deploy`).
-- **Not checked:** that an input was built from the commit the build manifest's `source`
-  names. The manifest gives each artifact the
-  [state](../../build/spec/README.md#the-steps-and-their-stamps) of the build that left it;
-  the preparation does not read it yet, so it takes a stale or unrecorded artifact
-  (`build.stamps`).
+- **Checked since 2026-11-15:** the preparation refuses an artifact whose build the manifest records as stale or
+  unrecorded (`--allow-stale` publishes it knowingly). An input given through a bundle's own manifest, which
+  carries no states, is taken as the bundle recorded it.
 - **Unverified:** a slot image fetched and started by U-Boot over TFTP on the emulator (`emulator.fec`). On the
   unit it is done: the standing selection's boot of 2026-11-15.
 - **Unverified:** that the service survives a firmware upgrade of the relay. The keep
