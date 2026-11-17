@@ -14,8 +14,9 @@ Started 2026-11-17 from files of `xzii`, with their history.
 | Checks | the whole emulator check, the boot chain, the launcher | the relay's checks; each image checked by a boot on xzii's emulator, through xzii's launcher |
 | On the unit, for everyone | the bench hosts (`.env`), the SSH line, the probe runner | |
 
-What crosses: from `xzii`, the build manifest at a commit and the files it names, and its
-Python modules, imported from the checkout at `../xzii` (`pyproject.toml`); to `xzii`, an
+What crosses: this project takes `xzii` at a commit, with its build manifest and the files
+it names, and never writes into it; it imports `xzii`'s Python modules from the checkout at
+`../xzii` (`pyproject.toml`); to `xzii`, an
 image named by its id and the commit it was built from, published and selected, or loaded.
 The bench's addresses are read from `xzii`'s untracked `.env`; there is no second copy.
 
@@ -26,7 +27,6 @@ The bench's addresses are read from `xzii`'s untracked `.env`; there is no secon
 - One command that builds in `xzii` at a commit, makes the image, checks it, publishes and
   selects it; and a small server that starts that and chooses what the unit boots.
 - A TFTP service that does not run on the relay.
-- The files here are still in `xzii` as well until `xzii` removes them: change them here.
 
 ## Never tracked
 

@@ -12,7 +12,6 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import sys
@@ -21,6 +20,7 @@ import time
 from images.cmdline import merged
 from images.identity import WORD, image_id
 from tools.bench import hosts, unit_ssh
+from tools.bench.hosts import redact
 from tools.build import stamps
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +33,6 @@ ROLES = ('kernel', 'tree', 'root')
 COMMAND_SECONDS = 30
 TRANSFER_SECONDS = 180
 START_SECONDS = 120
-MAC = re.compile(r'(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b')
 
 
 def sha256(data):
@@ -58,11 +57,6 @@ def started_by_this_load(answer, image, boot_before):
     boot_id, _, line = answer.partition('\n')
     words = line.split()
     return bool(boot_id.strip()) and boot_id.strip() != boot_before and WORD + image in words and SOURCE in words
-
-
-def redact(text):
-    """Records and reports carry no Ethernet address (bench spec, Bench hosts)."""
-    return MAC.sub('<mac>', text)
 
 
 def built(record, build, path, data):
