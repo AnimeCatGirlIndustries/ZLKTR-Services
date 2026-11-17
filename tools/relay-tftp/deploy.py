@@ -3,7 +3,7 @@
 """Compare a prepared publication with what the relay serves, and with --publish put it there and check it.
 
     uv run tools/relay-tftp/deploy.py --prepared DIR            # read the relay, print what would change
-    uv run tools/relay-tftp/deploy.py --prepared DIR --publish  # stage, install, read back, transfer check
+    uv run tools/relay-tftp/deploy.py --prepared DIR --publish  # stage, install, hash on the relay, one block of each over TFTP
     uv run tools/relay-tftp/deploy.py --prepared DIR --select   # make the published slot image the one the unit asks for
 
 Without --publish nothing on the relay changes. The unit is never contacted.
@@ -14,13 +14,14 @@ import hashlib
 import json
 from pathlib import Path
 import shlex
+import socket
+import struct
 import subprocess
 import sys
 import time
 
 from tools.bench import hosts, unit_ssh
 
-ROOT = Path(__file__).resolve().parents[2]
 # Where the service keeps things on the relay; the same values as dnsmasq.conf and install.sh.
 RELAY_ROOT = '/srv/xdj-tftp'
 SERVICE_FILES = {'dnsmasq.conf': '/etc/xdj-tftp.conf', 'xdj-tftp.init': '/etc/init.d/xdj-tftp'}
@@ -45,8 +46,43 @@ SELECTED = 'xdj/boot.img'
 SELECTION = 'xdj/boot.json'
 
 
-# The slowest transfer rate allowed for; the same figure as tests/e2e/relay_tftp/check.py (bench spec, TFTP server).
-SLOWEST_BYTES_A_SECOND = 15_000
+# A publication and a selection are checked ON the relay (every served file's hash, read there) and by the
+# first block of each file over TFTP, which shows the service answers for the name. No whole file is fetched
+# back through the relay: a 35 MB read-back was in progress at its restart of 2026-11-17
+# (docs/components/bench/notes/relay-restarts-2026-11-17.md). The whole transfer is the unit's own, at boot.
+TFTP_PORT = 69
+TFTP_BLOCK = 512
+TFTP_SECONDS = 10
+
+
+def tftp_first_block(host, name, port=TFTP_PORT, seconds=TFTP_SECONDS):
+    """The first data block the TFTP service at host sends for name (up to 512 bytes); the transfer is then
+    refused, so nothing more is sent. Raises RuntimeError when the service does not answer or answers an error."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as link:
+        link.settimeout(seconds)
+        link.sendto(b'\0\1' + name.encode() + b'\0octet\0', (host, port))
+        try:
+            packet, sender = link.recvfrom(4 + TFTP_BLOCK)
+        except OSError as error:
+            raise RuntimeError(f'the TFTP service did not answer for {name}') from error
+        code, block = struct.unpack('>HH', packet[:4])
+        # tell the server this transfer is over, or it sends the block again until it gives up
+        link.sendto(b'\0\5\0\0' + b'checked\0', sender)
+        if code != 3 or block != 1:
+            raise RuntimeError(f'the TFTP service refused {name}: {packet[4:].rstrip(bytes(1)).decode(errors="replace") or code}')
+        return packet[4:]
+
+
+def first_blocks_wrong(host, expected, read=tftp_first_block):
+    """The names, of {name: the file's first block}, that the service does not serve with that first block."""
+    wrong = []
+    for name, start in sorted(expected.items()):
+        try:
+            if read(host, name) != start:
+                wrong.append(f'{name}: another first block')
+        except RuntimeError as error:
+            wrong.append(str(error))
+    return wrong
 
 
 def unpublished(record_path, manifest_name):
@@ -60,7 +96,7 @@ def unpublished(record_path, manifest_name):
     if record.get('manifest') != manifest_name:
         return 'the --published record is of another publication'
     if record.get('passed') is not True:
-        return 'the publication\'s transfer check did not pass'
+        return 'the publication\'s check did not pass'
     return None
 
 
@@ -97,11 +133,16 @@ cd {RELAY_ROOT}
 test -f {shlex.quote(slot)}
 ln -f {shlex.quote(slot)} {SELECTED}.new
 mv -f {SELECTED}.new {SELECTED}
+# selecting what is already selected: both names are one file, a rename of one onto the other does
+# nothing and would leave the .new name served
+rm -f {SELECTED}.new
 umask 022
 printf '%s\\n' {record} > {SELECTION}.new
 chown dnsmasq:dnsmasq {SELECTION}.new
 chmod 444 {SELECTION}.new
 mv -f {SELECTION}.new {SELECTION}
+# on flash before this returns: a relay that restarted after a selection kept the link and an EMPTY record (2026-11-17)
+sync
 '''
 
 
@@ -171,9 +212,9 @@ def main():
     parser.add_argument('--select', action='store_true', help='change the relay: point the unit\'s fixed name at this '
                         'publication\'s slot image, which must already be published')
     parser.add_argument('--published', type=Path, help='with --select: the deploy.json of this publication\'s --publish, '
-                        'which must have passed its transfer check')
+                        'which must have passed its check')
     parser.add_argument('--select-without-transfer-check', action='store_true', help='with --select: go on although the '
-                        'publication\'s transfer check is missing or failed; say why in the record of the session')
+                        'publication\'s check is missing or failed; say why in the record of the session')
     parser.add_argument('--out', type=Path, help='with --publish or --select: a new directory for the record')
     args = parser.parse_args()
     if args.publish and args.select:
@@ -202,7 +243,7 @@ def main():
         selection = selection_of(prepared)
         problem = unpublished(args.published, prepared['manifest'].name)
         if problem and not args.select_without_transfer_check:
-            print(f'REFUSED: {problem}; publish and pass its transfer check first '
+            print(f'REFUSED: {problem}; publish and pass its check first '
                   '(or --select-without-transfer-check)', file=sys.stderr)
             return 1
         if add or held.get(selection['file']) != selection['sha256']:
@@ -215,18 +256,17 @@ def main():
             held, _ = relay_state(ssh)
             if held.get(SELECTED) != selection['sha256']:
                 raise RuntimeError(f'{SELECTED} does not read back as the selected image')
-            limit = max(90, selection['bytes'] // SLOWEST_BYTES_A_SECOND + 30)
-            fetched = subprocess.run(['curl', '-sS', '--noproxy', '*', '--proto', '=tftp', '--max-time', str(limit),
-                                      f'tftp://{bench["BENCH_RELAY_ADDRESS"]}/{SELECTED}'], capture_output=True, check=True).stdout
-            if sha256(fetched) != selection['sha256']:
-                raise RuntimeError(f'{SELECTED} fetched over TFTP is not the selected image')
+            start = (args.prepared / 'root' / selection['file']).read_bytes()[:TFTP_BLOCK]
+            wrong = first_blocks_wrong(bench['BENCH_RELAY_ADDRESS'], {SELECTED: start})
+            if wrong:
+                raise RuntimeError('; '.join(wrong))
             record['passed'] = True
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             record['error'] = str(error)
             print(f'FAIL {error}', file=sys.stderr)
         finally:
             (args.out / 'select.json').write_text(json.dumps(record, indent=2) + '\n')
-        print(('selected and fetched: ' if record['passed'] else 'NOT complete: ') + f'{SELECTED} -> {selection["file"]}; record in {args.out}/select.json')
+        print(('selected, hashed on the relay and answered over TFTP: ' if record['passed'] else 'NOT complete: ') + f'{SELECTED} -> {selection["file"]}; record in {args.out}/select.json')
         return 0 if record['passed'] else 1
     if not args.publish:
         print('nothing changed on the relay (no --publish)')
@@ -253,10 +293,12 @@ def main():
         wrong = [name for name, digest in prepared['served'].items() if held.get(name) != digest]
         if wrong:
             raise RuntimeError(f'after installing, the relay does not hold: {", ".join(wrong)}')
-        check = subprocess.run([sys.executable, str(ROOT / 'tests/e2e/relay_tftp/check.py'), '--manifest', str(prepared['manifest']),
-                                '--out', str(args.out / 'check')])
-        record['transfer_check'] = json.loads((args.out / 'check' / 'result.json').read_text())
-        record['passed'] = check.returncode == 0
+        blocks = {name: (args.prepared / 'root' / name).read_bytes()[:TFTP_BLOCK] for name in prepared['served']}
+        wrong = first_blocks_wrong(bench['BENCH_RELAY_ADDRESS'], blocks)
+        record['tftp_first_block'] = {'names': sorted(blocks), 'wrong': wrong}
+        if wrong:
+            raise RuntimeError('; '.join(wrong))
+        record['passed'] = True
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         record['error'] = str(error)
         print(f'FAIL {error}', file=sys.stderr)

@@ -62,11 +62,15 @@ uv run tools/relay-tftp/deploy.py --prepared build/tftp-server/deploy-01 --publi
 Without `--publish` it reads the relay (the hash of every served file, of the service's two
 files, and the service's process) and prints, per file, `add` or `same`. With `--publish`
 it then stages the directory in a fresh directory in the relay's RAM, runs `install.sh`,
-reads the relay again to confirm every prepared file is there with its hash, and runs the
-transfer check below without `--controller`. Before staging it reads the relay's available memory and its `/tmp`:
+reads the relay again to confirm every prepared file is there with its hash, computed on
+the relay, and asks the service for the first block of each over TFTP, which it compares
+with the file's own: that shows the service answers for every name. No whole file is
+fetched back through the relay ([why](../notes/relay-restarts-2026-11-17.md)); the whole
+transfer is the unit's own at boot, which checks the image's checksum itself, and the
+transfer check below remains for whoever wants one by hand. Before staging it reads the relay's available memory and its `/tmp`:
 it refuses when a stage is already there or when the memory does not cover the stage and a margin, and it
 removes its own stage whatever the outcome ([why](../notes/relay-restart-2026-11-16.md)). `deploy.json` under `--out` records what was
-added, the service's process before and after, and the check's result.
+added, the service's process before and after, and the names asked for over TFTP with any that failed.
 
 It refuses, before changing anything, when the prepared directory fails its own
 `SHA256SUMS`, when a served name is on the relay with other contents, when either service
@@ -81,12 +85,11 @@ fixed name, `xdj/boot.img`. Publications stay as they are: files named by hash, 
 never changed. `deploy.py --select` makes `xdj/boot.img` a hard link to the slot image of a
 publication already on the relay and writes `xdj/boot.json` beside it (the manifest, the
 file, its hash and length); each is put in place by rename, so a reader gets the old file or
-the new one. It then reads the name back and fetches it over TFTP. Publishing and selecting
+the new one, and flushed to flash before the tool goes on. It then reads the name's hash on
+the relay and its first block over TFTP. Publishing and selecting
 are separate steps, each agreed with the owner; rolling back is selecting the earlier
 publication. `--select` is given the publication's `deploy.json` (`--published`) and refuses unless that
-publish passed its transfer check; `--select-without-transfer-check` overrides, by name. A transfer's limit
-follows the file's size at 15 kB a second, half the slowest rate seen to the bench host (about 29 kB a second
-on 2026-11-15, when a 90-second limit failed a good publication), and is never under 90 seconds. `select.json` under `--out` records what was selected and what was there before.
+publish passed its check; `--select-without-transfer-check` overrides, by name. `select.json` under `--out` records what was selected and what was there before.
 
 A slot image is published only after that exact file has passed, on the emulator against
 a unit's stock boot capture: `images/slot/slotimg.py` (its checksums, and that it fits what
