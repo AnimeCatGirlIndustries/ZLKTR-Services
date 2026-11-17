@@ -75,3 +75,68 @@ def test_a_publication_is_not_staged_beside_another_or_into_too_little_memory():
     # the relay on 2026-11-16 after its first stage: about 100 MB available, a second 33 MB stage refused
     assert 'available' in deploy.stage_refusal(100 * 1024, [], 33 * mib)
     assert deploy.stage_refusal((33 + 96) * 1024, [], 33 * mib) is None
+
+
+def tftp_server(answer):
+    """A one-request TFTP server on localhost: answer(request) gives the packet to send back. Returns (port, what it saw)."""
+    import socket
+    import threading
+    link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    link.bind(('127.0.0.1', 0))
+    link.settimeout(5)
+    seen = []
+
+    def serve():
+        request, client = link.recvfrom(600)
+        seen.append(request)
+        link.sendto(answer(request), client)
+        try:
+            seen.append(link.recvfrom(600)[0])   # the client's refusal of the rest
+        except OSError:
+            pass
+        link.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return link.getsockname()[1], seen
+
+
+def test_the_first_block_is_read_and_the_rest_refused():
+    start = bytes(range(256)) * 2
+    port, seen = tftp_server(lambda request: b'\0\3\0\1' + start)
+    assert deploy.tftp_first_block('127.0.0.1', 'xdj/boot.img', port=port, seconds=5) == start
+    import time
+    for _ in range(50):
+        if len(seen) == 2:
+            break
+        time.sleep(0.02)
+    assert seen[0] == b'\0\1xdj/boot.img\0octet\0'
+    assert seen[1][:2] == b'\0\5'          # an error packet: the server sends no more of a 35 MB file
+
+
+def test_a_refused_name_and_a_silent_service_are_failures():
+    port, _ = tftp_server(lambda request: b'\0\5\0\1File not found\0')
+    with pytest.raises(RuntimeError, match='File not found'):
+        deploy.tftp_first_block('127.0.0.1', 'xdj/none.img', port=port, seconds=5)
+    import socket
+    quiet = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    quiet.bind(('127.0.0.1', 0))
+    with pytest.raises(RuntimeError, match='did not answer'):
+        deploy.tftp_first_block('127.0.0.1', 'xdj/boot.img', port=quiet.getsockname()[1], seconds=0.3)
+    quiet.close()
+
+
+def test_every_served_name_must_answer_with_its_own_first_block():
+    blocks = {'xdj/a.img': b'aaaa', 'xdj/b.img': b'bbbb', 'xdj/c.img': b'cccc'}
+
+    def read(host, name):
+        if name == 'xdj/c.img':
+            raise RuntimeError('the TFTP service did not answer for xdj/c.img')
+        return b'aaaa'                         # the service hands out a.img's bytes for every name
+    assert deploy.first_blocks_wrong('relay', blocks, read) == ['xdj/b.img: another first block',
+                                                               'the TFTP service did not answer for xdj/c.img']
+    assert deploy.first_blocks_wrong('relay', {'xdj/a.img': b'aaaa'}, read) == []
+
+
+def test_the_selection_is_flushed_before_the_tool_reports_it():
+    script = deploy.select_script('xdj/slot-abc.img', {'file': 'xdj/slot-abc.img', 'sha256': 'abc'})
+    assert script.rstrip().endswith('sync')
