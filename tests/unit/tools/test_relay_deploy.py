@@ -52,7 +52,8 @@ def test_select_script_links_and_records_by_rename():
     assert 'ln -f xdj/slot-abc.img xdj/boot.img.new' in lines and 'mv -f xdj/boot.img.new xdj/boot.img' in lines
     assert 'mv -f xdj/boot.json.new xdj/boot.json' in lines
     assert lines.index('test -f xdj/slot-abc.img') < lines.index('ln -f xdj/slot-abc.img xdj/boot.img.new')
-    assert not any(line.startswith('rm ') for line in lines)
+    # nothing published is ever removed: the one removal is of the selection's own temporary name
+    assert [line for line in lines if line.startswith('rm ')] == ['rm -f xdj/boot.img.new']
 
 
 def test_select_needs_a_publish_record_that_passed(tmp_path):
@@ -140,3 +141,10 @@ def test_every_served_name_must_answer_with_its_own_first_block():
 def test_the_selection_is_flushed_before_the_tool_reports_it():
     script = deploy.select_script('xdj/slot-abc.img', {'file': 'xdj/slot-abc.img', 'sha256': 'abc'})
     assert script.rstrip().endswith('sync')
+
+
+def test_selecting_the_selected_image_leaves_no_extra_name():
+    script = deploy.select_script('xdj/slot-abc.img', {'file': 'xdj/slot-abc.img', 'sha256': 'abc'})
+    lines = script.splitlines()
+    moved = lines.index('mv -f xdj/boot.img.new xdj/boot.img')
+    assert 'rm -f xdj/boot.img.new' in lines[moved + 1:moved + 5]

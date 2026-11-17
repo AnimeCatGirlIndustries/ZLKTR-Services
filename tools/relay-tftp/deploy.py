@@ -133,6 +133,9 @@ cd {RELAY_ROOT}
 test -f {shlex.quote(slot)}
 ln -f {shlex.quote(slot)} {SELECTED}.new
 mv -f {SELECTED}.new {SELECTED}
+# selecting what is already selected: both names are one file, a rename of one onto the other does
+# nothing and would leave the .new name served
+rm -f {SELECTED}.new
 umask 022
 printf '%s\\n' {record} > {SELECTION}.new
 chown dnsmasq:dnsmasq {SELECTION}.new
