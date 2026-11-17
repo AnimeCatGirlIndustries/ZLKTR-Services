@@ -34,3 +34,8 @@ loop: the restart came while the loop was on the first large file it reached.
 
 The relay is the owner's router: a restart of it is an outage of his network. A publication
 that fails is not retried without looking at the relay's memory and its `/tmp` first.
+
+## Later
+
+Three more restarts followed on 2026-11-17, one of them the owner's own; none repeats this
+one's cause: [the restarts of 2026-11-17](relay-restarts-2026-11-17.md).
