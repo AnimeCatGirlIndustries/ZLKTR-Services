@@ -1,0 +1,34 @@
+# xzii-services: how an image reaches a unit (the relay's TFTP service, publication and selection, the kexec
+# load), captures from the stock program, and the stock 3.0 builds. What an image IS (its formats, identity
+# and command line), the builds and the emulator are xzii's: this project imports them from a checkout of
+# xzii beside it. README.md, "The two projects".
+[project]
+name = "xzii-services"
+version = "0.0.0"
+description = "Bench services for the XDJ-XZ platform: TFTP, kexec, image publication, stock captures"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# installed editable with two roots on the path: this repository and the xzii checkout beside it. Neither
+# has package __init__ files, so `tools.bench` and `images` are namespace packages that hold both projects'
+# modules: `tools.bench.kexec_load` is here, `tools.bench.hosts` and `images.identity` are xzii's.
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build]
+dev-mode-dirs = [".", "../xzii"]
+
+[tool.uv]
+package = true
+# uv's own interpreter, never Homebrew's
+python-preference = "only-managed"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]

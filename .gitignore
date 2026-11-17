@@ -1,0 +1,9 @@
+# scratch of this checkout; may be emptied
+/.tmp/
+# built images, publications and anything made from a unit's software: never tracked
+/build/
+/unit/
+__pycache__/
+*.pyc
+.venv/
+*.log
