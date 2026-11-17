@@ -7,3 +7,6 @@ __pycache__/
 *.pyc
 .venv/
 *.log
+# cross-compiled probes: built on demand, never tracked
+/probes/*/tftpget
+/probes/*/*.o
