@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// A TFTP read client for the bench: fetches NAME from HOST:PORT, hashes nothing, counts bytes and resends.
-//   tftpget HOST PORT NAME [BLOCKSIZE] > file      (statistics on standard error)
+// A TFTP read client for the bench: fetches NAME from HOST:PORT, keeps nothing, and prints the bytes, the
+// blocks, what was sent again and the SHA-256 of what arrived.
+//   tftpget HOST PORT NAME [BLOCKSIZE]
 // It asks for a block size only when one is given; without it the transfer is U-Boot's: 512-byte blocks.
 const std = @import("std");
 const linux = std.os.linux;
@@ -65,6 +66,7 @@ pub fn main(init: std.process.Init.Minimal) void {
     var last: [4]u8 = undefined;
     var have_last = false;
     var silent: u32 = 0;
+    var hash = std.crypto.hash.sha2.Sha256.init(.{});
     _ = linux.sendto(fd, &request, n, 0, @ptrCast(&server), @sizeOf(linux.sockaddr.in));
     while (true) {
         var from: linux.sockaddr.in = undefined;
@@ -97,13 +99,7 @@ pub fn main(init: std.process.Init.Minimal) void {
         if (code != 3) continue;
         if (number == (expect & 0xffff)) {
             const data = packet[4..got];
-            var written: usize = 0;
-            while (written < data.len) {
-                const w = linux.write(1, data.ptr + written, data.len - written);
-                const ws: isize = @bitCast(w);
-                if (ws <= 0) fail("write\n");
-                written += w;
-            }
+            hash.update(data);
             total += data.len;
             expect += 1;
             last = .{ 0, 4, packet[2], packet[3] };
@@ -115,7 +111,9 @@ pub fn main(init: std.process.Init.Minimal) void {
             _ = linux.sendto(fd, &last, 4, 0, @ptrCast(&server), @sizeOf(linux.sockaddr.in));
         }
     }
-    var line: [96]u8 = undefined;
-    const text = std.fmt.bufPrint(&line, "bytes {d} blocks {d} block_size {d} resent {d}\n", .{ total, expect - 1, block, resent }) catch "done\n";
-    _ = linux.write(2, text.ptr, text.len);
+    var digest: [32]u8 = undefined;
+    hash.final(&digest);
+    var line: [200]u8 = undefined;
+    const text = std.fmt.bufPrint(&line, "bytes {d} blocks {d} block_size {d} resent {d} sha256 {x}\n", .{ total, expect - 1, block, resent, &digest }) catch "done\n";
+    _ = linux.write(1, text.ptr, text.len);
 }
