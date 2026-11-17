@@ -37,5 +37,5 @@ that fails is not retried without looking at the relay's memory and its `/tmp` f
 
 ## Later
 
-Three more restarts followed on 2026-11-17, one of them the owner's own; none repeats this
+Four more restarts followed on 2026-11-17, the last the owner's own; none repeats this
 one's cause: [the restarts of 2026-11-17](relay-restarts-2026-11-17.md).
