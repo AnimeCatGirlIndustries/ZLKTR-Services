@@ -143,7 +143,7 @@ def serve(root, address, port, record, stop=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--root', type=Path, required=True)
-    parser.add_argument('--address', required=True, help='the one address to listen on; never every address')
+    parser.add_argument('--address', default='0.0.0.0', help='the address to listen on. The default, every address, is how an ordinary process may take port 69 on macOS; the root it serves is read-only images')
     parser.add_argument('--port', type=int, default=69, help='69 needs privilege; a test may use another')
     parser.add_argument('--log', type=Path, help='a line of JSON for each transfer (the client\'s address is not written)')
     args = parser.parse_args()
