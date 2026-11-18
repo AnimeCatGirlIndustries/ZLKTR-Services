@@ -4,8 +4,8 @@ What is being built, in order, and where each part stands. Updated in the same c
 
 ## Now: the controller boots from the network by DHCP
 
-The controller's boot settings name fixed addresses and the relay as server. They are replaced by
-settings that take everything from DHCP and fetch from this computer. Procedure, checks and the way
+Done: the controller's boot settings take everything from DHCP and fetch from this computer; no
+address is stored on it. Procedure, checks and the way
 back: [boot-settings.md](boot-settings.md#cutover).
 
 | Step | What | Status |
@@ -13,11 +13,11 @@ back: [boot-settings.md](boot-settings.md#cutover).
 | 1 | TFTP server on this computer: `xs serve`, `xs select` | Done. The controller fetched the selected image from it whole, hash matching (2026-11-17). |
 | 2 | Relay's TFTP service off | Done (2026-11-17). |
 | 3 | `xs load`: run an image on the controller by kexec, no address on its command line | Done. Shown on the controller: up by DHCP, answering by name, 10 s after the start. |
-| 4 | `xs bootenv show`, `plan`, `write trial`, `write netboot`, `write --file` | Written, unit-tested. `show` and `plan` work on the controller. |
+| 4 | `xs bootenv show`, `plan`, `write trial`, `write netboot`, `write --file` | Done. Used on the controller. |
 | 5 | The new settings on the emulator: boot, file not served, nothing answers, the trial | Passed. The trial: first power-on from the network, leaves `trial spent`; the second is the factory boot. |
-| 6 | The utility kernel and root: `env` writable, kexec, flash_erase, the deck program | Being built in `xzii` (Firmware/Emulator). |
-| 7 | The write and the trial on the emulator, end to end | Waits on 6. |
-| 8 | Cutover on the controller: load the utility image, `write trial`, power-cycle, verify, `write netboot` | Waits on 7. |
+| 6 | `xs load --writable env`: the image's own tree with only `env` writable, for that load | Done. The controller checked to allow writes to `env` alone. The permanent utility tree in `xzii` is Firmware/Emulator's. |
+| 7 | The write on the emulator, end to end | To do: `tests/emulator/bootenv_write.py` with `--writable env` and `launch.deck`. |
+| 8 | Cutover on the controller | Done, 2026-11-17. Trial at 20:57, `netboot` written at 20:59, second power-on at 21:01: started by tftp, address by DHCP, settings `netboot`. |
 | 9 | Relay: remove its TFTP files, its fixed bench address; give it a static address on the home network | After 8. |
 | 10 | `xs serve` as a system service, so it does not depend on a terminal | Next. Needs one `sudo` to install. |
 

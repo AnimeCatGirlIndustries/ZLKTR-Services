@@ -62,7 +62,8 @@ uv run xs bootenv write netboot    # the network boot for every power-on
 uv run xs bootenv write stock      # take everything of ours out: the factory's boot only
 ```
 
-`write` runs on the controller under our Linux image, and says each step as it does it:
+`write` runs on the controller under our Linux image, started with only `env` writable
+(`xs load NAME --writable env`), and says each step as it does it:
 
 | Step | What | Why |
 |---|---|---|
@@ -75,7 +76,8 @@ uv run xs bootenv write stock      # take everything of ours out: the factory's 
 It takes the `unit` lease for its duration and records the write in the journal.
 
 Before step 1 it refuses, changing nothing, when: the running image does not see a partition named
-`env`; that partition has a bad block; or the running kernel keeps it read-only.
+`env`; that partition has a bad block; or the running kernel keeps it read-only (the image was not
+loaded with `--writable env`).
 
 ## Knowing it worked
 
@@ -91,7 +93,7 @@ From the fixed-address settings to the network boot. Each step says how it is kn
 | # | Do | Known to have worked when |
 |---|---|---|
 | 1 | `xs serve` running; `xs select` the image to boot | `xs list` shows it selected |
-| 2 | `xs image add` the utility image; `xs load` it | `xs unit status`: the utility image, its own address by DHCP |
+| 2 | `xs image add` the utility image; `xs load NAME --writable env` | Step 6 of the load: writes allowed to `env` only |
 | 3 | `xs bootenv write trial` | Step 5 of the write; `xs bootenv show` says `trial` |
 | 4 | Power-cycle the controller | `xs unit status`: the selected image, `started by tftp`, address by DHCP; `xs bootenv show` says `trial spent` |
 | 5 | `xs bootenv write netboot` | `xs bootenv show` says `netboot` |
@@ -119,9 +121,3 @@ controller's real settings.
 | `tests/emulator/netboot.py` | With the network-boot settings: DHCP, the fetch, the checksum check, the start, and the image up over SSH at a DHCP address. With `--no-server` and `--no-network`: the factory boot, after the times above. |
 | `tests/emulator/bootenv_write.py` | `xs bootenv write netboot` against our image on the emulated NAND, then U-Boot's own boot from the NAND it wrote. |
 | `tests/emulator/netboot.py --trial` | The trial: the first power-on boots from the network and leaves `trial spent`; the second is the factory boot. |
-
-## Not possible yet
-
-The kernel in today's images keeps every NAND partition read-only, `env` included, so step 3 is
-refused on the emulator and would be on the controller. `write` needs the utility kernel with `env`
-writable; `show` and `plan` work now.
