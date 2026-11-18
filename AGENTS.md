@@ -61,6 +61,38 @@ Anything made from the controller's own software or settings (`/build`, `/unit`,
 - Docs state how the system works now. A change in behaviour updates every place that describes it;
   history belongs to git.
 - Shared code lives in `src/xzii_services/util`; each way of delivering an image has its own module.
-- A workaround is a reason to stop and ask whether there is a direct way.
 - Nothing is written into the `xzii` checkout or its worktrees from here. What `xzii` must change is
   asked of its sessions through "xzii - Orchestrator".
+
+## How a session talks and acts
+
+- Answer first. A yes/no question gets yes or no as its first word; "power-cycle now" is one line.
+  No hedge after a correct answer.
+- What Colin has decided is not asked again by any session, and is not reported back as his to
+  decide.
+- A blocker is one line: what blocks the step and the exact command or word that unblocks it. If
+  nothing blocks it, do it.
+- Nothing is hidden from Colin. Keeping addresses out of commits and messages never means keeping
+  them from him; show the actual values before asking him to decide about them.
+- An inherited workaround (a fixed address, a gate, a flag, a rehearsal step) is questioned before
+  anything is built on it. Standard tools come before new machinery.
+- Do the work instead of handing it off and waiting for another session.
+- Check a plan against what is known about the unit and the network before running it.
+
+## Clean-up is part of the change
+
+- When a replacement works, the code, tests, docs and settings it replaces are
+  deleted the same day by the session that made the replacement. "Keep both until later" is not a
+  state the tree is left in.
+- A test that only exercises dead code is deleted with it. A reference from a test, a check target
+  or a doc never keeps code alive.
+- Dead code is deleted wherever it is, whichever position wrote it. Ownership covers work in
+  progress; it is not a reason to leave something in place or to queue its removal behind another
+  session.
+- Earlier work, including another session's, is changed or removed when it is wrong. Nothing is
+  built around it.
+- A temporary workaround names, in the same commit, what removes it and who does it.
+- A removal-only change needs `uv run pytest -q` and `uv run ruff check`. It needs an emulator check only if the
+  removed code is on the path an image takes to the controller.
+- An untracked file in a checkout belongs to Colin only if he said so. A copy of something that
+  already lives elsewhere is deleted.

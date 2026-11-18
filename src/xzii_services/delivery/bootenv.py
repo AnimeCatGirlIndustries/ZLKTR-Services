@@ -63,8 +63,6 @@ TRIAL = (
     ('netboot_trial', 'setenv bootcmd run bootcmd_nand; saveenv; run netboot; run bootcmd_nand',
      'Put the factory boot command back and save it first; then try the network; if that fails, the factory boot now.'),
 )
-# Names of ours that are not in NETBOOT: what earlier attempts left behind. Taken out by both netboot and stock.
-RETIRED = ('xb_', 'xu_', 'xz_')
 
 # flash_erase is not in the image yet; until it is, it is put in the controller's RAM from Alpine's package.
 FLASH_ERASE_URL = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/armv7/mtd-utils-flash-2.2.1-r0.apk'
@@ -113,7 +111,7 @@ def encode(values):
 
 
 def ours(name):
-    return name in {entry[0] for entry in NETBOOT + TRIAL if entry[0] != 'bootcmd'} or name.startswith(RETIRED)
+    return name in {entry[0] for entry in NETBOOT + TRIAL if entry[0] != 'bootcmd'}
 
 
 def stock(values):

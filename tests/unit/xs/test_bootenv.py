@@ -10,9 +10,8 @@ from xzii_services.delivery import bootenv
 FACTORY = {'bootdelay': '0', 'bootcmd': 'run bootcmd_nand', 'bootcmd_nand': 'run bootargs_base bootargs_nand; bootm',
            'bootargs_base': 'setenv bootargs console=ttymxc0,115200 fec_mac=${ethaddr}', 'loadaddr': '0x10800000',
            'ethaddr': '02:00:00:00:00:01', 'serverip': '192.0.2.9'}
-# what an earlier attempt of ours left: its own boot command and a namespace with addresses in it
-EARLIER = FACTORY | {'bootcmd': 'run xb_try; run bootcmd_nand', 'xb_try': 'run xb_server xb_fetch', 'xb_server': 'setenv serverip 192.0.2.1',
-                     'xu_save': 'saveenv', 'xz_fetch': 'tftpboot ${loadaddr} 192.0.2.1:old.img'}
+# settings changed by hand: another boot command
+EARLIER = FACTORY | {'bootcmd': 'run bootcmd_net'}
 
 
 def test_a_block_round_trips_and_is_checked():
@@ -32,7 +31,6 @@ def test_netboot_is_the_factory_settings_plus_ours_and_holds_no_address():
     made = bootenv.netboot(EARLIER)
     ours = {name: value for name, value, _ in bootenv.NETBOOT}
     assert made == FACTORY | ours
-    assert not any(name.startswith(('xb_', 'xu_', 'xz_')) for name in made)
     # nothing of ours names an address or a file: the network's answer does
     assert not any(re.search(r'(\d{1,3}\.){3}\d{1,3}|\.img', value) for value in ours.values())
     # every variable a step reads exists, and every step `run` names exists
@@ -78,7 +76,7 @@ def test_state_names_what_an_environment_is():
 
 def test_changes_lists_what_goes_what_comes_and_what_differs():
     lines = bootenv.changes(EARLIER, bootenv.netboot(EARLIER))
-    assert ('-', 'xb_try', 'run xb_server xb_fetch') in lines and ('+', 'netboot_fetch', 'dhcp ${loadaddr}') in lines
+    assert ('+', 'netboot_fetch', 'dhcp ${loadaddr}') in lines and not any(sign == '-' for sign, _, _ in lines)
     assert ('~', 'bootcmd', 'run netboot; run bootcmd_nand') in lines
     assert not any(name == 'bootdelay' for _, name, _ in lines)
 
