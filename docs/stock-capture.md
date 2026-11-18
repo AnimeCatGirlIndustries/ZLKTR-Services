@@ -55,3 +55,10 @@ Not measured: how much of a stream is lost at a power cut after its last line.
 - A `take` stops recording while the buffer is written out: there is a gap between
   captures, never inside one.
 - `/var` on the image is 512 kB; captures on the unit are written to `/dev/shm`.
+
+## The stock screen
+
+`uv run tools/stock_screen.py OUT.png` reads `/dev/fb0`, the panel's scan-out buffer (800 x 480,
+RGB565), over SSH and writes it as a PNG. It prints how many distinct colours it holds, which tells a
+blank screen from a drawn one. `--from CAPTURE` converts a buffer read earlier. Nothing is written on
+the controller, so it takes no lease.

@@ -23,7 +23,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 |---|---|
 | [docs/network.md](docs/network.md) | The network, and how the controller is found |
 | [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots, and how its boot settings are changed and undone |
-| [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock program |
+| [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock program and of its screen |
 | [docs/plan.md](docs/plan.md) | What works and what comes next |
 | [AGENTS.md](AGENTS.md) | How to work here, and how to take a resource only one holder can have |
 
@@ -40,7 +40,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | Leases | `src/xzii_services/lease.py` | One holder at a time for the controller, the emulator, a kernel build. |
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |
 | Stock 3.0 images | `stock/` | The stock and capture builds of the vendor's 3.0 kernel. |
-| Capture tool | `tools/stock_capture.py` | Bus captures from the stock program. |
+| Capture tools | `tools/stock_capture.py`, `tools/stock_screen.py` | Bus captures from the stock program; the stock screen as a PNG. |
 | The server's daemon | `service/xzii.xs-serve.plist` | `xs serve` started at boot by launchd. |
 
 The store (`store/`, ignored) is this machine's state: `images/NAME/boot.img`, `catalog.json`,
