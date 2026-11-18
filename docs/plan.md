@@ -23,7 +23,7 @@ In order.
 | # | What | Why |
 |---|---|---|
 | 1 | `xs serve` as a system service | The server must not depend on a terminal window or on macOS's Local Network permission. |
-| 2 | Full access in the utility tree itself (`xzii` branch `utility-tree-writable`), then, once it is merged and the utility kernel rebuilt, delete the workaround in one commit (owner: xzii-services): `catalog.add(full_access)`, `xs image add --full-access`, `uimage.full_access`/`with_full_access`/`first_part`/`pack`, the tree edit in `kexec.load`, its check in `partition_writes`, the read-only refusal in `bootenv.device`, and the opened tree in `tests/emulator/bootenv_write.py` | One way to full access: the image as built. |
+| 2 | No read-only NAND partition in any `xzii` tree (`xzii` branch `nand-writable`), then, once it is merged and the utility kernel rebuilt, delete the workaround in one commit (owner: xzii-services): `catalog.add(full_access)`, `xs image add --full-access`, `uimage.full_access`/`with_full_access`/`first_part`/`pack`, the tree edit in `kexec.load`, its check in `partition_writes`, the read-only refusal in `bootenv.device`, and the opened tree in `tests/emulator/bootenv_write.py` | One way to full access: the image as built. |
 | 3 | The utility image from `xzii`'s `utility` build in the catalog | The utility image then runs the whole deck application. |
 | 4 | The stock 3.0 images take their address by DHCP | Their start-up scripts expect an address word on the command line, which the network boot does not give; until this changes they come up without SSH. |
 | 5 | Kernel store: `xs kernel build`, `xs kernel fetch KEY` | One build of each set of inputs, on this drive; `xzii` worktrees stop carrying and building the kernel source. |
