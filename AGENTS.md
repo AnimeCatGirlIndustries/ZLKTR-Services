@@ -13,7 +13,7 @@ over built files and calls this project's one command, `xs`.
 | Python | uv only: `uv run`, `uv sync`, `uv add` | `pyproject.toml`: managed interpreters only |
 | The command | `xs`, installed as `.venv/bin/xs`; source in `src/xzii_services` | `uv run xs --help` |
 | The store | `store/` in the checkout (ignored): leases, the journal, later images and kernel builds | `ls store` |
-| Caches | `.cache/` in the checkout (ignored) | `.vscode/settings.json`, `pyproject.toml` |
+| Caches | uv and zig: `/Volumes/PMD/.cache`, machine-wide from `~/.zshenv`; pytest: `.cache/` in the checkout | `uv cache dir`; `pyproject.toml` |
 | Tests | `uv run pytest -q` (seconds; no bench, no emulator) and `uv run ruff check` | run them |
 
 ## Resources only one holder can have

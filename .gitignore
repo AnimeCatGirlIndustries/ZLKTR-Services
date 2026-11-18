@@ -1,6 +1,6 @@
 # scratch of this checkout; may be emptied
 /.tmp/
-# every cache of this checkout (pytest; uv and zig from the editor's terminal: .vscode/settings.json)
+# this checkout's caches (pytest: pyproject.toml). uv's and zig's are machine-wide, /Volumes/PMD/.cache
 /.cache/
 # the store: images, the catalog, leases, the journal, kernel builds. State of this machine, never tracked
 /store/
