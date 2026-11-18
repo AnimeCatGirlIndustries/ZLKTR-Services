@@ -55,9 +55,23 @@ def test_stock_takes_everything_of_ours_out():
         bootenv.netboot({k: v for k, v in FACTORY.items() if k != 'ethaddr'})
 
 
+def test_the_trial_reverts_itself_before_it_tries():
+    made = bootenv.trial(EARLIER)
+    assert made['bootcmd'] == 'run netboot_trial'
+    steps = [step.strip() for step in made['netboot_trial'].split(';')]
+    # the factory boot command is put back and saved before the network is touched, and is what follows a failure
+    assert steps == ['setenv bootcmd run bootcmd_nand', 'saveenv', 'run netboot', 'run bootcmd_nand']
+    assert {k: v for k, v in made.items() if k not in ('bootcmd', 'netboot_trial')} == {k: v for k, v in bootenv.netboot(EARLIER).items() if k != 'bootcmd'}
+    # what the boot loader leaves after the trial; netboot from there is the permanent setting
+    spent = made | {'bootcmd': 'run bootcmd_nand'}
+    assert bootenv.state(spent) == 'trial spent'
+    assert 'netboot_trial' not in bootenv.netboot(spent) and bootenv.stock(spent) == FACTORY
+
+
 def test_state_names_what_an_environment_is():
     assert bootenv.state(FACTORY) == 'stock'
     assert bootenv.state(bootenv.netboot(FACTORY)) == 'netboot'
+    assert bootenv.state(bootenv.trial(FACTORY)) == 'trial'
     assert bootenv.state(EARLIER) == 'other'
     assert bootenv.state(bootenv.netboot(FACTORY) | {'netretry': 'yes'}) == 'other'
 

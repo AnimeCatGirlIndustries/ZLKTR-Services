@@ -13,8 +13,8 @@
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
     xs bootenv show                      the boot loader's settings on the controller, and what they are
-    xs bootenv plan netboot|stock        what a write would change, and why each setting is there
-    xs bootenv write netboot|stock       write them: saves what is there, erases, writes, reads back
+    xs bootenv plan trial|netboot|stock  what a write would change, and why each setting is there
+    xs bootenv write trial|netboot|stock write them: saves what is there, erases, writes, reads back
     xs bootenv write --file BLOCK        write a saved block back: the way out
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
@@ -162,15 +162,18 @@ def unit_ssh(args):
     os.execvp(line[0], line)
 
 
-TARGETS = {'netboot': bootenv.netboot, 'stock': bootenv.stock}
+TARGETS = {'trial': bootenv.trial, 'netboot': bootenv.netboot, 'stock': bootenv.stock}
 
 
 def bootenv_show(args):
     values = bootenv.decode(bootenv.read())
     kind = bootenv.state(values)
-    print(f'{len(values)} variables; this is: ' + {'netboot': 'netboot (the image comes from the network, by DHCP)',
-                                                 'stock': 'stock (the factory\'s boot from NAND)',
-                                                 'other': 'other (earlier settings of ours, or changed by hand)'}[kind])
+    print(f'{len(values)} variables; this is: ' + {
+        'netboot': 'netboot (every power-on: the image from the network, by DHCP)',
+        'trial': 'trial (the next power-on tries the network once, then the factory boot is back)',
+        'trial spent': 'trial spent (a trial ran; the factory boot is back: write netboot to keep the network boot)',
+        'stock': 'stock (the factory\'s boot from NAND)',
+        'other': 'other (earlier settings of ours, or changed by hand)'}[kind])
     for name, value in values.items():
         if args.all or name == 'bootcmd' or bootenv.ours(name):
             print(f'  {name}={redact(value)}')
@@ -181,12 +184,14 @@ def bootenv_plan(args):
     values = bootenv.decode(bootenv.read())
     target = TARGETS[args.target](values)
     reasons = {name: why for name, _, why in bootenv.NETBOOT}
+    if args.target == 'trial':
+        reasons |= {name: why for name, _, why in bootenv.TRIAL}
     lines = bootenv.changes(values, target)
     if not lines:
         print(f'the controller already holds the {args.target} settings: nothing to change')
     for sign, name, value in lines:
         print(f'{sign} {name}' + ('' if sign == '-' else f'={redact(value)}'))
-        if sign != '-' and args.target == 'netboot' and name in reasons:
+        if sign != '-' and name in reasons:
             print(f'      {reasons[name]}')
     return 0
 

@@ -14,6 +14,8 @@ the file, and a TFTP server there. The addresses are documentation ones.
                  and starts it; the image takes its own address by DHCP and answers over SSH
   --no-server    the file is not served: the loader must go on to the factory's boot from NAND
   --no-network   nothing answers at all: how long before the factory's boot from NAND
+  --trial        the trial settings (bootenv.trial): the first power-on boots from the network and leaves
+                 'trial spent' on the NAND; a second power-on from that NAND is the factory boot
 
 Not shown here: the controller's own Ethernet switch and PHY, the real router's timing, the relay.
 """
@@ -26,7 +28,8 @@ import sys
 import time
 
 from emulator import launch
-from tests.e2e.stock_boot.rehearse_nand import build_image
+from images.nand import nandpack
+from tests.e2e.stock_boot.rehearse_nand import ENV_AT, ENV_PARTITION, build_image
 from tools.bench import unit_ssh
 from xzii_services.delivery import bootenv
 from xzii_services.delivery.tftp.server import BOOT_NAME
@@ -46,6 +49,8 @@ def main():
     parser.add_argument('--image', type=Path, required=True, help='the image the fixed name serves')
     parser.add_argument('--no-server', action='store_true', help='the TFTP server is absent: the unit must fall back to the stock command')
     parser.add_argument('--no-network', action='store_true', help='nothing answers at all (no DHCP, no server): how long before the stock command')
+    parser.add_argument('--trial', action='store_true', help='the trial settings; then a second power-on from the NAND it left')
+    parser.add_argument('--expect-factory', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--seconds', type=int, default=240)
     args = parser.parse_args()
@@ -56,7 +61,8 @@ def main():
         nand = args.out / 'nand.img'
         nand.write_bytes(args.nand.read_bytes())
     else:
-        environment = bootenv.netboot(bootenv.decode(args.environment.read_bytes()[:bootenv.SIZE]))
+        make = bootenv.trial if args.trial else bootenv.netboot
+        environment = make(bootenv.decode(args.environment.read_bytes()[:bootenv.SIZE]))
         nand = args.out / 'nand.img'
         build_image(nand, args.stock, bootenv.encode(environment).ljust(8 * bootenv.SIZE, b'\xff'))
     served = args.out / 'tftp' / BOOT_NAME
@@ -90,6 +96,10 @@ def main():
                 for name, needle in marks.items():
                     if name not in record['marks'] and needle in text:
                         record['marks'][name] = round(time.monotonic() - start, 1)
+                if args.expect_factory and 'fell_back' in record['marks']:
+                    # the boot command is the factory's: the network is never touched
+                    record['passed'] = not {'dhcp_bound', 'tftp_started'} & set(record['marks'])
+                    break
                 if args.no_server and 'fell_back' in record['marks']:
                     record['passed'] = 'kernel_started' not in record['marks'] or 'tftp_done' not in record['marks']
                     break
@@ -111,10 +121,30 @@ def main():
                 process.wait(5)
             except subprocess.TimeoutExpired:
                 process.kill()
+            record['environment_after'] = environment_state(nand)
+            if args.trial and record['passed']:
+                kept = args.out / 'nand-after.img'
+                kept.write_bytes(nand.read_bytes())
+                second = subprocess.run([sys.executable, __file__, '--stock', str(args.stock), '--nand', str(kept), '--image', str(args.image),
+                                         '--expect-factory', '--out', str(args.out / 'second')], capture_output=True, text=True)
+                record['second_power_on'] = json.loads((args.out / 'second' / 'result.json').read_text()) if second.returncode in (0, 1) else {'passed': False}
+                kept.unlink()
+                record['passed'] = record['environment_after'] == 'trial spent' and record['second_power_on']['passed'] is True
             nand.unlink(missing_ok=True)
             (args.out / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps(record, indent=1))
     return 0 if record['passed'] else 1
+
+
+def environment_state(nand):
+    """What the environment on a NAND image is now (bootenv.state), read as the boot loader reads it: the first whole block."""
+    data, _ = nandpack.unpack(str(nand), ENV_AT, ENV_PARTITION)
+    for at in range(0, ENV_PARTITION, bootenv.SIZE):
+        try:
+            return bootenv.state(bootenv.decode(data[at:at + bootenv.SIZE]))
+        except ValueError:
+            continue
+    return 'no environment'
 
 
 if __name__ == '__main__':

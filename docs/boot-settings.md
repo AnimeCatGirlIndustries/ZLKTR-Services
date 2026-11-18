@@ -30,6 +30,18 @@ No address, netmask, gateway, server or file name is stored on the controller. T
 | This computer | Serves the selected image under that name: `xs serve`, `xs select NAME`. |
 | The image | Takes its own address by DHCP. `xs` finds it by the name `xdj-xz`, asked of the router. |
 
+## The trial
+
+For one power-on only, two settings change:
+
+| Setting | Value | Why |
+|---|---|---|
+| `bootcmd` | `run netboot_trial` | At the next power-on, run the trial once. |
+| `netboot_trial` | `setenv bootcmd run bootcmd_nand; saveenv; run netboot; run bootcmd_nand` | Put the factory boot command back and save it first; then try the network; if that fails, the factory boot now. |
+
+Whatever happens during that power-on, every later one is the factory boot. After a good trial,
+`xs bootenv write netboot` makes the network boot permanent.
+
 ## When the network boot fails
 
 The controller boots the factory system from NAND. That is a failure to fix at once, not a state to
@@ -45,7 +57,8 @@ work in: put right what is missing, then power-cycle.
 ```sh
 uv run xs bootenv show             # what the controller holds: netboot, stock, or other
 uv run xs bootenv plan netboot     # what a write would change, with the reason for each setting
-uv run xs bootenv write netboot    # make the change
+uv run xs bootenv write trial      # the network boot for the next power-on only
+uv run xs bootenv write netboot    # the network boot for every power-on
 uv run xs bootenv write stock      # take everything of ours out: the factory's boot only
 ```
 
@@ -71,6 +84,22 @@ Before step 1 it refuses, changing nothing, when: the running image does not see
 3. Power-cycle the controller. `uv run xs unit status` then shows the selected image, `started by tftp`,
    and `its address: its own, by DHCP`; the journal shows the transfer of `xdj/boot.img`.
 
+## Cutover
+
+From the fixed-address settings to the network boot. Each step says how it is known to have worked.
+
+| # | Do | Known to have worked when |
+|---|---|---|
+| 1 | `xs serve` running; `xs select` the image to boot | `xs list` shows it selected |
+| 2 | `xs image add` the utility image; `xs load` it | `xs unit status`: the utility image, its own address by DHCP |
+| 3 | `xs bootenv write trial` | Step 5 of the write; `xs bootenv show` says `trial` |
+| 4 | Power-cycle the controller | `xs unit status`: the selected image, `started by tftp`, address by DHCP; `xs bootenv show` says `trial spent` |
+| 5 | `xs bootenv write netboot` | `xs bootenv show` says `netboot` |
+| 6 | Power-cycle again | As in 4, and `xs bootenv show` still says `netboot` |
+
+If step 4 fails, the controller is on the factory boot and its settings already say so: find and fix
+what is missing (server, DHCP, cable), `xs load` the utility image again, and repeat from 3.
+
 ## Going back
 
 ```sh
@@ -89,6 +118,7 @@ controller's real settings.
 |---|---|
 | `tests/emulator/netboot.py` | With the network-boot settings: DHCP, the fetch, the checksum check, the start, and the image up over SSH at a DHCP address. With `--no-server` and `--no-network`: the factory boot, after the times above. |
 | `tests/emulator/bootenv_write.py` | `xs bootenv write netboot` against our image on the emulated NAND, then U-Boot's own boot from the NAND it wrote. |
+| `tests/emulator/netboot.py --trial` | The trial: the first power-on boots from the network and leaves `trial spent`; the second is the factory boot. |
 
 ## Not possible yet
 

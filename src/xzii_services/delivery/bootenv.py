@@ -7,6 +7,7 @@ The environment is one block of 128 KiB at the start of the `env` partition: a C
 What this module does with it:
   read      the block off the controller, decoded
   netboot   the settings that make the boot loader fetch its image from the network (NETBOOT below)
+  trial     the same, for one power-on only: that boot first puts the factory boot command back (TRIAL below)
   stock     the settings with ours taken out: the factory's boot from NAND
   write     erase the block, write the new one, read it back and compare
 
@@ -52,6 +53,15 @@ NETBOOT = (
      'Makes `dhcp` fetch the file the answer names.'),
     ('netretry', 'no',
      'A network attempt that fails ends, instead of starting again for ever.'),
+)
+# The trial: the network boot for one power-on. The boot loader itself puts the factory boot command
+# back and saves it before it tries, so whatever happens, every later power-on is the factory boot.
+# After a good trial, `write netboot` makes it permanent.
+TRIAL = (
+    ('bootcmd', 'run netboot_trial',
+     'At the next power-on, run the trial once.'),
+    ('netboot_trial', 'setenv bootcmd run bootcmd_nand; saveenv; run netboot; run bootcmd_nand',
+     'Put the factory boot command back and save it first; then try the network; if that fails, the factory boot now.'),
 )
 # Names of ours that are not in NETBOOT: what earlier attempts left behind. Taken out by both netboot and stock.
 RETIRED = ('xb_', 'xu_', 'xz_')
@@ -103,7 +113,7 @@ def encode(values):
 
 
 def ours(name):
-    return name in {entry[0] for entry in NETBOOT if entry[0] != 'bootcmd'} or name.startswith(RETIRED)
+    return name in {entry[0] for entry in NETBOOT + TRIAL if entry[0] != 'bootcmd'} or name.startswith(RETIRED)
 
 
 def stock(values):
@@ -127,11 +137,30 @@ def netboot(values):
     return result
 
 
+def trial(values):
+    """The network boot for the next power-on only: netboot, with the trial's boot command."""
+    result = netboot(values)
+    for name, value, _ in TRIAL:
+        result[name] = value
+    encode(result)
+    return result
+
+
 def state(values):
-    """What an environment is: 'netboot', 'stock', or 'other' (something else of ours, or changed by hand)."""
+    """What an environment is:
+      netboot      every power-on boots from the network
+      trial        the next power-on tries the network once
+      trial spent  a trial ran: the factory boot command is back, the rest of ours is still there
+      stock        nothing of ours: the factory boot
+      other        something else of ours, or changed by hand
+    """
     try:
         if values == netboot(values):
             return 'netboot'
+        if values == trial(values):
+            return 'trial'
+        if values == trial(values) | {'bootcmd': STOCK_BOOTCMD}:
+            return 'trial spent'
         if values == stock(values):
             return 'stock'
     except Refused:
