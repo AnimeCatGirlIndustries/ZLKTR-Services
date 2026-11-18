@@ -56,7 +56,7 @@ The factory loading bar is not included. SSH readiness and the build ID, then
 the application log, are the indicators for this image. The TFTP entry enables
 tracing in early userspace with 16 MiB per CPU before the application starts;
 kernel events before that point are not captured.
-The application starts automatically. The network address and SSH remain disabled
+The application starts automatically and takes its address by DHCP. SSH remains disabled
 until both the factory `apl_start` script has returned and the 30-second capture
 window has frozen. SSH connection probes should wait until that point.
 

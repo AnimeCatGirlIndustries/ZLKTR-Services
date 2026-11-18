@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """A U-Boot multi-image for `bootm`: a kernel with its device tree appended, and a root image, laid out so the
 root sits clear of the kernel as it unpacks itself. Used by the stock image packers."""
+from dataclasses import dataclass
 import struct
 import zlib
-from dataclasses import dataclass
-
 
 # The stock environment (docs/boards/xdj-xz/boot-and-storage.md#the-environment): where
 # `nand read` puts a slot, and how much of the slot it reads.

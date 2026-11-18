@@ -4,6 +4,7 @@ import struct
 import zlib
 
 import pytest
+
 from tools import stock_screen
 
 

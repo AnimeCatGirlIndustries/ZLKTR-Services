@@ -28,8 +28,8 @@ def test_span_is_the_first_and_last_event_clock():
 
 
 def test_no_address_of_the_unit_leaves_in_a_capture():
-    text = 'console=ttymxc0 fec_mac=02:00:5E:10:00:01 xzii.utility.address=192.0.2.2/24 xzii.utility.mac=02:00:5e:10:00:01 ip=none'
-    assert stock_capture.redact(text) == ('console=ttymxc0 fec_mac=<redacted> xzii.utility.address=<redacted> '
+    text = 'console=ttymxc0 fec_mac=02:00:5E:10:00:01 xzii.utility.mac=02:00:5e:10:00:01 ip=none'
+    assert stock_capture.redact(text) == ('console=ttymxc0 fec_mac=<redacted> '
                                           'xzii.utility.mac=<redacted> ip=none')
     assert stock_capture.redact('Mac: 02:00:5e:10:00:01 was there') == 'Mac: <mac> was there'
 

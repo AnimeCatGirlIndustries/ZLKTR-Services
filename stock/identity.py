@@ -18,5 +18,5 @@ def sha256(data):
 
 def image_id(kernel, tree, root):
     """Twelve hex digits over the SHA256 of the kernel image, the device tree as built and the root image."""
-    hashes = dict(zip(ROLES, (sha256(kernel), sha256(tree), sha256(root))))
+    hashes = dict(zip(ROLES, (sha256(kernel), sha256(tree), sha256(root)), strict=True))
     return sha256(json.dumps(hashes, sort_keys=True).encode())[:12]

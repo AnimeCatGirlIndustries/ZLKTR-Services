@@ -8,8 +8,8 @@ Kind 2: accepted subucom TX descriptors (seq=multi, phase=part, flags=part count
 Phase 0 is submission; phase 1 is completion for kinds 0 and 1. Sequence counters
 are independent for SPI and I2C. Neither timestamp is an electrical edge time.
 """
-from pathlib import Path
 import difflib
+from pathlib import Path
 import shutil
 import sys
 

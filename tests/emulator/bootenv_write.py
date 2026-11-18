@@ -28,7 +28,6 @@ import time
 from tests.emulator import launch
 from tests.emulator.machine import nand_image
 from tests.emulator.machine import ssh as ssh_line
-
 from xzii_services.delivery import bootenv
 from xzii_services.image import uimage
 from xzii_services.unit import SSH_VARIABLE

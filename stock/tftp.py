@@ -66,7 +66,6 @@ def main():
     root = (build / 'initramfs.cpio.gz').read_bytes()
     files = archive_files(root)
     for name, source in [('etc/rc.d/init.d/observe-early', 'early.sh'),
-                         ('usr/libexec/observe-network', 'network.sh'),
                          ('usr/sbin/observe-ssh', 'ssh.sh'),
                          ('usr/sbin/observe-start', 'start.sh')]:
         if files.get(name) != (Path(__file__).parent / source).read_bytes():

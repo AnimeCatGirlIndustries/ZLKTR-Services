@@ -7,7 +7,7 @@ mkdir -p /run
 mount -t tmpfs -o size=128m,mode=0755 tmpfs /run
 mkdir -p /run/observe /etc/dropbear /root/.ssh /sys/kernel/debug
 mount -t debugfs debugfs /sys/kernel/debug
-hostname xz-stock-observe
+hostname xdj-xz
 # A kernel with a flash device is the wrong observation profile. Fail before
 # starting the factory application or any network-accessible service.
 if [ "$(wc -l < /proc/mtd)" -ne 1 ]; then

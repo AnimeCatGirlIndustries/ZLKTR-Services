@@ -11,8 +11,8 @@ from pathlib import Path
 import struct
 import zlib
 
-from stock.identity import image_id
 from stock import slotimg
+from stock.identity import image_id
 from stock.package import archive_files, sha
 from stock.tftp import MIB, UBOOT_ADDRESS, board_entry
 

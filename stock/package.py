@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Package the board-specific kexec entry and pin the private image's inputs."""
-import gzip
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path

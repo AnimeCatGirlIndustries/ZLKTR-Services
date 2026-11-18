@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The base profile's one added step, after the factory "filesystems" step and before rc.local
 # starts the factory application: bring the network up as the factory's own initramfs does,
-# add the bench address, and start key-only SSH. Every step stands alone: a failure of one
+# and start key-only SSH (the address is the factory program's, by DHCP). Every step stands alone: a failure of one
 # does not stop the next, and nothing here gates the application.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 mkdir -p /run /etc/dropbear /root/.ssh
 mount -t tmpfs -o size=16m,mode=0755 tmpfs /run
-hostname xz-stock-base
+hostname xdj-xz
 cat /proc/cmdline > /run/base-cmdline
 uname -a > /run/base-uname
 # A kernel built with the observation hooks (kernel.config): record the bus events from here, before
@@ -81,12 +81,7 @@ if [ -d "$trace/events/xz_observe" ]; then
 fi
 ifconfig lo 127.0.0.1 up
 ifconfig eth0 up
-network=$(/usr/libexec/observe-network "$(cat /proc/cmdline)") && {
-    set -- $network
-    ifconfig eth0:99 "$1" netmask "$2" up
-    # the factory program manages the primary address; the bench alias is put back if it goes
-    ( while :; do ifconfig eth0:99 "$1" netmask "$2" up; sleep 2; done ) >/dev/null 2>&1 &
-}
+# the address: the factory program's own DHCP client on eth0
 dropbear -R -E -m -p 22 -P /run/dropbear.pid -D /root/.ssh -K 30 -T 3 2>/run/base-ssh.log
 if [ "$(wc -l < /proc/mtd)" -ne 1 ] && [ ! -e /etc/observe/shipped-kernel ]; then
     # a rebuilt kernel with a flash device is the wrong profile: SSH stays, the application does not start.
@@ -97,11 +92,11 @@ fi
 echo 'base: SSH started before the factory application' >/dev/console
 # what the network and the SSH server look like, on the console, for a boot nobody can log in to
 ( sleep 4
-  { echo 'base: state after 4 s'; ifconfig eth0 2>&1 | head -3; ifconfig eth0:99 2>&1 | head -2
+  { echo 'base: state after 4 s'; ifconfig eth0 2>&1 | head -3
     ps | grep '[d]ropbear'; cat /run/base-ssh.log 2>/dev/null | tail -5; cat /proc/sys/kernel/random/entropy_avail
   } >/dev/console 2>&1
   sleep 50
-  { echo 'base: state after a minute'; ifconfig eth0 2>&1 | grep -E 'RX packets|TX packets'; ifconfig eth0:99 2>&1 | grep inet
+  { echo 'base: state after a minute'; ifconfig eth0 2>&1 | grep -E "inet|RX packets|TX packets"
     ps | grep '[d]ropbear'; cat /run/base-ssh.log 2>/dev/null | tail -8; cat /proc/sys/kernel/random/entropy_avail
     grep -E 'fec|eth' /proc/interrupts | head -3
   } >/dev/console 2>&1 ) &

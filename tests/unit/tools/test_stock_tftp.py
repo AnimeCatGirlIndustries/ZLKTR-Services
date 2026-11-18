@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-from pathlib import Path
 import struct
-import subprocess
 
 import pytest
 
@@ -45,23 +43,3 @@ def test_tftp_keeps_root_outside_decompressor_relocation_and_kernel_copy():
 def test_layout_refuses_kernel_copy_overlapping_tftp_source():
     with pytest.raises(ValueError, match='overlap'):
         pack(kernel(), b'root', elf(16 * 1024 * 1024))
-
-
-@pytest.mark.parametrize(('line', 'expected'), [
-    ('xzii.utility.address=192.168.77.2/24 xzii.source=tftp', '192.168.77.2 255.255.255.0'),
-    ('xzii.utility.address=192.0.2.2/20', '192.0.2.2 255.255.240.0'),
-    ('xzii.utility.address=192.0.2.2/32', '192.0.2.2 255.255.255.255'),
-    ('xzii.observe.address=192.0.2.2 xzii.observe.netmask=255.255.255.0', '192.0.2.2 255.255.255.0'),
-])
-def test_saved_boot_entry_network_arguments(line, expected):
-    script = Path(__file__).resolve().parents[3] / 'stock/network.sh'
-    assert subprocess.check_output(['sh', str(script), line], text=True).strip() == expected
-
-
-@pytest.mark.parametrize('line', ['console=test', 'xzii.utility.address=192.0.2.2/33',
-                                 'xzii.utility.address=192.0.2.999/24',
-                                 'xzii.utility.address=192.0.2/24',
-                                 'xzii.observe.address=192.0.2.2'])
-def test_bad_network_arguments_stop_startup(line):
-    script = Path(__file__).resolve().parents[3] / 'stock/network.sh'
-    assert subprocess.run(['sh', str(script), line], capture_output=True).returncode != 0

@@ -5,12 +5,12 @@
 Run in the legacy compiler container. /backup, /inputs and /recipe are read-only;
 /out contains the matching kernel/modules. No device or network is accessed.
 """
-from pathlib import Path
 import gzip
-import os
 import hashlib
 import io
 import json
+import os
+from pathlib import Path
 import shutil
 import struct
 import subprocess
@@ -92,7 +92,6 @@ for name in ('/sbin/fw_printenv', '/usr/sbin/fw_printenv'):
 for name in ('/sbin/fw_setenv', '/usr/sbin/fw_setenv', '/sbin/fw_initenv', '/usr/sbin/fw_initenv'):
     install(name, b'#!/bin/sh\necho "observe: environment writes disabled" >&2\nexit 1\n')
 install('/etc/rc.d/init.d/observe-early', (recipe / ('early-base.sh' if base else 'early.sh')).read_bytes())
-install('/usr/libexec/observe-network', (recipe / 'network.sh').read_bytes())
 if base:
     # as the factory's built-in initramfs starts it: init, and so everything it starts, on core 0
     # The factory's loading bar (its built-in initramfs runs `progressbar 10000 &` before anything
@@ -140,7 +139,7 @@ if not base:
 # observation environment exposes no usable flash-write tool or NAND device.
 for path in ('/root/pdj/rbp', '/lib/libc.so.6', '/sbin/init'):
     subprocess.run(['file', str(root / path.lstrip('/'))], check=True)
-for path in ('/init', '/etc/rc.d/init.d/observe-early', '/usr/libexec/observe-network', '/sbin/fw_printenv') + (
+for path in ('/init', '/etc/rc.d/init.d/observe-early', '/sbin/fw_printenv') + (
         () if base else ('/usr/sbin/observe-start', '/usr/sbin/observe-ssh')):
     subprocess.run(['sh', '-n', str(root / path.lstrip('/'))], check=True)
 (out / 'root-inputs.json').write_text(json.dumps(inputs, indent=2) + '\n')

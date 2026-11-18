@@ -41,7 +41,7 @@ def test_what_is_not_such_an_image_is_refused():
 
 
 RUNNING = ('isolcpus=3 xzii.image=old console=ttymxc0,115200 fec_mac=02:00:00:00:00:01 mtdparts=gpmi-nand:3M(boot) jtag=on isolcpus=3 '
-           'rdinit=/init ip=none xzii.utility.address=192.0.2.2/24 xzii.utility.mac=02:00:00:00:00:01 xzii.source=tftp xzii.trial=abc')
+           'rdinit=/init ip=none xzii.other=1 xzii.utility.mac=02:00:00:00:00:01 xzii.source=tftp xzii.trial=abc')
 
 
 def test_the_command_line_is_the_images_words_the_boards_words_and_no_address():
@@ -51,7 +51,7 @@ def test_the_command_line_is_the_images_words_the_boards_words_and_no_address():
     for kept in ('console=ttymxc0,115200', 'fec_mac=02:00:00:00:00:01', 'mtdparts=gpmi-nand:3M(boot)', 'jtag=on', 'rdinit=/init', 'ip=none',
                  'xzii.utility.mac=02:00:00:00:00:01'):
         assert kept in line
-    assert not any(word.startswith(('xzii.utility.address=', 'xzii.trial=')) for word in line) and 'xzii.source=tftp' not in line
+    assert not any(word.startswith(('xzii.other=', 'xzii.trial=')) for word in line) and 'xzii.source=tftp' not in line
 
 
 def test_an_image_names_itself_or_is_not_loaded():

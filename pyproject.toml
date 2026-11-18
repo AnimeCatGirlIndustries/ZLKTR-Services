@@ -39,8 +39,8 @@ cache_dir = ".cache/pytest"
 
 [tool.ruff]
 line-length = 120
-src = ["src"]
-include = ["src/**/*.py", "tests/unit/xs/**/*.py", "tests/emulator/**/*.py"]
+src = ["src", "."]
+include = ["src/**/*.py", "tests/**/*.py", "tools/**/*.py", "stock/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

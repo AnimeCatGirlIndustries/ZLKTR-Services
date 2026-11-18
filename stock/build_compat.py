@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Host-tool compatibility only; leave the vendor GPU implementation unchanged."""
-from pathlib import Path
 import difflib
+from pathlib import Path
 import sys
 
 tree, out = map(Path, sys.argv[1:])
