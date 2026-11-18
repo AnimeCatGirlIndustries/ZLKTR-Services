@@ -9,6 +9,7 @@
     xs select NAME [--unchecked]
     xs serve [--address ADDRESS] [--port PORT]
 
+    xs load NAME                         run an image from the catalog on the controller now, by kexec
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
     xs bootenv show                      the boot loader's settings on the controller, and what they are
@@ -30,8 +31,9 @@ import os
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv
+from xzii_services.delivery import bootenv, kexec
 from xzii_services.delivery.tftp import server
+from xzii_services.image import uimage
 from xzii_services.util import journal
 from xzii_services.util.redact import redact
 
@@ -132,6 +134,21 @@ def serve(args):
     server.serve(server.selection(), args.address, args.port, record)
 
 
+def load(args):
+    held = catalog.read()
+    entry = held['images'].get(args.name)
+    if entry is None:
+        raise catalog.Refused(f'{args.name} is not in the catalog')
+    wrong = catalog.problem(args.name, entry)
+    if wrong:
+        raise catalog.Refused(wrong)
+    if not entry['checks'] and not args.unchecked:
+        raise catalog.Refused(f'{args.name} has no check recorded: record one (xs image check), or load it with --unchecked')
+    with lease.taken('unit', f'load {args.name} by kexec'):
+        kexec.load(catalog.image_path(args.name).read_bytes())
+    return 0
+
+
 def unit_status(args):
     line = unit.text('cat /proc/cmdline').split()
     words = {word.partition('=')[0]: word.partition('=')[2] for word in line}
@@ -217,6 +234,11 @@ def parser():
     chosen.add_argument('--unchecked', action='store_true', help='select an image with no check recorded; the journal shows it')
     chosen.set_defaults(action=select)
 
+    loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
+    loaded.add_argument('name')
+    loaded.add_argument('--unchecked', action='store_true', help='load an image with no check recorded')
+    loaded.set_defaults(action=load)
+
     units = groups.add_parser('unit', help='the controller').add_subparsers(dest='verb', required=True)
     units.add_parser('status', help='what it is running').set_defaults(action=unit_status)
     units.add_parser('ssh', help='a shell or one command on it (after --)').set_defaults(action=unit_ssh)
@@ -277,7 +299,7 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except (catalog.Refused, bootenv.Refused, lease.Held) as refusal:
+    except (catalog.Refused, bootenv.Refused, kexec.Refused, uimage.NotAnImage, lease.Held) as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return 1
     except unit.Unreachable as problem:

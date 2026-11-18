@@ -44,17 +44,17 @@ def address():
     raise Unreachable(f'the router has no address for {NAME}: the controller has not asked it for one')
 
 
-def ssh():
-    """The ssh command line for the controller, without a command."""
-    if os.environ.get(SSH_VARIABLE):
+def ssh(named=False):
+    """The ssh command line for the controller, without a command. `named`: by its name, whatever XS_UNIT_SSH says."""
+    if os.environ.get(SSH_VARIABLE) and not named:
         return json.loads(os.environ[SSH_VARIABLE])
     return ['ssh'] + OPTIONS + ['root@' + address()]
 
 
-def run(command, data=None, timeout=30, check=True):
+def run(command, data=None, timeout=30, check=True, named=False):
     """Run a command on the controller; its standard output as bytes. A failure raises unless check is False."""
     try:
-        result = subprocess.run(ssh() + [command], input=data, capture_output=True, timeout=timeout)
+        result = subprocess.run(ssh(named) + [command], input=data, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as late:
         raise Unreachable(f'the controller did not answer within {timeout} s') from late
     if check and result.returncode:
