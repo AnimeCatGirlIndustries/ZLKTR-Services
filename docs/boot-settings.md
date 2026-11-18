@@ -97,7 +97,10 @@ still running: do not power it off, and write the saved block back.
 ## Emulator checks
 
 Each runs the controller's own captured U-Boot on `xzii`'s emulator, with a saved block of the
-controller's real settings, under the `emulator` lease.
+controller's real settings, under the `emulator` lease. The emulator comes from the `xzii` build named
+by `XZII_BUILD` and `XZII_COMMIT`. A check refuses to start unless that build's `manifest.json` was
+written at that commit from an unmodified checkout, the builds it uses are current, and each file
+has the hash the manifest records. It prints the commit it ran.
 
 | Check | Shows |
 |---|---|

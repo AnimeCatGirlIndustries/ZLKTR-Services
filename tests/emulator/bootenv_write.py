@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """`xs bootenv write`, on xzii's emulator, end to end: the write under our image, then the boot loader's own boot from it.
 
-    uv run tests/emulator/bootenv_write.py --stock CAPTURE --environment BLOCK --image IMAGE --out DIR
+    XZII_BUILD=B XZII_COMMIT=C uv run tests/emulator/bootenv_write.py --stock CAPTURE --environment BLOCK --image IMAGE --out DIR
 
 To wait for the emulator when another holds it, run it under the lease: the machines it starts go through.
     .venv/bin/xs lease run emulator --for 'bootenv write check' --wait 3600 -- uv run tests/emulator/bootenv_write.py ...
@@ -58,7 +58,7 @@ def main():
     kernel_file, root, tree = args.out / 'zImage', args.out / 'root.cpio.gz', args.out / 'emulator-full-access.dtb'
     kernel_file.write_bytes(kernel)
     root.write_bytes(root_data)
-    tree.write_bytes(uimage.full_access(Path(launch.EMU_DTB).read_bytes()))
+    tree.write_bytes(uimage.full_access(launch.xzii(launch.EMU_DTB)[0].read_bytes()))
     mtdparts = next(word for word in (args.stock / 'cmdline.txt').read_text().split() if word.startswith('mtdparts='))
     # `dev`: the supervisor's development plan, which starts SSH
     machine = launch.Launch(smp=4, kernel=kernel_file, dtb=tree, initrd=root, nand_image=nand, ssh_port=port, restrict_net=True,

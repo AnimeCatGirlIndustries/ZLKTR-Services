@@ -2,26 +2,65 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """QEMU command lines for the emulator checks: xzii's emulated XZ machine, started from its built binary
 under the `emulator` lease. `stock_uboot` starts the controller's captured U-Boot; `Launch` with a kernel,
-tree and root starts an image directly."""
+tree and root starts an image directly.
+
+The emulator and its trees come from an xzii build named by the caller, never found:
+    XZII_BUILD=<xzii checkout>/build XZII_COMMIT=<the commit the check covers>
+`xzii()` refuses unless the build's manifest was written at that commit from an unmodified checkout, the
+builds used are current in it, and each file used has the hash the manifest records."""
 from dataclasses import dataclass, field
+import hashlib
 import ipaddress
+import json
 import os
 from pathlib import Path
 import socket
 
-# xzii's built files: the emulator binary and the utility kernel, by path in the checkout beside this one
 REPOSITORY = Path(__file__).resolve().parents[2]
-BUILD = Path(os.environ.get("XZII_BUILD", REPOSITORY.parent / "xzii" / "build"))
 XS = REPOSITORY / ".venv" / "bin" / "xs"
-QEMU = BUILD / "qemu" / "qemu-system-arm"
-# the utility kernel and root: the development and bench image, which the emulator runs
-EMU_DTB = BUILD / "kernel" / "utility" / "imx6q-xdj-xz-emu.dtb"
-# the stock U-Boot's load address and its entry after the DDR plug-in:
-# docs/components/bench/spec/boot-rehearsal.md
+QEMU = "qemu/qemu-system-arm"
+# the emulator's tree of the utility kernel (xzii's manifest: build kernel-utility, kind emulator-tree)
+EMU_DTB = "kernel/utility/imx6q-xdj-xz-emu.dtb"
+BUILDS = {QEMU: "qemu", EMU_DTB: "kernel-utility"}
+# the stock U-Boot's load address and its entry after the DDR plug-in (its image header)
 UBOOT_LOAD = 0x17800000
 UBOOT_ENTRY = 0x17800B40
 # where the SoC's boot ROM is mapped, and where a reset starts running
 MCUS = ("power", "panel", "mixer", "jog-l", "jog-r")
+
+
+def xzii(*paths):
+    """The absolute paths of these files of the named xzii build, after the checks in this module's doc;
+    prints the commit once, so a check's output says what it ran."""
+    build, commit = os.environ.get("XZII_BUILD"), os.environ.get("XZII_COMMIT", "")
+    if not build or len(commit) < 7:
+        raise SystemExit("set XZII_BUILD (an xzii build directory) and XZII_COMMIT (the commit this check covers, "
+                         "at least 7 hex digits)")
+    build = Path(build).resolve()
+    try:
+        manifest = json.loads((build / "manifest.json").read_text())
+    except FileNotFoundError:
+        raise SystemExit(f"{build} has no manifest.json: in that checkout, make manifest") from None
+    source = manifest["source"]
+    if not source["commit"].startswith(commit):
+        raise SystemExit(f"the build's manifest is of xzii {source['commit'][:12]}, not {commit}")
+    if source["modified"]:
+        raise SystemExit(f"the build's manifest was written from a modified checkout of xzii {source['commit'][:12]}")
+    builds = {b["name"]: b for b in manifest["builds"]}
+    artifacts = {a["path"]: a for a in manifest["artifacts"]}
+    found = []
+    for path in paths:
+        name = BUILDS[path]
+        if builds.get(name, {}).get("state") != "current":
+            raise SystemExit(f"the build's {name} is {builds.get(name, {}).get('state', 'missing')}: build it in that checkout")
+        entry = artifacts.get(path)
+        if entry is None or (build / path).is_file() is False:
+            raise SystemExit(f"{build / path} is not in the build or its manifest")
+        if hashlib.sha256((build / path).read_bytes()).hexdigest() != entry["sha256"]:
+            raise SystemExit(f"{build / path} is not the file the manifest records: it changed after `make manifest`")
+        found.append(build / path)
+    print(f"xzii {source['commit'][:12]}: {', '.join(paths)}", flush=True)
+    return found
 
 
 def free_port():
@@ -35,7 +74,7 @@ def free_port():
 class Launch:
     """One QEMU invocation, as parts. `argv()` is the command line: the lease's, which takes
     the host's one place for an emulated machine and becomes QEMU with the same process id."""
-    qemu: Path = QEMU
+    qemu: Path | None = None        # None: the named xzii build's, checked by xzii()
     smp: int = 1
     kernel: Path | None = None
     dtb: Path | None = None
@@ -65,7 +104,8 @@ class Launch:
         # started under the emulator's lease: one emulated machine at a time on this computer
         where = self.mcu_dir or (self.qmp.parent if self.qmp is not None else None)
         a = [str(XS), "lease", "run", "emulator", "--for", "an emulated machine"] + (["--note", f"run={where}"] if where is not None else []) + ["--"]
-        a += [str(self.qemu), "-M", "xdj-xz", "-m", "1G", "-smp", str(self.smp), "-display", self.display,
+        qemu = self.qemu or xzii(QEMU)[0]
+        a += [str(qemu), "-M", "xdj-xz", "-m", "1G", "-smp", str(self.smp), "-display", self.display,
              "-serial", self.serial, "-monitor", self.monitor]
         for flag, path in (("-kernel", self.kernel), ("-dtb", self.dtb), ("-initrd", self.initrd)):
             if path is not None:
@@ -126,13 +166,13 @@ class Launch:
 def require(*paths):
     missing = [str(p) for p in paths if p is not None and not Path(p).exists()]
     if missing:
-        raise SystemExit(f"missing {', '.join(missing)}: xzii builds it (make qemu, make kernel VARIANTS=utility)")
+        raise SystemExit(f"missing {', '.join(missing)}")
 
 
 def stock_uboot(uboot, console, payloads=(), halted=False, gdb=None, qmp=None, nand_image=None, nand_fault=None):
     """The captured stock U-Boot entered after its DDR plug-in, with optional extra images
     loaded raw, the debugger stub and the NAND chip's cells."""
-    require(QEMU, uboot)
+    require(uboot)
     return Launch(loads=[(Path(uboot).resolve(), UBOOT_LOAD)] + [(Path(p).resolve(), a) for p, a in payloads],
                   entry=UBOOT_ENTRY, halted=halted, gdb=gdb, qmp=qmp,
                   nand_image=Path(nand_image).resolve() if nand_image else None, nand_fault=nand_fault,
