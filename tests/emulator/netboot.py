@@ -103,9 +103,11 @@ def main():
                     record['passed'] = 'kernel_started' not in record['marks'] or 'tftp_done' not in record['marks']
                     break
                 if 'kernel_started' in record['marks'] and time.monotonic() - start > record['marks']['kernel_started'] + 15:
-                    answer = subprocess.run(ssh + ['cat /proc/cmdline; ip -4 addr show eth0 | grep inet; cat /etc/utility/image'],
+                    answer = subprocess.run(ssh + ['cat /proc/cmdline; ip -4 addr show eth0 | grep inet'],
                                             capture_output=True, text=True, timeout=60)
+                    record['ssh_last_error'] = MAC.sub('<mac>', answer.stderr.strip())[-300:] or f'exit {answer.returncode}'
                     if answer.returncode == 0:
+                        del record['ssh_last_error']
                         record['ssh_seconds'] = round(time.monotonic() - start, 1)
                         # the controller's Ethernet address is on the command line: never recorded
                         record['ssh'] = [line.replace(CLIENT, '<the DHCP address>') for line in MAC.sub('<mac>', answer.stdout).splitlines()]

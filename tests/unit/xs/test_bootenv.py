@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The boot loader's settings: the block's form, what netboot and stock make of an environment, and the write's steps."""
+import hashlib
 import re
 
 import pytest
@@ -82,17 +83,25 @@ def test_changes_lists_what_goes_what_comes_and_what_differs():
 
 
 class Controller:
-    """Stands for the controller behind unit.run: an env partition, RAM scratch, and the commands the write uses."""
+    """Stands for the controller behind unit.run: an env partition, RAM scratch, and the commands the write uses.
+    `factory`: the factory's system: its own flash_erase, md5sum but no sha256sum, no sysfs bad_blocks or flags."""
 
-    def __init__(self, block, corrupt=False, writable=True):
+    def __init__(self, block, corrupt=False, writable=True, factory=False):
         self.flash, self.files, self.commands, self.corrupt, self.writable = bytearray(block), {}, [], corrupt, writable
+        self.factory = factory
 
     def run(self, command, data=None, timeout=30, check=True):
         self.commands.append(command.split()[0] if not command.startswith('cat >') else 'upload')
         if command == 'cat /proc/mtd':
             return b'dev:    size   erasesize  name\nmtd2: 00100000 00020000 "env"\n'
+        if command.startswith('command -v '):
+            tool = command.split()[2]
+            present = {'flash_erase', 'md5sum'} if self.factory else {'sha256sum'}
+            return (b'/usr/bin/' + tool.encode() + b'\n') if tool in present else b''
         if command.startswith('cat /sys/class/mtd/mtd2/'):
-            return {'erasesize': b'131072', 'bad_blocks': b'0', 'flags': b'0x400' if self.writable else b'0x0'}[command.rsplit('/', 1)[1]]
+            if self.factory:
+                return b''
+            return {'bad_blocks': b'0', 'flags': b'0x400' if self.writable else b'0x0'}[command.split()[1].rsplit('/', 1)[1]]
         if command.startswith('nanddump'):
             return bytes(self.flash)
         if command.startswith('awk'):
@@ -102,7 +111,9 @@ class Controller:
             return b''
         if command.startswith('sha256sum /tmp/'):
             return bootenv.sha256(self.files[command.split('/tmp/')[1]]).encode() + b'  x\n'
-        if command.startswith('/tmp/xs-flash_erase'):
+        if command.startswith('md5sum /tmp/'):
+            return hashlib.md5(self.files[command.split('/tmp/')[1]]).hexdigest().encode() + b'  x\n'
+        if command.startswith(('/tmp/xs-flash_erase', '/usr/bin/flash_erase')):
             assert command.split()[-3:] == ['/dev/mtd2', '0', '1']
             self.flash[:] = b'\xff' * bootenv.SIZE
             return b''
@@ -169,3 +180,13 @@ def test_a_partition_with_a_bad_block_or_no_nand_is_refused(monkeypatch):
                         (b'131072' if 'erasesize' in command else b'1'))
     with pytest.raises(bootenv.Refused, match='bad block'):
         bootenv.device()
+
+
+def test_the_factory_system_writes_with_its_own_tools(controller, store):
+    unit_ = controller(EARLIER, factory=True)
+    new = bootenv.encode(bootenv.netboot(EARLIER))
+    said = []
+    bootenv.write(new, say=said.append)
+    assert bytes(unit_.flash) == new and '/usr/bin/flash_erase' in said[1]
+    order = [c for c in unit_.commands if c in ('upload', '/tmp/xs-flash_erase', '/usr/bin/flash_erase', 'nandwrite', 'md5sum', 'sha256sum')]
+    assert order == ['upload', 'md5sum', '/usr/bin/flash_erase', 'nandwrite']

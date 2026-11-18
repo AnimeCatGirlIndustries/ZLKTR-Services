@@ -11,9 +11,10 @@ What this module does with it:
   stock     the settings with ours taken out: the factory's boot from NAND
   write     erase the block, write the new one, read it back and compare
 
-The write runs on the controller under our own Linux image with two standard tools: `flash_erase`
-(mtd-utils) and `nandwrite` (BusyBox). The block as it was is saved in the store first; writing that
-file back is the way out.
+The write runs on the controller under whatever Linux is running there, ours or the factory's, with its
+standard tools: `nanddump`, `flash_erase` and `nandwrite` (mtd-utils or BusyBox). A system without
+`flash_erase` is given one in RAM. The block as it was is saved in the store first; writing that file
+back is the way out.
 """
 import hashlib
 import io
@@ -64,7 +65,7 @@ TRIAL = (
      'Put the factory boot command back and save it first; then try the network; if that fails, the factory boot now.'),
 )
 
-# flash_erase is not in the image yet; until it is, it is put in the controller's RAM from Alpine's package.
+# For a system without flash_erase: put in the controller's RAM from Alpine's package (musl, so for our images).
 FLASH_ERASE_URL = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/armv7/mtd-utils-flash-2.2.1-r0.apk'
 FLASH_ERASE_PACKAGE_SHA256 = '21e9b321870a01e0e03f1e33d347ac0590a4c4705ad5481bf2d7d02cb5cd5129'
 FLASH_ERASE_SHA256 = '982e392302d9a0911c3a89ecd1ce61145f585090de3ddce26a885c15a0da2506'
@@ -181,12 +182,14 @@ def device():
         fields = line.split()
         if len(fields) == 4 and fields[3] == f'"{PARTITION}"':
             name = fields[0].rstrip(':')
-            erase, bad = (int(unit.text(f'cat /sys/class/mtd/{name}/{item}')) for item in ('erasesize', 'bad_blocks'))
+            erase = int(fields[2], 16)
             if erase != SIZE:
                 raise Refused(f'the {PARTITION} partition\'s erase block is {erase} bytes, not the environment\'s {SIZE}')
-            if bad:
+            # an older kernel (the factory's 3.0) has neither file: the write's read-back is then the check
+            bad, flags = (unit.text(f'cat /sys/class/mtd/{name}/{item} 2>/dev/null || true') for item in ('bad_blocks', 'flags'))
+            if bad and int(bad):
                 raise Refused(f'the {PARTITION} partition has {bad} bad block(s): where the boot loader then keeps its environment is not handled here')
-            return '/dev/' + name, bool(int(unit.text(f'cat /sys/class/mtd/{name}/flags'), 16) & MTD_WRITEABLE)
+            return '/dev/' + name, not flags or bool(int(flags, 16) & MTD_WRITEABLE)
     raise Refused(f'the controller shows no partition named {PARTITION}: it is not running an image that sees the NAND')
 
 
@@ -213,6 +216,15 @@ def flash_erase():
     if sha256(data) != FLASH_ERASE_SHA256:
         raise Refused(f'{path} is not the flash_erase this was written against')
     return data
+
+
+def same(path, data):
+    """Whether a file on the controller holds exactly these bytes: by sha256sum, or by md5sum where that is all
+    the system has (the factory's BusyBox)."""
+    for tool, local in (('sha256sum', hashlib.sha256), ('md5sum', hashlib.md5)):
+        if unit.text(f'command -v {tool} || true'):
+            return unit.text(f'{tool} {path}').split()[0] == local(data).hexdigest()
+    raise Refused('the controller has neither sha256sum nor md5sum: what arrives there cannot be checked')
 
 
 def save(block, label):
@@ -246,14 +258,18 @@ def write(block, say=print):
     scratch = unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts")
     if scratch != 'tmpfs':
         raise Refused('/tmp on the controller is not RAM')
-    for name, data in (('xs-env.bin', block), ('xs-flash_erase', flash_erase())):
+    eraser = unit.text('command -v flash_erase || true')
+    sent = [('xs-env.bin', block)] + ([] if eraser else [('xs-flash_erase', flash_erase())])
+    for name, data in sent:
         unit.run(f'cat > /tmp/{name}', data, timeout=60)
-        if unit.text(f'sha256sum /tmp/{name}').split()[0] != sha256(data):
+        if not same(f'/tmp/{name}', data):
             raise unit.Unreachable(f'{name} arrived on the controller with other bytes; nothing was erased or written')
-    unit.run('chmod 700 /tmp/xs-flash_erase')
-    say('2. the new block and flash_erase are in the controller\'s RAM, checked by SHA-256')
-    journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept))
-    unit.run(f'/tmp/xs-flash_erase -q {target} 0 1', timeout=60)
+    if not eraser:
+        unit.run('chmod 700 /tmp/xs-flash_erase')
+        eraser = '/tmp/xs-flash_erase'
+    say(f'2. the new block is in the controller\'s RAM, checked; the erase is {eraser}')
+    journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept), eraser=eraser)
+    unit.run(f'{eraser} -q {target} 0 1', timeout=60)
     say('3. erased the environment\'s block')
     unit.run(f'nandwrite -p {target} /tmp/xs-env.bin', timeout=60)
     say('4. wrote the new block')
