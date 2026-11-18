@@ -9,6 +9,13 @@
     xs select NAME [--unchecked]
     xs serve [--address ADDRESS] [--port PORT]
 
+    xs unit status                       what the controller is running
+    xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
+    xs bootenv show                      the boot loader's settings on the controller, and what they are
+    xs bootenv plan netboot|stock        what a write would change, and why each setting is there
+    xs bootenv write netboot|stock       write them: saves what is there, erases, writes, reads back
+    xs bootenv write --file BLOCK        write a saved block back: the way out
+
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
     xs lease release RESOURCE
@@ -19,11 +26,14 @@ Another program calls the installed script, `.venv/bin/xs` of this checkout, wit
 """
 import argparse
 import json
+import os
 import sys
 
-from xzii_services import catalog, lease
+from xzii_services import catalog, lease, unit
+from xzii_services.delivery import bootenv
 from xzii_services.delivery.tftp import server
 from xzii_services.util import journal
+from xzii_services.util.redact import redact
 
 
 def lease_run(args):
@@ -122,6 +132,59 @@ def serve(args):
     server.serve(server.selection(), args.address, args.port, record)
 
 
+def unit_status(args):
+    line = unit.text('cat /proc/cmdline').split()
+    words = {word.partition('=')[0]: word.partition('=')[2] for word in line}
+    print(f'kernel {unit.text("uname -r")}, image {words.get("xzii.image", "not one of ours")}, started by {words.get("xzii.source", "?")}')
+    print('its address: ' + ('fixed, from the boot loader\'s settings' if 'xzii.utility.address' in words else 'its own, by DHCP'))
+    return 0
+
+
+def unit_ssh(args):
+    line = unit.ssh() + args.command
+    os.execvp(line[0], line)
+
+
+TARGETS = {'netboot': bootenv.netboot, 'stock': bootenv.stock}
+
+
+def bootenv_show(args):
+    values = bootenv.decode(bootenv.read())
+    kind = bootenv.state(values)
+    print(f'{len(values)} variables; this is: ' + {'netboot': 'netboot (the image comes from the network, by DHCP)',
+                                                 'stock': 'stock (the factory\'s boot from NAND)',
+                                                 'other': 'other (earlier settings of ours, or changed by hand)'}[kind])
+    for name, value in values.items():
+        if args.all or name == 'bootcmd' or bootenv.ours(name):
+            print(f'  {name}={redact(value)}')
+    return 0
+
+
+def bootenv_plan(args):
+    values = bootenv.decode(bootenv.read())
+    target = TARGETS[args.target](values)
+    reasons = {name: why for name, _, why in bootenv.NETBOOT}
+    lines = bootenv.changes(values, target)
+    if not lines:
+        print(f'the controller already holds the {args.target} settings: nothing to change')
+    for sign, name, value in lines:
+        print(f'{sign} {name}' + ('' if sign == '-' else f'={redact(value)}'))
+        if sign != '-' and args.target == 'netboot' and name in reasons:
+            print(f'      {reasons[name]}')
+    return 0
+
+
+def bootenv_write(args):
+    with lease.taken('unit', f'write the boot loader\'s settings ({args.file or args.target})'):
+        if args.file:
+            block = open(args.file, 'rb').read()
+        else:
+            block = bootenv.encode(TARGETS[args.target](bootenv.decode(bootenv.read())))
+        kept = bootenv.write(block)
+    print(f'the way back: xs bootenv write --file {kept}')
+    return 0
+
+
 def parser():
     top = argparse.ArgumentParser(prog='xs', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     groups = top.add_subparsers(dest='group', required=True)
@@ -153,6 +216,22 @@ def parser():
     chosen.add_argument('name')
     chosen.add_argument('--unchecked', action='store_true', help='select an image with no check recorded; the journal shows it')
     chosen.set_defaults(action=select)
+
+    units = groups.add_parser('unit', help='the controller').add_subparsers(dest='verb', required=True)
+    units.add_parser('status', help='what it is running').set_defaults(action=unit_status)
+    units.add_parser('ssh', help='a shell or one command on it (after --)').set_defaults(action=unit_ssh)
+
+    envs = groups.add_parser('bootenv', help="the boot loader's settings").add_subparsers(dest='verb', required=True)
+    shown = envs.add_parser('show', help='what the controller holds')
+    shown.add_argument('--all', action='store_true', help='every variable, not only ours')
+    shown.set_defaults(action=bootenv_show)
+    planned = envs.add_parser('plan', help='what a write would change, and why')
+    planned.add_argument('target', choices=sorted(TARGETS))
+    planned.set_defaults(action=bootenv_plan)
+    written = envs.add_parser('write', help='save what is there, erase, write, read back')
+    written.add_argument('target', nargs='?', choices=sorted(TARGETS))
+    written.add_argument('--file', help='a saved block to write back')
+    written.set_defaults(action=bootenv_write)
 
     served = groups.add_parser('serve', help='the TFTP server: the selected image under the name the controller asks for')
     served.add_argument('--address', default='0.0.0.0', help='every address by default, which is how an ordinary process takes port 69 on macOS')
@@ -198,8 +277,11 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except catalog.Refused as refusal:
+    except (catalog.Refused, bootenv.Refused, lease.Held) as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
+        return 1
+    except unit.Unreachable as problem:
+        print(f'xs: {redact(str(problem))}', file=sys.stderr)
         return 1
     except ValueError as problem:
         print(f'xs: {problem}', file=sys.stderr)

@@ -68,7 +68,7 @@ Anything made from the controller's own software or settings (`/build`, `/unit`,
 
 ## Being replaced
 
-`tools/`, `images/stock_observe/`, `services/`, `rehearsals/`, `probes/`, `tests/e2e`, `tests/unit/tools`,
+`tools/`, `images/stock_observe/`, `services/`, `probes/`, `tests/e2e`, `tests/unit/tools`,
 `tests/unit/services` and the docs under `docs/components` are what this project started from; they
 import `xzii`'s Python from `../xzii`. Each goes when its replacement in `src/xzii_services` is shown
 working. Do not extend them.

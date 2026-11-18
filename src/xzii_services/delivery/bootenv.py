@@ -1,0 +1,247 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""The boot loader's settings: U-Boot's environment on the controller's NAND.
+
+The environment is one block of 128 KiB at the start of the `env` partition: a CRC-32 of the rest, then
+`name=value` strings each ended by a zero byte, the list ended by one more. There is one copy.
+
+What this module does with it:
+  read      the block off the controller, decoded
+  netboot   the settings that make the boot loader fetch its image from the network (NETBOOT below)
+  stock     the settings with ours taken out: the factory's boot from NAND
+  write     erase the block, write the new one, read it back and compare
+
+The write runs on the controller under our own Linux image with two standard tools: `flash_erase`
+(mtd-utils) and `nandwrite` (BusyBox). The block as it was is saved in the store first; writing that
+file back is the way out.
+"""
+import hashlib
+import io
+from pathlib import Path
+import re
+import struct
+import tarfile
+import time
+import urllib.request
+import zlib
+
+from xzii_services import unit
+from xzii_services.util import journal
+from xzii_services.util.store import store
+
+SIZE = 0x20000
+PARTITION = 'env'
+# linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
+MTD_WRITEABLE = 0x400
+VARIABLE = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
+STOCK_BOOTCMD = 'run bootcmd_nand'
+
+# The whole of what we put in the boot loader: (name, value, why).
+NETBOOT = (
+    ('bootcmd', 'run netboot; run bootcmd_nand',
+     'At power-on try the network; whatever happens there, the factory\'s own boot from NAND follows.'),
+    ('netboot', 'run bootargs_base netboot_args netboot_fetch netboot_start',
+     '`run` stops at the first step that fails, so a failed fetch never reaches the start.'),
+    ('netboot_args', 'setenv bootargs ${bootargs} rdinit=/init ip=none xzii.utility.mac=${ethaddr} xzii.source=tftp',
+     'The image\'s command line: the factory\'s base words, the controller\'s Ethernet address for the image to use, '
+     'and no IP address, so the image asks DHCP for its own.'),
+    ('netboot_fetch', 'dhcp ${loadaddr}',
+     'Ask DHCP. The answer gives the controller its address, the server and the file\'s name; the file is fetched by TFTP.'),
+    ('netboot_start', 'bootm ${loadaddr}',
+     'Check the image\'s checksums and start it.'),
+    ('autoload', 'yes',
+     'Makes `dhcp` fetch the file the answer names.'),
+    ('netretry', 'no',
+     'A network attempt that fails ends, instead of starting again for ever.'),
+)
+# Names of ours that are not in NETBOOT: what earlier attempts left behind. Taken out by both netboot and stock.
+RETIRED = ('xb_', 'xu_', 'xz_')
+
+# flash_erase is not in the image yet; until it is, it is put in the controller's RAM from Alpine's package.
+FLASH_ERASE_URL = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/armv7/mtd-utils-flash-2.2.1-r0.apk'
+FLASH_ERASE_PACKAGE_SHA256 = '21e9b321870a01e0e03f1e33d347ac0590a4c4705ad5481bf2d7d02cb5cd5129'
+FLASH_ERASE_SHA256 = '982e392302d9a0911c3a89ecd1ce61145f585090de3ddce26a885c15a0da2506'
+
+
+class Refused(Exception):
+    """Something this module does not do; the text says why."""
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def decode(block):
+    """{name: value} of an environment block, in its order."""
+    if len(block) != SIZE:
+        raise ValueError('an environment block is exactly 128 KiB')
+    if struct.unpack_from('<I', block)[0] != zlib.crc32(block[4:]):
+        raise ValueError('the environment\'s checksum does not match')
+    end = block.find(b'\0\0', 4)
+    if end < 0:
+        raise ValueError('the environment has no end')
+    values = {}
+    for item in block[4:end].split(b'\0'):
+        name, separator, value = item.decode('ascii').partition('=')
+        if not separator or not VARIABLE.fullmatch(name) or name in values:
+            raise ValueError(f'not an environment entry: {name!r}')
+        values[name] = value
+    return values
+
+
+def encode(values):
+    """The block for {name: value}."""
+    for name, value in values.items():
+        if not VARIABLE.fullmatch(name) or any(not 32 <= ord(c) <= 126 for c in value):
+            raise ValueError(f'not an environment entry: {name!r}')
+    data = b''.join(f'{name}={value}\0'.encode('ascii') for name, value in values.items()) + b'\0'
+    if len(data) > SIZE - 4:
+        raise ValueError('the environment does not fit its block')
+    data = data.ljust(SIZE - 4, b'\0')
+    block = struct.pack('<I', zlib.crc32(data)) + data
+    assert decode(block) == values
+    return block
+
+
+def ours(name):
+    return name in {entry[0] for entry in NETBOOT if entry[0] != 'bootcmd'} or name.startswith(RETIRED)
+
+
+def stock(values):
+    """The settings with everything of ours taken out and the factory's boot command."""
+    if 'bootcmd_nand' not in values:
+        raise Refused('the environment has no bootcmd_nand: it is not this controller\'s factory environment')
+    kept = {name: value for name, value in values.items() if not ours(name)}
+    return kept | {'bootcmd': STOCK_BOOTCMD}
+
+
+def netboot(values):
+    """The settings for booting from the network: the factory's, plus NETBOOT. Refused when a variable
+    NETBOOT reads is missing, since the boot loader would then fail in a way no check here shows."""
+    result = stock(values)
+    for name in ('bootargs_base', 'loadaddr', 'ethaddr'):
+        if not result.get(name):
+            raise Refused(f'the environment has no {name}, which the network boot reads')
+    for name, value, _ in NETBOOT:
+        result[name] = value
+    encode(result)
+    return result
+
+
+def state(values):
+    """What an environment is: 'netboot', 'stock', or 'other' (something else of ours, or changed by hand)."""
+    try:
+        if values == netboot(values):
+            return 'netboot'
+        if values == stock(values):
+            return 'stock'
+    except Refused:
+        pass
+    return 'other'
+
+
+def changes(before, after):
+    """[(sign, name, value)] from one environment to another: '-' removed, '+' added, '~' changed (the new value)."""
+    lines = [('-', name, before[name]) for name in before if name not in after]
+    lines += [('+' if name not in before else '~', name, value) for name, value in after.items() if before.get(name) != value]
+    return lines
+
+
+# --- on the controller ---
+
+def device():
+    """(the MTD device of the environment's partition on the controller, whether the running kernel lets it be written)."""
+    for line in unit.text('cat /proc/mtd').splitlines():
+        fields = line.split()
+        if len(fields) == 4 and fields[3] == f'"{PARTITION}"':
+            name = fields[0].rstrip(':')
+            erase, bad = (int(unit.text(f'cat /sys/class/mtd/{name}/{item}')) for item in ('erasesize', 'bad_blocks'))
+            if erase != SIZE:
+                raise Refused(f'the {PARTITION} partition\'s erase block is {erase} bytes, not the environment\'s {SIZE}')
+            if bad:
+                raise Refused(f'the {PARTITION} partition has {bad} bad block(s): where the boot loader then keeps its environment is not handled here')
+            return '/dev/' + name, bool(int(unit.text(f'cat /sys/class/mtd/{name}/flags'), 16) & MTD_WRITEABLE)
+    raise Refused(f'the controller shows no partition named {PARTITION}: it is not running an image that sees the NAND')
+
+
+def read():
+    """The environment's block as it is on the controller now."""
+    block = unit.run(f'nanddump --bb=padbad -l {SIZE} {device()[0]} 2>/dev/null', timeout=120)
+    if len(block) != SIZE:
+        raise unit.Unreachable(f'read {len(block)} bytes of the environment, not {SIZE}')
+    return block
+
+
+def flash_erase():
+    """flash_erase for the controller, from the store; fetched once from Alpine's package and checked."""
+    path = store() / 'tools' / 'flash_erase'
+    if not path.is_file():
+        package = urllib.request.urlopen(FLASH_ERASE_URL, timeout=60).read()
+        if sha256(package) != FLASH_ERASE_PACKAGE_SHA256:
+            raise Refused('the flash_erase package is not the one this was written against')
+        with tarfile.open(fileobj=io.BytesIO(package), mode='r:gz') as archive:
+            data = archive.extractfile('usr/sbin/flash_erase').read()
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+    data = path.read_bytes()
+    if sha256(data) != FLASH_ERASE_SHA256:
+        raise Refused(f'{path} is not the flash_erase this was written against')
+    return data
+
+
+def save(block, label):
+    """Keep a block in the store; returns the file."""
+    directory = store() / 'bootenv'
+    directory.mkdir(exist_ok=True)
+    path = directory / f'{time.strftime("%Y%m%d-%H%M%S")}-{label}-{sha256(block)[:12]}.bin'
+    path.write_bytes(block)
+    return path
+
+
+def write(block, say=print):
+    """Put a block on the controller as its environment. Returns the file holding the block that was there.
+
+    Steps, each said as it happens: save what is there; put the new block and flash_erase in the
+    controller's RAM and check they arrived whole; erase the environment's block; write the new one;
+    read it back and compare. A read-back that differs is an error that names the saved file: the
+    controller is still running, so that file is written back with this same function.
+    """
+    decode(block)
+    target, writable = device()
+    if not writable:
+        raise Refused(f'the image the controller is running has the {PARTITION} partition read-only: '
+                      'the write needs the utility kernel, whose device tree leaves that one partition writable')
+    before = read()
+    kept = save(before, 'before')
+    say(f'1. saved the environment as it is: {kept}')
+    if before == block:
+        say('2. the controller already holds exactly this environment: nothing written')
+        return kept
+    scratch = unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts")
+    if scratch != 'tmpfs':
+        raise Refused('/tmp on the controller is not RAM')
+    for name, data in (('xs-env.bin', block), ('xs-flash_erase', flash_erase())):
+        unit.run(f'cat > /tmp/{name}', data, timeout=60)
+        if unit.text(f'sha256sum /tmp/{name}').split()[0] != sha256(data):
+            raise unit.Unreachable(f'{name} arrived on the controller with other bytes; nothing was erased or written')
+    unit.run('chmod 700 /tmp/xs-flash_erase')
+    say('2. the new block and flash_erase are in the controller\'s RAM, checked by SHA-256')
+    journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept))
+    unit.run(f'/tmp/xs-flash_erase -q {target} 0 1', timeout=60)
+    say('3. erased the environment\'s block')
+    unit.run(f'nandwrite -p {target} /tmp/xs-env.bin', timeout=60)
+    say('4. wrote the new block')
+    after = read()
+    unit.run('rm -f /tmp/xs-env.bin /tmp/xs-flash_erase', check=False)
+    if after != block:
+        journal.record('bootenv write FAILED', read_back=sha256(after), saved=str(kept))
+        raise Refused('the environment does NOT read back as written. Do not power the controller off. '
+                      f'Write the saved block back: xs bootenv write --file {kept}')
+    journal.record('bootenv written', after=sha256(block))
+    say('5. read back and compared: the controller holds the new environment')
+    return kept
+
+
+def newest_saved():
+    """The most recently saved block's file, or None."""
+    files = sorted(Path(store() / 'bootenv').glob('*.bin')) if (store() / 'bootenv').is_dir() else []
+    return files[-1] if files else None

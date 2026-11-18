@@ -17,6 +17,7 @@ once is its own business.
 A lease keeps sessions that cooperate from colliding. The holder's name is an environment variable
 anyone can set; it is not a guard against a session that lies.
 """
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -140,6 +141,39 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None):
     # the descriptor, and with it the lock, goes with this process into the command
     os.set_inheritable(fd, True)
     os.execvpe(command[0], command, os.environ | {variable: token})
+
+
+class Held(Exception):
+    """The resource is another holder's; the text is the line about them."""
+
+
+@contextmanager
+def taken(resource, purpose):
+    """Hold the lease for a block of this process: what an `xs` verb that changes a resource runs under.
+
+    Passes straight through when this process already works under the lease: it carries the lease's
+    token, or the lease is a hold made under the same holder's name. Raises Held when it is another's.
+    """
+    lock = path(resource)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        if not _locked(fd):
+            note = holder(resource) or {}
+            mine = (note.get('token') and os.environ.get(token_variable(resource)) == note['token']) or \
+                   ('until' in note and note.get('holder') and note['holder'] == os.environ.get(HOLDER_VARIABLE))
+            if not mine:
+                journal.record('lease refused', resource=resource, purpose=purpose, held_by=public(note))
+                raise Held(f'{resource} is held: {describe(note)}')
+            yield
+            return
+        note = {'resource': resource, 'holder': os.environ.get(HOLDER_VARIABLE, ''), 'purpose': purpose, 'pid': os.getpid(),
+                'checkout': os.getcwd(), 'started': time.time(), 'starter': _starter(), 'notes': {}, 'token': secrets.token_hex(16)}
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, json.dumps(note).encode(), 0)
+        journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'])
+        yield
+    finally:
+        os.close(fd)
 
 
 def hold(resource, purpose, minutes, wait=0):

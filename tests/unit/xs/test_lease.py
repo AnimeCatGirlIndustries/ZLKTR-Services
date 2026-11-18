@@ -73,11 +73,12 @@ def test_wait_takes_the_lease_when_it_comes_free():
     first = held('emulator')
     second = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'next', '--wait', '10', '--'] + PRINT_PID,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    time.sleep(0.3)
+    # it says it waits, once; only then is the first let go, however slow this machine is at the moment
+    assert 'waiting for emulator' in second.stderr.readline()
     assert second.poll() is None
     stop(first)
-    out, err = second.communicate(timeout=10)
-    assert second.returncode == 0 and int(out) == second.pid and 'waiting for emulator' in err
+    out, _ = second.communicate(timeout=30)
+    assert second.returncode == 0 and int(out) == second.pid
 
 
 def test_wait_gives_up():
