@@ -9,8 +9,8 @@ What works, what is next, and in what order.
 | The controller boots from the network by DHCP; nothing on it names an address | [boot-settings.md](boot-settings.md) |
 | The catalog of images, and which one the controller boots | `xs image add/check/rename/remove`, `xs list`, `xs select` |
 | The TFTP server | `xs serve` |
-| Running an image on the controller now, with full access | `xs load NAME` |
-| Utility images with full access when booted from the network | `xs image add --full-access` |
+| Running an image on the controller now | `xs load NAME` |
+| Every NAND partition writable under an image built from `xzii` (its trees have no read-only partition) | the image as built |
 | Reading and changing the boot settings | `xs bootenv show/plan/write` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
 | Nothing of `xzii` is imported; from it this project takes only built files (the emulator binary, kernel builds) | `pyproject.toml` |
@@ -23,13 +23,12 @@ In order.
 | # | What | Why |
 |---|---|---|
 | 1 | `xs serve` as a system service | The server must not depend on a terminal window or on macOS's Local Network permission. |
-| 2 | No read-only NAND partition in any `xzii` tree (`xzii` branch `nand-writable`), then, once it is merged and the utility kernel rebuilt, delete the workaround in one commit (owner: xzii-services): `catalog.add(full_access)`, `xs image add --full-access`, `uimage.full_access`/`with_full_access`/`first_part`/`pack`, the tree edit in `kexec.load`, its check in `partition_writes`, the read-only refusal in `bootenv.device`, and the opened tree in `tests/emulator/bootenv_write.py` | One way to full access: the image as built. |
-| 3 | The utility image from `xzii`'s `utility` build in the catalog | The utility image then runs the whole deck application. |
-| 4 | The other stock 3.0 images checked on the controller | Their scripts take the factory program's DHCP address and name the host `xdj-xz`. `stock-capture-4d28deb7c017` is reached by name when booted from the network; `stock-base`, `stock-shipped` and the two relay slot images have no check recorded. |
-| 5 | Kernel store: `xs kernel build`, `xs kernel fetch KEY` | One build of each set of inputs, on this drive; `xzii` worktrees stop carrying and building the kernel source. |
-| 6 | Packaging: kernel, tree and root into the boot image with `mkimage`; image identity | `xzii` hands over built files only. |
-| 7 | `xs check NAME`: the emulator boot of an image, recorded against it | `select` and `load` then need a recorded check. |
-| 8 | The stock 3.0 builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
+| 2 | The utility image from a build of `xzii`'s main in the catalog | It runs the whole deck application. `utility-90cdf027767c` is from a branch build (48b9a43); it is replaced by a build of main once the kernel changes in flight have merged. |
+| 3 | The other stock 3.0 images checked on the controller | Their scripts take the factory program's DHCP address and name the host `xdj-xz`. `stock-capture-4d28deb7c017` is reached by name when booted from the network; `stock-base`, `stock-shipped` and the two relay slot images have no check recorded. |
+| 4 | Kernel store: `xs kernel build`, `xs kernel fetch KEY` | One build of each set of inputs, on this drive; `xzii` worktrees stop carrying and building the kernel source. |
+| 5 | Packaging: kernel, tree and root into the boot image with `mkimage`; image identity | `xzii` hands over built files only. |
+| 6 | `xs check NAME`: the emulator boot of an image, recorded against it | `select` and `load` then need a recorded check. |
+| 7 | The stock 3.0 builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
 
 ## Later
 

@@ -63,39 +63,11 @@ def test_an_image_names_itself_or_is_not_loaded():
 DTS = '''/dts-v1/;
 / {
     chosen { bootargs = "isolcpus=3 xzii.image=0123456789ab"; };
-    nand { partitions {
-        partition@0 { label = "boot"; read-only; };
-        partition@400000 { label = "env"; read-only; };
-        partition@500000 { label = "bb2"; read-only; };
-        partition@600000 { label = "bb2"; read-only; };
-    }; };
 };
 '''
 
 
-def compiled():
+def test_the_images_words_are_its_trees_bootargs():
     import subprocess
-    return subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=DTS.encode(), capture_output=True, check=True).stdout
-
-
-def test_full_access_takes_read_only_off_every_partition_and_nothing_else():
-    tree = compiled()
-    assert len(uimage.partitions(tree)) == 4 and all(uimage.read_only(tree, path) for _, path in uimage.partitions(tree))
-    opened = uimage.full_access(tree)
-    assert not any(uimage.read_only(opened, path) for _, path in uimage.partitions(opened))
-    assert [label for label, _ in uimage.partitions(opened)] == [label for label, _ in uimage.partitions(tree)]
-    assert uimage.bootargs(opened) == ['isolcpus=3', 'xzii.image=0123456789ab']
-    assert uimage.full_access(opened) == opened
-
-
-def test_an_image_with_full_access_keeps_its_parts_where_they_were():
-    kernel, tree, root = zimage(), compiled(), b'r' * 1001
-    padding = b'\0' * 4096                                # what keeps the root clear of the unpacking kernel
-    image = multi(kernel + tree + padding, root)
-    opened = uimage.with_full_access(image)
-    k, t, r = uimage.parts(opened)
-    assert (k, r) == (kernel, root) and not any(uimage.read_only(t, path) for _, path in uimage.partitions(t))
-    assert len(uimage.first_part(opened)) == len(uimage.first_part(image)) == len(kernel + tree + padding)
-    assert opened.index(root) == image.index(root)
-    assert uimage.header(opened) == uimage.header(image)
-    assert uimage.with_full_access(opened) == opened
+    tree = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=DTS.encode(), capture_output=True, check=True).stdout
+    assert uimage.bootargs(tree) == ['isolcpus=3', 'xzii.image=0123456789ab']

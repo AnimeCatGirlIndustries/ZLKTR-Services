@@ -8,7 +8,7 @@ To wait for the emulator when another holds it, run it under the lease: the mach
     .venv/bin/xs lease run emulator --for 'bootenv write check' --wait 3600 -- uv run tests/emulator/bootenv_write.py ...
 
 1. A NAND image is made holding BLOCK, a saved environment block of the controller (what it holds before the write).
-2. IMAGE's kernel and root are started on the emulator, with xzii's emulator tree opened to full access and that
+2. IMAGE's kernel and root are started on the emulator, with xzii's emulator tree (every partition writable) and that
    NAND attached, and reached over SSH.
 3. `xs bootenv show`, `xs bootenv write netboot`, `xs bootenv show` are run against it: the same command,
    the same steps and the same tools (flash_erase, nandwrite, nanddump) as on the controller.
@@ -51,18 +51,17 @@ def main():
     nand = args.out / 'nand.img'
     nand_image(nand, args.stock, before)
     port = launch.free_port()
-    # IMAGE's own kernel and root, with xzii's emulator tree for the machine, opened to full access as a
-    # utility image is
+    # IMAGE's own kernel and root, with xzii's emulator tree for the machine
     kernel, _, root_data = uimage.parts(args.image.read_bytes())
-    kernel_file, root, tree = args.out / 'zImage', args.out / 'root.cpio.gz', args.out / 'emulator-full-access.dtb'
+    kernel_file, root, tree = args.out / 'zImage', args.out / 'root.cpio.gz', args.out / 'emulator.dtb'
     kernel_file.write_bytes(kernel)
     root.write_bytes(root_data)
-    tree.write_bytes(uimage.full_access(launch.xzii(launch.EMU_DTB)[0].read_bytes()))
+    tree.write_bytes(launch.xzii(launch.EMU_DTB)[0].read_bytes())
     mtdparts = next(word for word in (args.stock / 'cmdline.txt').read_text().split() if word.startswith('mtdparts='))
     # `dev`: the supervisor's development plan, which starts SSH
     machine = launch.Launch(smp=4, kernel=kernel_file, dtb=tree, initrd=root, nand_image=nand, ssh_port=port, restrict_net=True,
                             no_reboot=True, serial=f"file:{args.out / 'console.log'}",
-                            append=f'console=ttymxc0,115200 loglevel=5 rdinit=/init ip=none dev {mtdparts}')
+                            append=f'console=ttymxc0,115200 loglevel=5 rdinit=/init ip=none dev emu {mtdparts}')
     environment = os.environ | {SSH_VARIABLE: json.dumps(ssh_line(port)), 'XS_STORE': str(args.out / 'store')}
     record = {'passed': False, 'steps': []}
 

@@ -7,7 +7,7 @@ one, is development: it hands over built files, and this project delivers them w
 
 ```sh
 uv run xs list                       # every image, and which one the controller boots
-uv run xs image add NAME FILE        # take a boot image into the catalog (--full-access for a utility image)
+uv run xs image add NAME FILE        # take a boot image into the catalog
 uv run xs select NAME                # the controller boots it at its next power-on
 uv run xs serve                      # the TFTP server the controller fetches from (UDP 69)
 uv run xs load NAME                  # run an image on the controller now, by kexec
@@ -33,9 +33,9 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 |---|---|---|
 | Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
 | TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image as `xdj/boot.img`, read from the catalog at every request. |
-| kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now, with full access; nothing written to NAND. |
+| kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
 | Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network boot, the write and the way back. |
-| Boot images | `src/xzii_services/image/uimage.py` | The U-Boot multi-image: its parts, full access, repacking with `mkimage`. |
+| Boot images | `src/xzii_services/image/uimage.py` | The U-Boot multi-image: its kernel, device tree and root, and the tree's command line. |
 | The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |
 | Leases | `src/xzii_services/lease.py` | One holder at a time for the controller, the emulator, a kernel build. |
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |

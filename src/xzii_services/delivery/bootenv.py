@@ -235,8 +235,8 @@ def write(block, say=print):
     decode(block)
     target, writable = device()
     if not writable:
-        raise Refused(f'the image the controller is running has the {PARTITION} partition read-only: '
-                      'the write needs the utility kernel, whose device tree leaves that one partition writable')
+        raise Refused(f'the kernel the controller is running keeps the {PARTITION} partition read-only: '
+                      'boot a utility image built from xzii, whose trees leave every partition writable')
     before = read()
     kept = save(before, 'before')
     say(f'1. saved the environment as it is: {kept}')

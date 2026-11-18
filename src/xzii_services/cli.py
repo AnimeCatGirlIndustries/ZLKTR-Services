@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """xs: the one command of xzii-services.
 
-    xs image add NAME FILE [--full-access] [--origin TEXT] [--check 'WHAT PASSED']...
+    xs image add NAME FILE [--origin TEXT] [--check 'WHAT PASSED']...
     xs image check NAME 'WHAT PASSED'
     xs image rename OLD NEW
     xs image remove NAME
@@ -9,7 +9,7 @@
     xs select NAME [--unchecked]
     xs serve [--address ADDRESS] [--port PORT]
 
-    xs load NAME                         run an image from the catalog on the controller now, by kexec, with full access
+    xs load NAME                         run an image from the catalog on the controller now, by kexec
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
     xs bootenv show                      the boot loader's settings on the controller, and what they are
@@ -79,7 +79,7 @@ def lease_status(args):
 
 
 def image_add(args):
-    entry = catalog.add(args.name, args.file, origin=args.origin, checks=args.check, full_access=args.full_access)
+    entry = catalog.add(args.name, args.file, origin=args.origin, checks=args.check)
     print(f'{args.name}: {entry["bytes"]} bytes, sha256 {entry["sha256"][:12]}, {len(entry["checks"])} check(s) recorded')
     return 0
 
@@ -216,7 +216,6 @@ def parser():
     add.add_argument('name')
     add.add_argument('file')
     add.add_argument('--origin', help='where it came from: a commit, a build key')
-    add.add_argument('--full-access', action='store_true', help='a utility image: take the read-only property off every NAND partition in its device tree')
     add.add_argument('--check', action='append', default=[], metavar='WHAT', help='what it has passed, in your words; may repeat')
     add.set_defaults(action=image_add)
     checked = images.add_parser('check', help='record that an image passed something')

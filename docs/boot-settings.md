@@ -57,8 +57,8 @@ uv run xs bootenv write stock      # nothing of ours: the factory boot only
 uv run xs bootenv write --file F   # a saved block back
 ```
 
-`write` needs the controller running a utility image, which has full access to the NAND: one started
-with `xs load`, or one added with `xs image add --full-access` and booted from the network. It takes
+`write` needs the controller running an image built from `xzii`, whose device trees leave every NAND
+partition writable: started with `xs load`, or booted from the network. It takes
 the `unit` lease, records the write in the journal, and says each step as it does it:
 
 | Step | What | Why |
@@ -77,7 +77,7 @@ Before step 1 it refuses, changing nothing, when the running image does not see 
 | # | Do | Known to have worked when |
 |---|---|---|
 | 1 | `xs serve` running; `xs select` the image to boot | `xs list` shows it selected |
-| 2 | The controller runs a utility image (`xs load NAME`, or booted from the network) | `xs load` step 6: full access |
+| 2 | The controller runs a utility image (`xs load NAME`, or booted from the network) | `xs load` step 5: it answers by name |
 | 3 | `xs bootenv write trial` | Step 5 of the write; `xs bootenv show` says `trial` |
 | 4 | Power-cycle the controller | `xs unit status`: the selected image, `started by tftp`, its own address by DHCP; `xs bootenv show` says `trial spent` |
 | 5 | `xs bootenv write netboot` | `xs bootenv show` says `netboot` |
@@ -105,4 +105,4 @@ has the hash the manifest records. It prints the commit it ran.
 | Check | Shows |
 |---|---|
 | `tests/emulator/netboot.py` | The network boot: DHCP, the fetch, the checksum check, the start, and the image up over SSH at a DHCP address. `--no-server` and `--no-network`: the factory boot, after the times above. `--trial`: the first power-on from the network leaves `trial spent`; the second is the factory boot. |
-| `tests/emulator/bootenv_write.py` | `xs bootenv write netboot` against a utility image (full access) on the emulated NAND, then U-Boot's own boot from the NAND it wrote. |
+| `tests/emulator/bootenv_write.py` | `xs bootenv write netboot` against a utility image on the emulated NAND, then U-Boot's own boot from the NAND it wrote. |

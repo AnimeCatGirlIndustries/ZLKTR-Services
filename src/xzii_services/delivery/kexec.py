@@ -5,8 +5,7 @@ Nothing is written to the controller's NAND, and the boot loader is not involved
 returns the controller to whatever its boot settings say.
 
 The image started this way gets no IP address on its command line, so it takes one by DHCP, and is
-then found by its name through the router. It has full access to the controller: no NAND partition is
-read-only (uimage.full_access), which is checked on the controller once it answers.
+then found by its name through the router.
 """
 import hashlib
 import time
@@ -54,17 +53,6 @@ def image_id(tree_words):
     raise Refused('the image\'s device tree carries no xzii.image word: it would not be recognisable once started')
 
 
-# linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
-MTD_WRITEABLE = 0x400
-
-
-def partition_writes():
-    """{partition name: whether the running kernel allows writes to it}, read on the controller."""
-    out = unit.text('for d in /sys/class/mtd/mtd*; do case "$d" in *ro) continue;; esac; '
-                    'echo "$(cat $d/name) $(cat $d/flags)"; done')
-    return {name: bool(int(flags, 16) & MTD_WRITEABLE) for name, flags in (line.split() for line in out.splitlines())}
-
-
 def load(image, say=print):
     """Start a boot image on the controller and wait until it answers as that image. Returns what it answered.
 
@@ -72,7 +60,6 @@ def load(image, say=print):
     their SHA-256 there; load them; start; find the controller by name and check it is this image.
     """
     kernel, tree, root = uimage.parts(image)
-    tree = uimage.full_access(tree)
     words = uimage.bootargs(tree)
     wanted = image_id(words)
     running = unit.text('cat /proc/cmdline')
@@ -114,13 +101,7 @@ def load(image, say=print):
         if boot_id.strip() != boot_before and IMAGE_WORD + wanted in now.split() and SOURCE in now.split():
             seconds = round(time.monotonic() - started)
             say(f'5. {wanted} answers by name, {seconds} s after the start, at an address it took by DHCP')
-            writes = partition_writes()
-            allowed = sorted(name for name, yes in writes.items() if yes)
-            journal.record('loaded', image=wanted, seconds=seconds, writable=allowed)
-            closed = sorted(name for name, yes in writes.items() if not yes)
-            if closed:
-                raise Refused(f'the started kernel keeps these partitions read-only: {", ".join(closed)}')
-            say(f'6. full access: the controller allows writes to all {len(writes)} NAND partitions')
+            journal.record('loaded', image=wanted, seconds=seconds)
             return now
     journal.record('load FAILED', image=wanted)
     raise unit.Unreachable(f'no answer as {wanted} by name within {START_SECONDS} s. A power cycle returns the controller to its boot settings.')
