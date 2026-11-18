@@ -2,6 +2,8 @@
 /.tmp/
 # every cache of this checkout (pytest; uv and zig from the editor's terminal: .vscode/settings.json)
 /.cache/
+# the store: images, the catalog, leases, the journal, kernel builds. State of this machine, never tracked
+/store/
 # built images, publications and anything made from a unit's software: never tracked
 /build/
 /unit/
