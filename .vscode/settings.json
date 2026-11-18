@@ -1,0 +1,43 @@
+{
+	// Every cache of this project stays in the checkout, on the project's own drive: /.cache (ignored).
+	// pytest's is set in pyproject.toml. uv and zig take theirs from the environment, so only this
+	// editor's terminals are covered: a shell outside it uses the machine's own cache directories.
+	"terminal.integrated.env.osx": {
+		"UV_CACHE_DIR": "${workspaceFolder}/.cache/uv",
+		"ZIG_GLOBAL_CACHE_DIR": "${workspaceFolder}/.cache/zig",
+		"ZIG_LOCAL_CACHE_DIR": "${workspaceFolder}/.cache/zig-local"
+	},
+	"zig.zls.globalCachePath": "${workspaceFolder}/.cache/zig",
+
+	"python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+	"python.testing.pytestEnabled": true,
+	"python.testing.unittestEnabled": false,
+	"python.testing.pytestArgs": ["tests/unit"],
+
+	// A small machine: analyse what is open, index nothing in the background, keep no index on disk.
+	"python.analysis.diagnosticMode": "openFilesOnly",
+	"python.analysis.indexing": false,
+	"python.analysis.persistAllIndices": false,
+	"python.analysis.exclude": ["**/.cache", "**/.tmp", "**/.venv", "**/build", "**/unit", "**/__pycache__"],
+
+	"files.watcherExclude": {
+		"**/.cache/**": true,
+		"**/.tmp/**": true,
+		"**/.venv/**": true,
+		"**/build/**": true,
+		"**/unit/**": true
+	},
+	"search.exclude": {
+		"**/.cache": true,
+		"**/.tmp": true,
+		"**/unit": true
+	},
+	"files.exclude": {
+		"**/.cache": true
+	},
+
+	// No remote, no CMake and no Makefile here: nothing to fetch or configure on open.
+	"git.autofetch": false,
+	"cmake.configureOnOpen": false,
+	"makefile.configureOnOpen": false
+}

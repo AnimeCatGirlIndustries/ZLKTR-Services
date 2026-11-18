@@ -1,11 +1,14 @@
 # scratch of this checkout; may be emptied
 /.tmp/
+# every cache of this checkout (pytest; uv and zig from the editor's terminal: .vscode/settings.json)
+/.cache/
 # built images, publications and anything made from a unit's software: never tracked
 /build/
 /unit/
 __pycache__/
 *.pyc
 .venv/
+.DS_Store
 *.log
 # cross-compiled probes: built on demand, never tracked
 /probes/*/tftpget

@@ -32,3 +32,4 @@ python-preference = "only-managed"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
+cache_dir = ".cache/pytest"
