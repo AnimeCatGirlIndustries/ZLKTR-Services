@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Nothing that is printed or recorded carries an address of the bench: they are replaced here."""
+"""Nothing that is printed or recorded carries an Ethernet or IP address of the controller or this network: they are replaced here."""
 import re
 
 MAC = re.compile(r'(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b')

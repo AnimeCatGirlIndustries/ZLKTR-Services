@@ -1,6 +1,6 @@
 # xzii-services: everything between "a build" and "running on the controller": the image catalog, the TFTP
 # server, the boot environment, the kexec load, the leases of this machine's exclusive resources, and the
-# stock 3.0 builds. One command, `xs` (src/xzii_services). README.md.
+# stock 3.0 builds. One command, `xs` (src/xzii_services). README.md. Nothing of xzii is imported.
 [project]
 name = "xzii-services"
 version = "0.0.0"
@@ -21,14 +21,12 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# Installed editable. `src` holds the package. The other two roots are what is being replaced: the tools
-# under tools/ and images/ here, and the xzii checkout beside this one that they import from. Both leave
-# this list when the last of those tools has its replacement in the package.
+# Installed editable: `src` holds the xs package; the checkout's root holds stock/, tools/ and tests/.
 [tool.hatch.build.targets.wheel]
 bypass-selection = true
 
 [tool.hatch.build]
-dev-mode-dirs = ["src", ".", "../xzii"]
+dev-mode-dirs = ["src", "."]
 
 [tool.uv]
 package = true
@@ -42,7 +40,7 @@ cache_dir = ".cache/pytest"
 [tool.ruff]
 line-length = 120
 src = ["src"]
-include = ["src/**/*.py", "tests/unit/xs/**/*.py"]
+include = ["src/**/*.py", "tests/unit/xs/**/*.py", "tests/emulator/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

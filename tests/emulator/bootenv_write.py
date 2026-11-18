@@ -4,9 +4,12 @@
 
     uv run tests/emulator/bootenv_write.py --stock CAPTURE --environment BLOCK --image IMAGE --out DIR
 
+To wait for the emulator when another holds it, run it under the lease: the machines it starts go through.
+    .venv/bin/xs lease run emulator --for 'bootenv write check' --wait 3600 -- uv run tests/emulator/bootenv_write.py ...
+
 1. A NAND image is made holding BLOCK, a saved environment block of the controller (what it holds before the write).
-2. IMAGE's root is started on the emulator (xzii's test kernel and emulator tree) with that NAND attached, and
-   reached over SSH.
+2. IMAGE's kernel and root are started on the emulator, with xzii's emulator tree opened to full access and that
+   NAND attached, and reached over SSH.
 3. `xs bootenv show`, `xs bootenv write netboot`, `xs bootenv show` are run against it: the same command,
    the same steps and the same tools (flash_erase, nandwrite, nanddump) as on the controller.
 4. The machine is stopped. tests/emulator/netboot.py then starts the captured U-Boot from that same NAND image:
@@ -22,11 +25,12 @@ import subprocess
 import sys
 import time
 
-from emulator import launch
-from images.slot import slotimg
-from tests.e2e.stock_boot.rehearse_nand import build_image
-from tools.bench import unit_ssh
+from tests.emulator import launch
+from tests.emulator.machine import nand_image
+from tests.emulator.machine import ssh as ssh_line
+
 from xzii_services.delivery import bootenv
+from xzii_services.image import uimage
 from xzii_services.unit import SSH_VARIABLE
 
 HERE = Path(__file__).resolve().parent
@@ -46,15 +50,21 @@ def main():
     before = args.environment.read_bytes()[:bootenv.SIZE]
     values = bootenv.decode(before)
     nand = args.out / 'nand.img'
-    build_image(nand, args.stock, before.ljust(8 * bootenv.SIZE, b'\xff'))
+    nand_image(nand, args.stock, before)
     port = launch.free_port()
-    root = args.out / 'root.cpio.gz'
-    root.write_bytes(slotimg.unpack(args.image.read_bytes())[1])
-    machine = launch.utility(args.out, port, initrd=root)
-    machine.nand_image = nand
-    # the partitions as the boot loader gives them to a kernel on the controller
-    machine.append += ' ' + next(word for word in (args.stock / 'cmdline.txt').read_text().split() if word.startswith('mtdparts='))
-    environment = os.environ | {SSH_VARIABLE: json.dumps(unit_ssh.emulated(port, args.out / 'known_hosts')), 'XS_STORE': str(args.out / 'store')}
+    # IMAGE's own kernel and root, with xzii's emulator tree for the machine, opened to full access as a
+    # utility image is
+    kernel, _, root_data = uimage.parts(args.image.read_bytes())
+    kernel_file, root, tree = args.out / 'zImage', args.out / 'root.cpio.gz', args.out / 'emulator-full-access.dtb'
+    kernel_file.write_bytes(kernel)
+    root.write_bytes(root_data)
+    tree.write_bytes(uimage.full_access(Path(launch.EMU_DTB).read_bytes()))
+    mtdparts = next(word for word in (args.stock / 'cmdline.txt').read_text().split() if word.startswith('mtdparts='))
+    # `dev`: the supervisor's development plan, which starts SSH
+    machine = launch.Launch(smp=4, kernel=kernel_file, dtb=tree, initrd=root, nand_image=nand, ssh_port=port, restrict_net=True,
+                            no_reboot=True, serial=f"file:{args.out / 'console.log'}",
+                            append=f'console=ttymxc0,115200 loglevel=5 rdinit=/init ip=none dev {mtdparts}')
+    environment = os.environ | {SSH_VARIABLE: json.dumps(ssh_line(port)), 'XS_STORE': str(args.out / 'store')}
     record = {'passed': False, 'steps': []}
 
     def xs(*words):
@@ -69,7 +79,10 @@ def main():
         try:
             deadline = time.monotonic() + 120
             while xs('unit', 'status').returncode:
-                if time.monotonic() > deadline or process.poll() is not None:
+                if process.poll() is not None:
+                    # 75: the launcher's lease refused the start; its one line says who holds the emulator
+                    raise SystemExit('the emulated machine did not start: ' + (args.out / 'qemu.stderr').read_text().strip()[-300:])
+                if time.monotonic() > deadline:
                     raise SystemExit('the utility image did not answer over SSH on the emulator')
                 record['steps'].pop()
                 time.sleep(3)

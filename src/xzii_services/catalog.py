@@ -20,6 +20,7 @@ import re
 import shutil
 import time
 
+from xzii_services.image import uimage
 from xzii_services.util import journal
 from xzii_services.util.store import store, who
 
@@ -75,9 +76,10 @@ def _change():
         os.close(lock)
 
 
-def add(name, source, origin=None, checks=()):
+def add(name, source, origin=None, checks=(), full_access=False):
     """Take a packaged image into the store under a name. `origin` says where it came from (a commit, a
-    build key); each of `checks` is what it is recorded to have passed, in the adder's words."""
+    build key); each of `checks` is what it is recorded to have passed, in the adder's words.
+    `full_access`: a utility image, stored with every NAND partition writable in its device tree."""
     source = Path(source)
     if not source.is_file():
         raise Refused(f'{source} is not a file')
@@ -86,10 +88,13 @@ def add(name, source, origin=None, checks=()):
         if name in catalog['images']:
             raise Refused(f'{name} is already in the catalog; remove it or choose another name')
         target.parent.mkdir(parents=True)
-        shutil.copyfile(source, target)
+        if full_access:
+            target.write_bytes(uimage.with_full_access(source.read_bytes()))
+        else:
+            shutil.copyfile(source, target)
         now = time.strftime('%Y-%m-%dT%H:%M:%S%z')
         entry = {'bytes': target.stat().st_size, 'sha256': sha256(target), 'added': now, 'added_by': who(),
-                 'origin': origin, 'checks': [{'what': what, 'by': who(), 'at': now} for what in checks]}
+                 'origin': origin, 'full_access': full_access, 'checks': [{'what': what, 'by': who(), 'at': now} for what in checks]}
         catalog['images'][name] = entry
     journal.record('image add', image=name, sha256=entry['sha256'], bytes=entry['bytes'], origin=origin)
     return entry

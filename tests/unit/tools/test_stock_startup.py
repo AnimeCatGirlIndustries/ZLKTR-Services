@@ -46,7 +46,7 @@ def test_ssh_waits_for_both_application_script_and_capture(tmp_path, first):
     script('observe-ssh', f'test -f {shlex.quote(str(run / "startup-complete"))}\n'
                           f'test -f {shlex.quote(str(run / "frozen"))}\n'
                           f'touch {shlex.quote(str(run / "ssh-started"))}\n')
-    source = (Path(__file__).resolve().parents[3] / 'images/stock_observe/start.sh').read_text()
+    source = (Path(__file__).resolve().parents[3] / 'stock/start.sh').read_text()
     for old, new in [('/run/observe', run), ('/sys/kernel/debug/tracing', trace),
                      ('/sys/kernel/debug/usb', tmp_path / 'absent-usb'),
                      ('/proc/cmdline', cmdline), ('/root/pdj/apl_start', commands / 'apl_start'),

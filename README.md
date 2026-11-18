@@ -1,52 +1,61 @@
 # xzii-services
 
-Everything between a build and the XDJ-XZ on the bench running it. `xzii`, the checkout beside this
-one, is development: it hands over built files and calls this project's one command, `xs`.
+Everything between a build and the XDJ-XZ controller running it. `xzii`, the checkout beside this
+one, is development: it hands over built files, and this project delivers them with one command, `xs`.
 
 ## The command
 
 ```sh
-uv run xs image add NAME FILE [--origin TEXT] [--check 'WHAT PASSED']   # take a packaged image into the store
-uv run xs list                                                          # every image, and which is selected
-uv run xs select NAME                                                   # the controller boots it at its next power-on
-uv run xs serve                                                         # the TFTP server (UDP 69)
-uv run xs lease status                                                  # who holds the unit, the emulator, a kernel build
-uv run xs unit status                                                   # what the controller is running
-uv run xs bootenv show | plan netboot | write netboot                   # the boot loader's settings: docs/boot-settings.md
+uv run xs list                       # every image, and which one the controller boots
+uv run xs image add NAME FILE        # take a boot image into the catalog (--full-access for a utility image)
+uv run xs select NAME                # the controller boots it at its next power-on
+uv run xs serve                      # the TFTP server the controller fetches from (UDP 69)
+uv run xs load NAME                  # run an image on the controller now, by kexec
+uv run xs unit status                # what the controller is running
+uv run xs unit ssh [-- COMMAND]      # a shell or a command on it
+uv run xs bootenv show               # its boot settings
+uv run xs lease status               # who holds the controller, the emulator, a kernel build
 ```
 
-What is being built and where it stands: [docs/plan.md](docs/plan.md). Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin/xs` directly.
+Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin/xs` directly.
+
+| Doc | Says |
+|---|---|
+| [docs/network.md](docs/network.md) | The network, and how the controller is found |
+| [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots, and how its boot settings are changed and undone |
+| [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock program |
+| [docs/plan.md](docs/plan.md) | What works and what comes next |
+| [AGENTS.md](AGENTS.md) | How to work here, and how to take a resource only one holder can have |
+
+## Source
 
 | Part | Source | What it is |
 |---|---|---|
-| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. Refuses to select a file that changed since it was added, or one with no check recorded unless told `--unchecked`. |
-| TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image under the name the network gives the boot loader (`xdj/boot.img`), read from the catalog at every request, and `images/NAME` for a named one. |
-| Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network-boot settings, the write and the way back. `docs/boot-settings.md`. |
-| The controller | `src/xzii_services/unit.py` | Found by its name through the router; SSH. |
-| kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: run a catalog image on the controller now; nothing written to NAND. |
-| Leases | `src/xzii_services/lease.py` | One holder at a time for the unit, the emulator and a kernel build. The process is in `AGENTS.md`. |
+| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
+| TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image as `xdj/boot.img`, read from the catalog at every request. |
+| kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now, with full access; nothing written to NAND. |
+| Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network boot, the write and the way back. |
+| Boot images | `src/xzii_services/image/uimage.py` | The U-Boot multi-image: its parts, full access, repacking with `mkimage`. |
+| The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |
+| Leases | `src/xzii_services/lease.py` | One holder at a time for the controller, the emulator, a kernel build. |
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |
+| Stock 3.0 images | `stock/` | The stock and capture builds of the vendor's 3.0 kernel. |
+| Capture tool | `tools/stock_capture.py` | Bus captures from the stock program. |
 
 The store (`store/`, ignored) is this machine's state: `images/NAME/boot.img`, `catalog.json`,
-`leases/`, `journal.jsonl`.
-
-## Being replaced
-
-`tools/`, `services/`, `images/stock_observe/`, `probes/`, `tests/e2e` and the specs under
-`docs/components` are what this project started from. They import `xzii`'s Python from `../xzii` and
-describe those tools, not `xs`. Each is removed when its replacement lands ([docs/plan.md](docs/plan.md)); none is extended.
+`bootenv/` (saved boot-setting blocks), `leases/`, `journal.jsonl`.
 
 ## Never tracked
 
 Images, anything made from the controller's own software or settings (`/store`, `/build`, `/unit`),
-and any address, serial number or Ethernet address of the controller or the bench.
+and any IP address, serial number or Ethernet address of the controller or this network.
 
 ## Checks
 
 ```sh
-uv run pytest -q      # unit tests: seconds, no bench and no emulator
+uv run pytest -q      # unit tests: seconds; no controller, no emulator
 uv run ruff check
 ```
 
-`tests/emulator/` holds the checks that run `xzii`'s emulator (one machine at a time, under the `emulator`
-lease the launcher takes); `docs/boot-settings.md` says what each shows.
+`tests/emulator/` holds the checks that run `xzii`'s emulator, one machine at a time under the
+`emulator` lease; [docs/boot-settings.md](docs/boot-settings.md#emulator-checks) says what each shows.

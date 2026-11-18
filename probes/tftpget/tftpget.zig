@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// A TFTP read client for the bench: fetches NAME from HOST:PORT, keeps nothing, and prints the bytes, the
+// A TFTP read client for the controller: fetches NAME from HOST:PORT, keeps nothing, and prints the bytes, the
 // blocks, what was sent again and the SHA-256 of what arrived.
 //   tftpget HOST PORT NAME [BLOCKSIZE]
 // It asks for a block size only when one is given; without it the transfer is U-Boot's: 512-byte blocks.

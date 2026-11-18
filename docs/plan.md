@@ -1,35 +1,35 @@
 # Plan
 
-What is being built, in order, and where each part stands. Updated in the same change as the work.
+What works, what is next, and in what order.
 
-## Now: the controller boots from the network by DHCP
+## Works
 
-Done: the controller's boot settings take everything from DHCP and fetch from this computer; no
-address is stored on it. Procedure, checks and the way
-back: [boot-settings.md](boot-settings.md#cutover).
-
-| Step | What | Status |
-|---|---|---|
-| 1 | TFTP server on this computer: `xs serve`, `xs select` | Done. The controller fetched the selected image from it whole, hash matching (2026-11-17). |
-| 2 | Relay's TFTP service off | Done (2026-11-17). |
-| 3 | `xs load`: run an image on the controller by kexec, no address on its command line | Done. Shown on the controller: up by DHCP, answering by name, 10 s after the start. |
-| 4 | `xs bootenv show`, `plan`, `write trial`, `write netboot`, `write --file` | Done. Used on the controller. |
-| 5 | The new settings on the emulator: boot, file not served, nothing answers, the trial | Passed. The trial: first power-on from the network, leaves `trial spent`; the second is the factory boot. |
-| 6 | `xs load --writable env`: the image's own tree with only `env` writable, for that load | Done. The controller checked to allow writes to `env` alone. The permanent utility tree in `xzii` is Firmware/Emulator's. |
-| 7 | The write on the emulator, end to end | To do: `tests/emulator/bootenv_write.py` with `--writable env` and `launch.deck`. |
-| 8 | Cutover on the controller | Done, 2026-11-17. Trial at 20:57, `netboot` written at 20:59, second power-on at 21:01: started by tftp, address by DHCP, settings `netboot`. |
-| 9 | Relay: remove its TFTP files, its fixed bench address; give it a static address on the home network | After 8. |
-| 10 | `xs serve` as a system service, so it does not depend on a terminal | Next. Needs one `sudo` to install. |
+| Part | Command |
+|---|---|
+| The controller boots from the network by DHCP; nothing on it names an address | [boot-settings.md](boot-settings.md) |
+| The catalog of images, and which one the controller boots | `xs image add/check/rename/remove`, `xs list`, `xs select` |
+| The TFTP server | `xs serve` |
+| Running an image on the controller now, with full access | `xs load NAME` |
+| Utility images with full access when booted from the network | `xs image add --full-access` |
+| Reading and changing the boot settings | `xs bootenv show/plan/write` |
+| The controller found by name | `xs unit status`, `xs unit ssh` |
+| Nothing of `xzii` is imported; from it this project takes only built files (the emulator binary, kernel builds) | `pyproject.toml` |
+| One holder at a time for the controller, the emulator, a kernel build | `xs lease` |
 
 ## Next
 
-| Part | What | Why |
+In order.
+
+| # | What | Why |
 |---|---|---|
-| Kernel store | `xs kernel build`, `xs kernel fetch KEY`: one build of each set of inputs, kept on this drive | Every `xzii` worktree stops carrying and building the kernel source. |
-| Packaging | Kernel, tree and root into the boot image with `mkimage`; image identity | `xzii` hands over built files only; one standard tool makes what the boot loader fetches. |
-| Boot-chain check | `xs check NAME`: the emulator boot of an image, recorded against its id | `select` and `load` then need a real check, not `--unchecked`. |
-| Stock 3.0 images | The stock and capture builds as image kinds of the same commands | One loader and one packer for both kernels. |
-| Clean-up | `tools/`, `services/`, `images/stock_observe/`, `probes/`, `tests/e2e`, `docs/components` deleted as their replacements land | Nothing imports `../xzii` any more. |
+| 1 | `xs serve` as a system service | The server must not depend on a terminal window or on macOS's Local Network permission. |
+| 2 | A reserved address for the relay on the router | Static addresses for the router and the relay only. |
+| 3 | The utility image from `xzii`'s `utility` build in the catalog, with full access | The utility image then runs the whole deck application. |
+| 4 | The stock 3.0 images take their address by DHCP | Their start-up scripts expect an address word on the command line, which the network boot does not give; until this changes they come up without SSH. |
+| 5 | Kernel store: `xs kernel build`, `xs kernel fetch KEY` | One build of each set of inputs, on this drive; `xzii` worktrees stop carrying and building the kernel source. |
+| 6 | Packaging: kernel, tree and root into the boot image with `mkimage`; image identity | `xzii` hands over built files only. |
+| 7 | `xs check NAME`: the emulator boot of an image, recorded against it | `select` and `load` then need a recorded check. |
+| 8 | The stock 3.0 builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
 
 ## Later
 
@@ -41,8 +41,6 @@ storage.
 | Question | Answer |
 |---|---|
 | What `xzii` hands over | Built files: kernel, device trees, root. Everything from there to the controller is here. |
-| Network | One flat home network. DHCP for everything; static addresses for the router and the relay only. No bench subnet. |
-| Boot settings | Seven variables, no addresses; the router's DHCP names the server and the file. |
-| Kernel variants | `utility` (development and bench: `env` writable, kexec, may run the deck program) and `release`. |
-| Exclusive resources | `xs lease`: the controller, the emulator, a kernel build. |
-| A failed network boot | A development failure, fixed at once. The controller falls through to the factory boot; reboot once the network is back. |
+| Network | [network.md](network.md) |
+| Kernel variants | `utility` (development: full access, kexec, may run the deck program) and `release`. |
+| A failed network boot | A failure to fix at once. The controller falls through to the factory boot; power-cycle once the network is right. |

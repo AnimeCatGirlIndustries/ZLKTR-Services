@@ -27,10 +27,10 @@ import subprocess
 import sys
 import time
 
-from emulator import launch
-from images.nand import nandpack
-from tests.e2e.stock_boot.rehearse_nand import ENV_AT, ENV_PARTITION, build_image
-from tools.bench import unit_ssh
+from tests.emulator import launch
+from tests.emulator.machine import environment_state, nand_image
+from tests.emulator.machine import ssh as ssh_line
+
 from xzii_services.delivery import bootenv
 from xzii_services.delivery.tftp.server import BOOT_NAME
 from xzii_services.util.redact import MAC
@@ -64,7 +64,7 @@ def main():
         make = bootenv.trial if args.trial else bootenv.netboot
         environment = make(bootenv.decode(args.environment.read_bytes()[:bootenv.SIZE]))
         nand = args.out / 'nand.img'
-        build_image(nand, args.stock, bootenv.encode(environment).ljust(8 * bootenv.SIZE, b'\xff'))
+        nand_image(nand, args.stock, bootenv.encode(environment))
     served = args.out / 'tftp' / BOOT_NAME
     served.parent.mkdir(parents=True)
     if not args.no_server:
@@ -86,7 +86,7 @@ def main():
              'tftp_done': 'Bytes transferred', 'image_checked': 'Verifying Checksum', 'kernel_started': 'Starting kernel',
              'fell_back': 'NAND read:'}
     record = {'started_from': 'a given NAND image' if args.nand else 'bootenv.netboot of the given environment', 'server_present': not args.no_server, 'marks': {}, 'passed': False}
-    ssh = [word if word != 'ConnectTimeout=8' else 'ConnectTimeout=20' for word in unit_ssh.emulated(port, args.out / 'known_hosts')]
+    ssh = ssh_line(port)
     with (args.out / 'qemu.stderr').open('wb') as stderr:
         process = subprocess.Popen(line, stdout=subprocess.DEVNULL, stderr=stderr)
         try:
@@ -134,17 +134,6 @@ def main():
             (args.out / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps(record, indent=1))
     return 0 if record['passed'] else 1
-
-
-def environment_state(nand):
-    """What the environment on a NAND image is now (bootenv.state), read as the boot loader reads it: the first whole block."""
-    data, _ = nandpack.unpack(str(nand), ENV_AT, ENV_PARTITION)
-    for at in range(0, ENV_PARTITION, bootenv.SIZE):
-        try:
-            return bootenv.state(bootenv.decode(data[at:at + bootenv.SIZE]))
-        except ValueError:
-            continue
-    return 'no environment'
 
 
 if __name__ == '__main__':

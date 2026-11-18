@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""tools/bench/stock_capture.py: the parts that need no unit."""
+"""tools/stock_capture.py: the parts that need no unit."""
 import subprocess
 
-from tools.bench import stock_capture
+from tools import stock_capture
 
 SPI = ('  subucom_rdy4.0-468   [000]   190.847357: xz_bus: kind=0 seq=710656 bus=4 endpoint=0 phase={phase} flags=20 '
        'speed=2500000 len=96 captured=96 result=96 data=00 01')

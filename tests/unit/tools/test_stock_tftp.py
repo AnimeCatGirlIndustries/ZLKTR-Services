@@ -5,8 +5,8 @@ import subprocess
 
 import pytest
 
-from images.slot import slotimg
-from images.stock_observe.tftp import pack
+from stock import slotimg
+from stock.tftp import pack
 
 
 def elf(span=0x7dbf14):
@@ -54,7 +54,7 @@ def test_layout_refuses_kernel_copy_overlapping_tftp_source():
     ('xzii.observe.address=192.0.2.2 xzii.observe.netmask=255.255.255.0', '192.0.2.2 255.255.255.0'),
 ])
 def test_saved_boot_entry_network_arguments(line, expected):
-    script = Path(__file__).resolve().parents[3] / 'images/stock_observe/network.sh'
+    script = Path(__file__).resolve().parents[3] / 'stock/network.sh'
     assert subprocess.check_output(['sh', str(script), line], text=True).strip() == expected
 
 
@@ -63,5 +63,5 @@ def test_saved_boot_entry_network_arguments(line, expected):
                                  'xzii.utility.address=192.0.2/24',
                                  'xzii.observe.address=192.0.2.2'])
 def test_bad_network_arguments_stop_startup(line):
-    script = Path(__file__).resolve().parents[3] / 'images/stock_observe/network.sh'
+    script = Path(__file__).resolve().parents[3] / 'stock/network.sh'
     assert subprocess.run(['sh', str(script), line], capture_output=True).returncode != 0
