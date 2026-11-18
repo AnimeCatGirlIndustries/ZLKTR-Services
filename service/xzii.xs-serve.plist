@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- xs serve as a system daemon: started at boot, restarted if it stops, outside macOS's
+     Local Network permission (which applies to programs started from a login session).
+     Installed with the command in docs/network.md#the-tftp-server. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>xzii.xs-serve</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Volumes/PMD/Projects/xzii-services/.venv/bin/xs</string>
+		<string>serve</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Volumes/PMD/Projects/xzii-services</string>
+	<key>UserName</key>
+	<string>colin</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardErrorPath</key>
+	<string>/Volumes/PMD/Projects/xzii-services/store/serve.log</string>
+</dict>
+</plist>

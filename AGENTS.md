@@ -15,7 +15,7 @@ built files and calls this project's one command, `xs`. [README.md](README.md) l
 | The store | `store/` in the checkout (ignored) | `ls store` |
 | Caches | uv and zig: `/Volumes/PMD/.cache` (set in `~/.zshenv`); pytest: `.cache/` in the checkout | `uv cache dir` |
 | Tests | `uv run pytest -q` and `uv run ruff check` | run them |
-| The TFTP server | `xs serve` on UDP 69 | `lsof -nP -iUDP:69` |
+| The TFTP server | `xs serve` on UDP 69, the system daemon `xzii.xs-serve` ([docs/network.md](docs/network.md#the-tftp-server)) | `lsof -nP -iUDP:69` |
 
 ## Resources only one holder can have
 
