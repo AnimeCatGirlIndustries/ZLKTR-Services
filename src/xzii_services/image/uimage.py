@@ -56,3 +56,53 @@ def bootargs(tree):
         file.flush()
         found = subprocess.run(['fdtget', '-t', 's', file.name, '/chosen', 'bootargs'], capture_output=True, text=True)
     return found.stdout.split() if found.returncode == 0 else []
+
+
+def _fdt(tree, *argv):
+    """Run a dtc tool on a tree given as bytes; (exit status, standard output, the tree as it is afterwards)."""
+    with tempfile.NamedTemporaryFile(suffix='.dtb') as file:
+        file.write(tree)
+        file.flush()
+        done = subprocess.run([argv[0], *argv[1:-1], file.name, *argv[-1]], capture_output=True, text=True)
+        file.seek(0)
+        return done.returncode, done.stdout, file.read()
+
+
+def partitions(tree):
+    """[(label, node path)] of every NAND partition in a device tree; two may share a label."""
+    found, pending = [], ['/']
+    while pending:
+        node = pending.pop()
+        _, out, _ = _fdt(tree, 'fdtget', '-l', [node])
+        for child in out.split():
+            path = node.rstrip('/') + '/' + child
+            if child.startswith('partition@'):
+                status, label, _ = _fdt(tree, 'fdtget', '-t', 's', [path, 'label'])
+                if status == 0:
+                    found.append((label.strip(), path))
+            else:
+                pending.append(path)
+    return found
+
+
+def read_only(tree, path):
+    """Whether a node carries the read-only property."""
+    status, _, _ = _fdt(tree, 'fdtget', [path, 'read-only'])
+    return status == 0
+
+
+def writable(tree, labels):
+    """The tree with the read-only property removed from the named partitions and from nothing else. Checked."""
+    nodes = partitions(tree)
+    for label in labels:
+        chosen = [path for name, path in nodes if name == label]
+        if len(chosen) != 1:
+            raise NotAnImage(f'the device tree has {len(chosen)} partitions labelled {label}, not one')
+        if read_only(tree, chosen[0]):
+            status, _, tree = _fdt(tree, 'fdtput', '-d', [chosen[0], 'read-only'])
+            if status:
+                raise NotAnImage(f'fdtput could not make {label} writable')
+    wrong = [label for label, path in nodes if read_only(tree, path) == (label in labels)]
+    if wrong:
+        raise NotAnImage(f'after the change these partitions are not as asked: {", ".join(sorted(wrong))}')
+    return tree

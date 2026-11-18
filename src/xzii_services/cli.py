@@ -9,7 +9,7 @@
     xs select NAME [--unchecked]
     xs serve [--address ADDRESS] [--port PORT]
 
-    xs load NAME                         run an image from the catalog on the controller now, by kexec
+    xs load NAME [--writable env]        run an image from the catalog on the controller now, by kexec
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
     xs bootenv show                      the boot loader's settings on the controller, and what they are
@@ -145,7 +145,7 @@ def load(args):
     if not entry['checks'] and not args.unchecked:
         raise catalog.Refused(f'{args.name} has no check recorded: record one (xs image check), or load it with --unchecked')
     with lease.taken('unit', f'load {args.name} by kexec'):
-        kexec.load(catalog.image_path(args.name).read_bytes())
+        kexec.load(catalog.image_path(args.name).read_bytes(), writable=args.writable)
     return 0
 
 
@@ -242,6 +242,7 @@ def parser():
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
     loaded.add_argument('name')
     loaded.add_argument('--unchecked', action='store_true', help='load an image with no check recorded')
+    loaded.add_argument('--writable', action='append', default=[], metavar='PARTITION', help='a NAND partition the started kernel allows writes to (env, for xs bootenv write); may repeat')
     loaded.set_defaults(action=load)
 
     units = groups.add_parser('unit', help='the controller').add_subparsers(dest='verb', required=True)

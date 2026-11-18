@@ -53,13 +53,30 @@ def image_id(tree_words):
     raise Refused('the image\'s device tree carries no xzii.image word: it would not be recognisable once started')
 
 
-def load(image, say=print):
+# linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
+MTD_WRITEABLE = 0x400
+
+
+def partition_writes():
+    """{partition name: whether the running kernel allows writes to it}, read on the controller."""
+    out = unit.text('for d in /sys/class/mtd/mtd*; do case "$d" in *ro) continue;; esac; '
+                    'echo "$(cat $d/name) $(cat $d/flags)"; done')
+    return {name: bool(int(flags, 16) & MTD_WRITEABLE) for name, flags in (line.split() for line in out.splitlines())}
+
+
+def load(image, writable=(), say=print):
     """Start a boot image on the controller and wait until it answers as that image. Returns what it answered.
+
+    `writable`: the NAND partitions, by label, that the started kernel is to allow writes to; every other
+    partition stays read-only. The image's own device tree is changed for this load only, and the
+    controller is checked afterwards to allow writes to exactly those.
 
     Steps, each said as it happens: check the controller can do it; send the three parts and compare
     their SHA-256 there; load them; start; find the controller by name and check it is this image.
     """
     kernel, tree, root = uimage.parts(image)
+    if writable:
+        tree = uimage.writable(tree, writable)
     words = uimage.bootargs(tree)
     wanted = image_id(words)
     running = unit.text('cat /proc/cmdline')
@@ -74,7 +91,7 @@ def load(image, say=print):
     if int(unit.text("df -k /tmp | awk 'NR == 2 {print $4}'")) < need:
         raise Refused(f'the controller\'s RAM scratch has less than the {need} kB the image needs')
     line = command_line(words, running)
-    say(f'1. the controller can load an image; this one is {wanted}')
+    say(f'1. the controller can load an image; this one is {wanted}' + (f', with {", ".join(writable)} writable' if writable else ''))
     unit.run(f'rm -rf {STAGE} && mkdir -m 700 {STAGE}')
     for name, data in (('kernel', kernel), ('tree', tree), ('root', root), ('cmdline', line.encode())):
         unit.run(f'cat > {STAGE}/{name}', data, timeout=180)
@@ -85,7 +102,7 @@ def load(image, say=print):
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':
         raise Refused('kexec did not take the image; nothing was started')
     say('3. loaded')
-    journal.record('load', image=wanted, sha256=sha256(image))
+    journal.record('load', image=wanted, sha256=sha256(image), writable=list(writable))
     started = time.monotonic()
     # detached, so the command returns before the running kernel goes away
     unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
@@ -100,8 +117,13 @@ def load(image, say=print):
         boot_id, _, now = answer.partition('\n')
         if boot_id.strip() != boot_before and IMAGE_WORD + wanted in now.split() and SOURCE in now.split():
             seconds = round(time.monotonic() - started)
-            journal.record('loaded', image=wanted, seconds=seconds)
             say(f'5. {wanted} answers by name, {seconds} s after the start, at an address it took by DHCP')
+            writes = partition_writes()
+            allowed = sorted(name for name, yes in writes.items() if yes)
+            journal.record('loaded', image=wanted, seconds=seconds, writable=allowed)
+            if allowed != sorted(writable):
+                raise Refused(f'the started kernel allows writes to {allowed or "no partition"}, not to {sorted(writable) or "none"}')
+            say(f'6. the controller allows writes to {", ".join(allowed) if allowed else "no NAND partition"}; every other partition is read-only')
             return now
     journal.record('load FAILED', image=wanted)
     raise unit.Unreachable(f'no answer as {wanted} by name within {START_SECONDS} s. A power cycle returns the controller to its boot settings.')
