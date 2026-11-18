@@ -1,41 +1,50 @@
 # xzii-services
 
-How an image reaches the XDJ-XZ on the bench, and the stock 3.0 builds used to observe it.
-Started 2026-11-17 from files of `xzii`, with their history.
+Everything between a build and the XDJ-XZ on the bench running it. `xzii`, the checkout beside this
+one, is development: it hands over built files and calls this project's one command, `xs`.
 
-## The two projects
+## The command
 
-| | `xzii` (the checkout beside this one, `../xzii`) | `xzii-services` (here) |
+```sh
+uv run xs image add NAME FILE [--origin TEXT] [--check 'WHAT PASSED']   # take a packaged image into the store
+uv run xs list                                                          # every image, and which is selected
+uv run xs select NAME                                                   # the controller boots it at its next power-on
+uv run xs serve                                                         # the TFTP server (UDP 69)
+uv run xs lease status                                                  # who holds the unit, the emulator, a kernel build
+```
+
+Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin/xs` directly.
+
+| Part | Source | What it is |
 |---|---|---|
-| What an image is | the slot and NAND formats, the image's identity, its command line | |
-| Builds | kernel, application, roots, QEMU, `build/manifest.json` | the stock 3.0 kernels and roots (`images/stock_observe`) |
-| Reaching a unit | | the TFTP service and its publication and selection (`tools/relay-tftp`), the kexec load (`tools/bench/kexec_load.py`) |
-| Observing stock | | captures from the stock program (`tools/bench/stock_capture.py`) |
-| Checks | the whole emulator check, the boot chain, the launcher | the relay's checks; each image checked by a boot on xzii's emulator, through xzii's launcher |
-| On the unit, for everyone | the bench hosts (`.env`), the SSH line, the probe runner | |
+| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. Refuses to select a file that changed since it was added, or one with no check recorded unless told `--unchecked`. |
+| TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image under the name the network gives the boot loader (`xdj/boot.img`), read from the catalog at every request, and `images/NAME` for a named one. |
+| Leases | `src/xzii_services/lease.py` | One holder at a time for the unit, the emulator and a kernel build. The process is in `AGENTS.md`. |
+| Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |
 
-What crosses: this project takes `xzii` at a commit, with its build manifest and the files
-it names, and never writes into it; it imports `xzii`'s Python modules from the checkout at
-`../xzii` (`pyproject.toml`); to `xzii`, an
-image named by its id and the commit it was built from, published and selected, or loaded.
-The bench's addresses are read from `xzii`'s untracked `.env`; there is no second copy.
+The store (`store/`, ignored) is this machine's state: `images/NAME/boot.img`, `catalog.json`,
+`leases/`, `journal.jsonl`.
 
-## Not here yet
+## Not built yet
 
-- The standing selection's tools and the stock boot rehearsals: `xzii`'s own boot-chain
-  check still uses them; they move when that is untangled.
-- One command that builds in `xzii` at a commit, makes the image, checks it, publishes and
-  selects it; and a small server that starts that and chooses what the unit boots.
-- A TFTP service that does not run on the relay.
+In the order they come: the kexec load (`xs load`); the kernel store (`xs kernel build`, `fetch`); the
+boot environment (read, plan, arm, restore); packaging a kernel, tree and root into what the boot
+loader fetches, and the boot-chain check on the emulator; the stock 3.0 builds and the utility root as
+image kinds; then the USB-drive payload and serving from ROM.
+
+Until each exists, the tool it replaces is still here and still imports `xzii`'s Python from
+`../xzii`: `tools/`, `services/`, `images/stock_observe/`, `rehearsals/`, `probes/`, `tests/e2e`, and
+the specs under `docs/components`, which describe those tools and not `xs`. They are removed as they
+are replaced, not extended.
 
 ## Never tracked
 
-Built images, publications, anything made from a unit's own software or settings
-(`/build`, `/unit`), and any address of the unit or the bench.
+Images, anything made from the controller's own software or settings (`/store`, `/build`, `/unit`),
+and any address, serial number or Ethernet address of the controller or the bench.
 
-## Running
+## Checks
 
 ```sh
-uv run pytest -q                                   # the unit tests
-uv run tools/relay-tftp/deploy.py --prepared DIR   # read the relay against a prepared publication
+uv run pytest -q      # unit tests: seconds, no bench and no emulator
+uv run ruff check
 ```
