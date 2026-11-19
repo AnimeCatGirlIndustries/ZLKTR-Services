@@ -11,8 +11,9 @@ uv run xs image inspect DIR         # validate the payload and its manifest
 uv run xs load NAME --plan          # read-only controller preflight
 uv run xs list                       # every image, and which one the controller boots
 uv run xs image add NAME FILE        # take a boot image into the catalog
-uv run xs select NAME                # the controller boots it at its next power-on
-uv run xs serve                      # the TFTP server the controller fetches from (UDP 69)
+uv run xs select NAME                # loader A (legacy) or B (FIT) boots it next, by its header
+uv run xs serve                      # the TFTP server: xdj/boot.img for A, xdj/boot.itb for B (UDP 69)
+uv run xs export-tftp DIR            # what the server gives, as files with a manifest
 uv run xs load NAME                  # run an image on the controller now, by kexec
 uv run xs unit status                # what the controller is running
 uv run xs unit ssh [-- COMMAND]      # a shell or a command on it
@@ -35,8 +36,8 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 
 | Part | Source | What it is |
 |---|---|---|
-| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
-| TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image as `xdj/boot.img`, read from the catalog at every request. |
+| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, one selection per boot name. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
+| TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves each boot name's selected image (`xdj/boot.img` to loader A, `xdj/boot.itb` to loader B), read from the catalog at every request. |
 | kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
 | Loader B | `src/xzii_services/delivery/bootloader.py` | `xs bootloader`: snapshot-bound install/readback, RAM arming and a separate named restart. See [packaging](docs/packaging.md#loader-b-updates). |
 | Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network boot, the write and the way back. |

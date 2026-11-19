@@ -193,3 +193,38 @@ def selected(boot):
         return None
     path = image_path(name)
     return (name, path) if path.is_file() else None
+
+
+def export(directory):
+    """Write each boot name's selected image into a new directory, as `xs serve` gives it, with
+    manifest.json saying what each file is. Refused when an image's file is not the one that was added."""
+    from xzii_services.image import payload, uimage
+    directory = Path(directory)
+    if directory.exists() and any(directory.iterdir()):
+        raise Refused(f'{directory} is not empty')
+    held = read()
+    names = {}
+    for boot in LOADERS:
+        name = held['selected'].get(boot)
+        if name is None:
+            continue
+        wrong = problem(name, held['images'][name])
+        if wrong:
+            raise Refused(wrong)
+        data = image_path(name).read_bytes()
+        try:
+            image_id = payload.inspect(data).image_id
+        except (ValueError, uimage.NotAnImage):
+            image_id = None          # a stock image names no identity of ours
+        target = directory / boot
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        names[boot] = dict(image=name, loader=LOADERS[boot], format=kind(target), image_id=image_id,
+                           bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    catalog_file = store() / FILE
+    manifest = dict(schema=1, kind='tftp-tree', names=names,
+                    catalog_sha256=hashlib.sha256(catalog_file.read_bytes()).hexdigest() if catalog_file.is_file() else None)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    journal.record('export tftp', directory=str(directory), names={boot: entry['image'] for boot, entry in names.items()})
+    return manifest

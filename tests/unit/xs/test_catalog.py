@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The catalog through the command: add, check, rename, remove, select, list."""
+import hashlib
 import json
 import subprocess
 
@@ -97,3 +98,21 @@ def test_each_kind_of_image_is_selected_for_its_own_loader(tmp_path, store):
     assert 'xdj/boot.img: known-good' in listed and 'xdj/boot.itb: trial' in listed
     assert 'is selected' in xs('image', 'remove', 'trial').stderr
     assert journal.tail(1)[0]['verb'] != 'image remove'
+
+
+def test_the_tftp_tree_is_what_the_server_gives(tmp_path, store):
+    xs('image', 'add', 'known-good', image(tmp_path), '--check', 'x')
+    xs('image', 'add', 'trial', image(tmp_path, 'b.itb', FIT + b'a fit'), '--check', 'x')
+    xs('select', 'known-good')
+    xs('select', 'trial')
+    out = tmp_path / 'tree'
+    done = xs('export-tftp', str(out))
+    assert done.returncode == 0 and 'xdj/boot.itb: trial (fit' in done.stdout
+    assert (out / 'xdj' / 'boot.img').read_bytes() == LEGACY + b'an image'
+    assert (out / 'xdj' / 'boot.itb').read_bytes() == FIT + b'a fit'
+    manifest = json.loads((out / 'manifest.json').read_text())
+    assert manifest['names']['xdj/boot.img']['image'] == 'known-good' and manifest['names']['xdj/boot.itb']['format'] == 'fit'
+    assert manifest['catalog_sha256'] == hashlib.sha256((store / 'catalog.json').read_bytes()).hexdigest()
+    assert 'not empty' in xs('export-tftp', str(out)).stderr
+    (store / 'images' / 'trial' / 'boot.img').write_bytes(b'tampered')
+    assert 'not the file that was added' in xs('export-tftp', str(tmp_path / 'other')).stderr

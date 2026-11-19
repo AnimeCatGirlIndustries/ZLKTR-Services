@@ -130,6 +130,13 @@ def select(args):
     return 0
 
 
+def export_tftp(args):
+    manifest = catalog.export(args.directory)
+    for boot, entry in manifest['names'].items():
+        print(f'{boot}: {entry["image"]} ({entry["format"]}, {entry["bytes"]} bytes)')
+    return 0
+
+
 def serve(args):
     def record(entry):
         # the client's address is never written
@@ -341,6 +348,10 @@ def parser():
     written.add_argument('target', nargs='?', choices=sorted(TARGETS))
     written.add_argument('--file', help='a saved block to write back')
     written.set_defaults(action=bootenv_write)
+
+    exported = groups.add_parser('export-tftp', help='each boot name\'s selected image into a new directory, with a manifest')
+    exported.add_argument('directory')
+    exported.set_defaults(action=export_tftp)
 
     served = groups.add_parser('serve', help='the TFTP server: the selected image under the name the controller asks for')
     served.add_argument('--address', default='0.0.0.0', help='every address by default, which is how an ordinary process takes port 69 on macOS')
