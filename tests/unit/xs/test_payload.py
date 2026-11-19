@@ -162,3 +162,46 @@ def test_supervisor_restart_race_is_refused_even_when_deck_is_absent(tmp_path, m
     result = kexec.plan((tmp_path / 'out/boot.itb').read_bytes())
     assert not result['ready'] and not mutations
     assert any('restart the deck' in problem for problem in result['blockers'])
+
+
+def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path, monkeypatch, capsys):
+    from xzii_services import catalog, cli
+    out = tmp_path / 'package'
+    package.package(spec_at(tmp_path), out)
+    assert cli.main(['image', 'add', 'recovery', str(out)]) == 0
+    assert catalog.read()['selected'] is None
+    seen = []
+    monkeypatch.setattr(cli.kexec, 'plan', lambda data: seen.append(data) or {'ready': True, 'blockers': []})
+    def unexpected(*args, **kwargs):
+        raise AssertionError('a read-only plan must not take a mutation lease or load')
+    monkeypatch.setattr(cli.lease, 'taken', unexpected)
+    monkeypatch.setattr(cli.kexec, 'load', unexpected)
+    assert cli.main(['load', 'recovery', '--plan']) == 0
+    assert cli.main(['load', str(out / 'manifest.json'), '--plan']) == 0
+    assert seen == [(out / 'boot.itb').read_bytes()] * 2
+    assert 'true' in capsys.readouterr().out
+
+
+def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatch):
+    out = tmp_path / 'out'
+    package.package(spec_at(tmp_path), out)
+    item, _ = payload.read(out)
+    monkeypatch.setattr(kexec, 'plan', lambda image: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
+    commands, sent = [], {}
+    def run(command, data=None, **kwargs):
+        commands.append(command)
+        if data is not None:
+            sent[command.split('/')[-1]] = data
+    def text(command, **kwargs):
+        if command.startswith('sha256sum '):
+            return payload.digest(sent[command.split('/')[-1]]) + ' file'
+        assert command == 'cat /sys/kernel/kexec_loaded'
+        return '1'
+    monkeypatch.setattr(kexec.unit, 'run', run)
+    monkeypatch.setattr(kexec.unit, 'text', text)
+    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['storage became mounted'])
+    with pytest.raises(kexec.Refused, match='became mounted'):
+        kexec.load(item.data, say=lambda text: None)
+    assert any(command.startswith('kexec -l ') for command in commands)
+    assert commands[-1] == 'kexec -u'
+    assert not any('kexec -e' in command for command in commands)
