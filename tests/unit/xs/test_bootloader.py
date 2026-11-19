@@ -101,3 +101,133 @@ def test_driver_layout_matches_independent_roundtrip():
     assert view != original and nand.physical(view) == original
     with pytest.raises(ValueError):
         nand.physical(original[:-1])
+
+
+class Unit:
+    """Stands for a recovery controller behind unit.run: mtd0 and mtd2 raw, the block writer, RAM scratch.
+    `ecc_wrong`: B reads back through ECC as other data (wrong parity). `fail_at`: the writer fails there."""
+
+    def __init__(self, blobs, ecc_wrong=False, fail_at=None, env=None):
+        self.boot, self.env = bytearray(blobs['before']), env if env is not None else blobs['env']
+        self.files, self.writes, self.ecc_wrong, self.fail_at = {}, [], ecc_wrong, fail_at
+
+    def raw_read(self, offset, size, source):
+        at = offset // nand.PAGE * nand.RAW_PAGE
+        return bytes(source[at:at + size // nand.PAGE * nand.RAW_PAGE])
+
+    def run(self, command, data=None, timeout=30, check=True, named=False):
+        def say(text):
+            return (text + '\n').encode()
+        words = command.split()
+        if command == 'cat /proc/cmdline':
+            return say('console=ttymxc0 recovery rdinit=/init')
+        if command == 'cat /proc/device-tree/model':
+            return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
+        if command.startswith('for f in name'):
+            number = command.split('/sys/class/mtd/mtd')[1][0]
+            name, size = ('boot', nand.BOOT_SIZE) if number == '0' else ('env', 0x100000)
+            return say('\n'.join([name, 'nand', str(size), str(nand.ERASE), str(nand.PAGE), '64', '0', '0x400']))
+        if command.startswith('awk'):
+            return say('tmpfs')
+        if command.startswith('df -k'):
+            return say('65536')
+        if command == '/sbin/mtd-block-write --version':
+            return say('mtd-block-write v1')
+        if command.startswith('sha256sum /sbin/'):
+            tool = words[1].rsplit('/', 1)[1]
+            return say(digest({'mtd-block-write': b'synthetic writer bytes', 'recovery-reboot': b'synthetic restart bytes'}[tool]) + '  x')
+        if command.startswith('cat /sys/class/reboot-mode'):
+            return say('normal secondary')
+        if command.startswith('i=0; while pidof'):
+            return say('done')
+        if command.startswith('cat /proc/sys/kernel/random/boot_id'):
+            return say('boot-1')
+        if command == 'cat /sys/class/mtd/mtd0/ecc_failures':
+            return say('0')
+        if command.startswith('busybox nanddump -n -o'):
+            offset, size, device = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), words[-1]
+            return self.raw_read(offset, size, self.boot if device == '/dev/mtd0ro' else self.env)
+        if command.startswith('busybox nanddump --bb=padbad'):
+            offset, size = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1])
+            data = bootloader.data_pages(self.raw_read(offset, size, self.boot))
+            return data[:-1] + b'\0' if self.ecc_wrong else data
+        if command.startswith('mkdir') or command.startswith('chmod'):
+            return b''
+        if command.startswith('cat > '):
+            self.files[words[2]] = data
+            return b''
+        if command.startswith('sha256sum /tmp/'):
+            return say(digest(self.files[words[1]]) + '  x')
+        if command.startswith('/sbin/mtd-block-write'):
+            offset, name = int(words[2]), words[3]
+            if offset == self.fail_at:
+                raise ValueError('program failed')
+            at = offset // nand.PAGE * nand.RAW_PAGE
+            self.boot[at:at + bootloader.RAW_BLOCK] = self.files[name]
+            self.writes.append(offset)
+            return b''
+        raise AssertionError(f'unexpected command: {command}')
+
+
+@pytest.fixture
+def controller(monkeypatch, tmp_path):
+    from xzii_services import unit as unit_module
+    from xzii_services.delivery import kexec
+
+    def make(path, **options):
+        blobs, _ = bootloader.read(path)
+        made = Unit(blobs, **options)
+        monkeypatch.setattr(unit_module, 'run', made.run)
+        monkeypatch.setattr(kexec, 'clean_runtime', lambda: [])
+        monkeypatch.setenv('XS_STORE', str(tmp_path / 'store'))
+        (tmp_path / 'store').mkdir(exist_ok=True)
+        return made, blobs
+    return make
+
+
+def test_install_writes_b_then_fcbs_and_verifies_everything(tmp_path, controller):
+    path = fixture(tmp_path)
+    unit_, blobs = controller(path)
+    result = delivery.install(path, say=lambda line: None)
+    assert result['installed'] and bytes(unit_.boot) == blobs['after']
+    assert unit_.writes == [0x200000, 0x60000, 0x40000, 0x20000, 0]
+    assert delivery.plan(path)['installed']
+
+
+def test_b_that_does_not_read_through_ecc_changes_no_fcb(tmp_path, controller):
+    path = fixture(tmp_path)
+    unit_, _ = controller(path, ecc_wrong=True)
+    with pytest.raises(ValueError, match='through ECC'):
+        delivery.install(path, say=lambda line: None)
+    assert unit_.writes == [0x200000]
+
+
+def test_a_failed_write_keeps_its_own_error_and_a_retry_finishes(tmp_path, controller):
+    path = fixture(tmp_path)
+    unit_, blobs = controller(path, fail_at=0x40000)
+    with pytest.raises(ValueError, match='program failed'):
+        delivery.install(path, say=lambda line: None)
+    saved = json.loads(next((tmp_path / 'store' / 'bootloader').glob('*/result.json')).read_text())
+    assert saved['error'] == 'program failed' and saved['completed'] == [0x200000, 0x60000] and not saved['complete']
+    unit_.fail_at = None
+    unit_.env = b'\0' * len(unit_.env)          # the boot loader ran in between: a resume does not care
+    delivery.install(path, say=lambda line: None)
+    assert bytes(unit_.boot) == blobs['after'] and unit_.writes[-3:] == [0x40000, 0x20000, 0]
+
+
+def test_a_fresh_install_needs_the_snapshotted_environment(tmp_path, controller):
+    path = fixture(tmp_path)
+    unit_, _ = controller(path)
+    unit_.env = b'\0' * len(unit_.env)
+    with pytest.raises(ValueError, match='environment differs'):
+        delivery.install(path, say=lambda line: None)
+    assert unit_.writes == []
+
+
+def test_firmware_with_a_bad_block_marker_is_refused(tmp_path):
+    path = fixture(tmp_path)
+    blobs, _ = bootloader.read(path)
+    marked = bytearray(blobs['firmware'])
+    marked[nand.PAGE] = 0
+    with pytest.raises(ValueError, match='bad-block marker'):
+        bootloader.firmware_pages(bytes(marked))

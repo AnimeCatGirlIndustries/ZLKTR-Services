@@ -136,17 +136,34 @@ one erase and raw page programs, and stops on the first error. It never skips,
 relocates or marks a block bad. General `nandwrite` is unsuitable here because
 its program-error recovery may relocate even with `--noskipbad`.
 
-Every block gets raw readback; the final whole boot and environment must match
-the manifest exactly. Private before/after captures and progress live in
-`store/bootloader/`. Retrying the **same package** can finish an interruption
-when protected bytes still match and two old-or-new FCB blocks remain intact;
-already matching blocks are skipped. Writes persist immediately.
+The package's firmware must leave 0xFF in the bad-block marker byte of the first
+two pages of every B block; otherwise Linux and U-Boot would take the block as bad.
+
+Every block gets raw readback. Before the first FCB copy changes, B is also read
+through ECC and must give the firmware's data with no new uncorrectable page:
+raw bytes alone would pass firmware whose BCH parity is wrong, and the ROM,
+U-Boot and Linux all read B through ECC. `plan` reports an installation as
+complete only when both reads match. The final whole boot partition must match
+the manifest, and the environment must not change while `install` runs. Private
+before/after captures and each run's result, with the error that stopped it,
+live in `store/bootloader/`.
+
+Retrying the **same package** can finish an interruption when the protected bytes
+of the boot partition still match and two old-or-new FCB blocks remain intact;
+already matching blocks are skipped. A fresh installation needs the environment
+as snapshotted; a resumed one does not, since the controller may have run its boot
+loader in between. A write whose SSH command times out may still be running on the
+controller, so nothing is read back or retried until the writer has exited. If the
+interruption leaves fewer than two intact FCB copies, no automatic path remains:
+the controller still boots A, and B is repaired from a new snapshot by hand. Writes
+persist immediately.
 
 `arm` stages `/tmp/xs-loader/restart` in RAM after verifying the installation.
 It does not change the selector. `restart` revalidates and executes Linux
 RESTART2 with `secondary`; syscon-reboot-mode then sets only SRC_GPR10[30].
 Modern U-Boot consumes that bit early. `--mode normal` requests an ordinary
 restart after consumption; it does not independently clear a pending selector.
+`restart` reports `selector_changed` true for `secondary`, since the restart sets it.
 Power-on clears the volatile selection, but does not undo the installed B/FCBs.
 Installation, arming and restart are separate unit-leased operations.
 
