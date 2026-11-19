@@ -33,8 +33,9 @@ import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, kexec
+from xzii_services.delivery import bootenv, bootloader, kexec
 from xzii_services.delivery.tftp import server
+from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload, uimage
 from xzii_services.util import journal
 from xzii_services.util.redact import redact
@@ -165,8 +166,28 @@ def load(args):
 
 
 def image_inspect(args):
+    candidate = Path(args.file)
+    if candidate.is_dir():
+        candidate /= 'manifest.json'
+    if candidate.read_bytes().lstrip().startswith(b'{') and json.loads(candidate.read_text()).get('kind') == 'bootloader':
+        _, record = loader_image.read(candidate)
+        print(json.dumps(record, indent=2))
+        return 0
     image, _ = payload.read(args.file)
     print(json.dumps(image.record(), indent=2))
+    return 0
+
+
+def loader_action(args):
+    if args.verb == 'capture':
+        result = bootloader.capture(args.out)
+    elif args.verb == 'plan':
+        result = bootloader.plan(args.package)
+    else:
+        with lease.taken('unit', f'bootloader {args.verb}'):
+            options = {'mode': args.mode} if args.verb in ('arm', 'restart') else {}
+            result = getattr(bootloader, args.verb)(args.package, **options)
+    print(json.dumps(result, indent=2))
     return 0
 
 
@@ -266,7 +287,7 @@ def parser():
     inspected.add_argument('file')
     inspected.set_defaults(action=image_inspect)
 
-    packed = groups.add_parser('package', help='package built Linux components from one hash-pinned TOML spec')
+    packed = groups.add_parser('package', help='package Linux or a loader update from one hash-pinned TOML spec')
     packed.add_argument('spec')
     packed.add_argument('--out')
     packed.add_argument('--plan', action='store_true', help='validate inputs and print the resolved spec without packaging')
@@ -295,6 +316,18 @@ def parser():
     units = groups.add_parser('unit', help='the controller').add_subparsers(dest='verb', required=True)
     units.add_parser('status', help='what it is running').set_defaults(action=unit_status)
     units.add_parser('ssh', help='a shell or one command on it (after --)').set_defaults(action=unit_ssh)
+
+    loaders = groups.add_parser('bootloader', help='capture/install loader B and prepare its named warm restart').add_subparsers(dest='verb', required=True)
+    captured = loaders.add_parser('capture', help='read boot/environment twice into a new private directory')
+    captured.add_argument('--out', required=True)
+    captured.set_defaults(action=loader_action)
+    for name, description in (('plan', 'read-only installation admission'), ('install', 'bounded B/FCB erase, program and exact raw readback'),
+                              ('arm', 'verify installation and stage its restart script in RAM'), ('restart', 'verify installation and execute a named warm restart')):
+        sub = loaders.add_parser(name, help=description)
+        sub.add_argument('package')
+        if name in ('arm', 'restart'):
+            sub.add_argument('--mode', choices=('normal', 'secondary'), default='secondary')
+        sub.set_defaults(action=loader_action)
 
     envs = groups.add_parser('bootenv', help="the boot loader's settings").add_subparsers(dest='verb', required=True)
     shown = envs.add_parser('show', help='what the controller holds')

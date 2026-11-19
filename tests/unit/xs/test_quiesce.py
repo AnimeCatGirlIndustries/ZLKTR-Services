@@ -59,3 +59,21 @@ def test_failed_unmount_restores_restart_policy(monkeypatch):
         quiesce.stop()
     assert not state['frozen'] and state['mount']
     assert state['commands'][-1] == f'echo 0 > {quiesce.GROUP}/cgroup.freeze'
+
+
+def test_killed_tasks_and_supervisor_replacement_may_settle_asynchronously(monkeypatch):
+    state = device(monkeypatch, mount='')
+    answers = iter((False, False, True))
+    monkeypatch.setattr(quiesce, 'deck_held', lambda: next(answers))
+    monkeypatch.setattr(quiesce.time, 'sleep', lambda seconds: None)
+    assert quiesce.stop() and state['frozen']
+
+
+def test_unheld_task_times_out_and_restores_group(monkeypatch):
+    state = device(monkeypatch, mount='')
+    clock = iter((0, 0, 6))
+    monkeypatch.setattr(quiesce.time, 'monotonic', lambda: next(clock))
+    monkeypatch.setattr(quiesce, 'deck_held', lambda: False)
+    with pytest.raises(ValueError, match='did not settle'):
+        quiesce.stop()
+    assert not state['frozen']

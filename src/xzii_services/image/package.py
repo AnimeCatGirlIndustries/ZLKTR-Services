@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import tomllib
 
-from . import fdt, legacy, payload
+from . import bootloader, fdt, legacy, payload
 from .fdt import require
 
 ADDRESSES = dict(kernel=0x12000000, dtb=0x13000000, initrd=0x14000000)
@@ -33,6 +33,8 @@ def kernel_memory_size(path):
 def load_spec(path):
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
+    if data.get('format') == 'nand-loader':
+        return bootloader.load_spec(path)
     require(set(data) == {'schema', 'format', 'profile', 'target', 'kernel_release', 'bootargs', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
     require(data['schema'] == 2 and data['format'] in ('fit', 'legacy') and data['target'] in ('emulator', 'hardware'), 'unsupported package schema/format/target')
     require(data['profile'] in ('recovery', 'utility', 'release', 'diagnostic'), 'unknown profile')
@@ -97,6 +99,8 @@ def fit_source(target):
 
 def package(spec, out, *, mkimage='mkimage', dtc='dtc', fdtput='fdtput', epoch=0):
     artifacts, inputs = load_spec(spec)
+    if inputs.get('kind') == 'bootloader':
+        return bootloader.package(spec, out)
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     tools = {name: str(Path(shutil.which(path) or path).resolve()) for name, path in dict(dtc=dtc, fdtput=fdtput, mkimage=mkimage).items()}

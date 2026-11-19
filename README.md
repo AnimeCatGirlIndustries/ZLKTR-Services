@@ -6,7 +6,7 @@ one, is development: it hands over built files, and this project delivers them w
 ## The command
 
 ```sh
-uv run xs package SPEC --out DIR    # build a FIT or legacy payload from pinned inputs
+uv run xs package SPEC --out DIR    # package Linux or a loader update from pinned inputs
 uv run xs image inspect DIR         # validate the payload and its manifest
 uv run xs load NAME --plan          # read-only controller preflight
 uv run xs list                       # every image, and which one the controller boots
@@ -38,6 +38,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
 | TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image as `xdj/boot.img`, read from the catalog at every request. |
 | kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
+| Loader B | `src/xzii_services/delivery/bootloader.py` | `xs bootloader`: snapshot-bound install/readback, RAM arming and a separate named restart. See [packaging](docs/packaging.md#loader-b-updates). |
 | Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network boot, the write and the way back. |
 | Linux payloads | `src/xzii_services/image/` | One spec/manifest, FIT and legacy packaging, bounded admission and extraction. |
 | The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |
@@ -48,7 +49,8 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | The server's daemon | `service/xzii.xs-serve.plist` | `xs serve` started at boot by launchd. |
 
 The store (`store/`, ignored) is this machine's state: `images/NAME/boot.img`, `catalog.json`,
-`bootenv/` (saved boot-setting blocks), `leases/`, `journal.jsonl`.
+`bootenv/` (saved boot-setting blocks), `bootloader/` (loader captures and installation
+results), `leases/`, `journal.jsonl`.
 
 ## Never tracked
 

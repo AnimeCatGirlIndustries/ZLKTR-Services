@@ -76,8 +76,16 @@ def stop():
         unit.run(f'echo 1 > {GROUP}/cgroup.kill')
         for path in review['detached_mounts']:
             unit.run('umount ' + shlex.quote(path), timeout=10)
-        if mounts() or unit.text('ls /sys/class/block') or not deck_held():
-            raise ValueError('application/storage state changed during quiescence')
+        # cgroup.kill delivers SIGKILL but does not wait for task exit/reaping.
+        # A supervisor replacement also briefly changes cgroup.events while it
+        # joins the frozen group. Wait for the required state, never bypass it.
+        deadline = time.monotonic() + 5
+        while not deck_held():
+            if time.monotonic() >= deadline:
+                raise ValueError('application did not settle in the frozen cgroup')
+            time.sleep(.1)
+        if mounts() or unit.text('ls /sys/class/block'):
+            raise ValueError('storage state changed during quiescence')
         return changed
     except Exception:
         if changed:

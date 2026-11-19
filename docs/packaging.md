@@ -1,6 +1,6 @@
-# Linux payloads
+# Payloads
 
-`xs package` is the single packager for built XDJ-XZ Linux components. The same
+`xs package` is the single packager for built XDJ-XZ components. A Linux
 payload is inspected, cataloged, served by TFTP and unpacked for kexec. xzii owns
 kernel/root builds; xz-uboot adds its loader-build and memory checks around this
 command. Neither consumer constructs its own image envelope.
@@ -94,8 +94,61 @@ checks each remote SHA-256, runs `kexec -l`, rechecks cleanliness, then executes
 kexec. A failed final cleanliness check unloads the staged kernel. Success needs
 a changed boot ID and the expected image/source words over SSH. On hardware the
 reconnect uses router DNS; emulator tests substitute only the SSH forward.
-No stage installs a bootloader, changes bootenv, arms a ROM selector or writes
+No kexec stage installs a bootloader, changes bootenv, arms a ROM selector or writes
 NAND. TFTP selection is separate from a kexec load.
+
+# Loader B updates
+
+`format = "nand-loader"` uses the same `xs package SPEC --plan/--out DIR`
+interface, with a separate `kind = "bootloader"` manifest. It is a persistent
+NAND update, never a kexec or TFTP payload. `xs load` accepts Linux only.
+
+The spec contains exactly `schema = 2`, `format`, `target`, `provenance` and
+`inputs`. Each input has a path and SHA-256: `boot_raw` and `env_raw` are complete
+mainline GPMI raw captures, `firmware_raw` contains physical BCH-encoded pages,
+and `writer`/`reboot` pin the recovery executables. xz-uboot's `loader-package`
+validates the modern ROM/plugin build and supplies this spec; services owns
+FCB encoding, raw-layout conversion, protected regions and update order.
+
+```sh
+xs bootloader capture --out unit/loader-snapshot
+# xz-uboot: xzboot loader-package --snapshot ... --out ... --target hardware
+xs image inspect build/loader-update
+xs bootloader plan build/loader-update
+xs bootloader install build/loader-update
+xs bootloader arm build/loader-update
+xs bootloader restart build/loader-update
+```
+
+`capture` reads the complete boot and environment twice and requires equality.
+`plan` is read-only. It requires a clean recovery runtime, exact geometry, no
+bad blocks in boot/environment, two intact FCB copies and the qualified tool
+hashes. Both bind the controller to the package's snapshot; a changed protected
+byte refuses the operation. Raw capture explicitly invokes BusyBox `nanddump`:
+its `-o` includes OOB, whereas mtd-utils uses that flag to omit OOB.
+
+`install` changes only the declared erase blocks in loader B and shared FCB
+records inside mtd0. B is programmed and read back before FCB copies 3, 2, 1, 0
+are updated individually. It preserves A, DBBT, environment and kernel slots.
+Each complete erase-block image is uploaded and hashed before any erase. The
+recovery `mtd-block-write` helper checks bounds and bad-block status, performs
+one erase and raw page programs, and stops on the first error. It never skips,
+relocates or marks a block bad. General `nandwrite` is unsuitable here because
+its program-error recovery may relocate even with `--noskipbad`.
+
+Every block gets raw readback; the final whole boot and environment must match
+the manifest exactly. Private before/after captures and progress live in
+`store/bootloader/`. Retrying the **same package** can finish an interruption
+when protected bytes still match and two old-or-new FCB blocks remain intact;
+already matching blocks are skipped. Writes persist immediately.
+
+`arm` stages `/tmp/xs-loader/restart` in RAM after verifying the installation.
+It does not change the selector. `restart` revalidates and executes Linux
+RESTART2 with `secondary`; syscon-reboot-mode then sets only SRC_GPR10[30].
+Modern U-Boot consumes that bit early. `--mode normal` requests an ordinary
+restart after consumption; it does not independently clear a pending selector.
+Power-on clears the volatile selection, but does not undo the installed B/FCBs.
+Installation, arming and restart are separate unit-leased operations.
 
 | Stage | Code |
 |---|---|
@@ -105,6 +158,9 @@ NAND. TFTP selection is separate from a kexec load.
 | Read-only load plan, RAM staging and kexec | `delivery/kexec.py` |
 | Disconnected-media application stop | `delivery/quiesce.py` |
 | FIT/legacy and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
+| Loader package, FCB and raw NAND layout | `image/bootloader.py`, `image/nand.py` |
+| Loader capture, plan, bounded installation, arming and restart | `delivery/bootloader.py` |
+| Production loader delivery through emulator SSH | `tests/emulator/bootloader.py` |
 
 Paths above are under `src/xzii_services/` except the test. The ROM/NAND/TFTP
 recovery test and unchanged-NAND cold-start proof live in sibling xz-uboot.

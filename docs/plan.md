@@ -11,6 +11,7 @@ What works, what is next, and in what order.
 | The TFTP server | `xs serve` |
 | Linux packaging and inspection | `xs package`, `xs image inspect`; [payload contract](packaging.md) |
 | Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
+| Snapshot-bound loader B installation, readback and RAM arming; emulator-qualified | `xs bootloader capture/plan/install/arm/restart`; [delivery contract](packaging.md#loader-b-updates) |
 | Every NAND partition writable under an image built from `xzii` (its trees have no read-only partition) | the image as built |
 | Reading and changing the boot settings | `xs bootenv show/plan/write` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
@@ -40,4 +41,4 @@ storage.
 | What `xzii` hands over | Built files: kernel, device trees, root. Everything from there to the controller is here. |
 | Network | [network.md](network.md) |
 | Kernel variants | `recovery` (SSH/debugging/MTD/kexec, no deck), `utility` (full deck and development tools), `release` (deck). |
-| A failed network boot | A failure to fix at once. The controller falls through to the factory boot; power-cycle once the network is right. |
+| A failed network boot | Stock-loader settings and the modern secondary-loader policy are separate. Stock settings are described in [boot-settings.md](boot-settings.md); modern B consumes its volatile selector and requests reset on DHCP/TFTP/FIT failure. See [secondary delivery](../../xz-uboot/docs/secondary-trial.md) for tested behavior and physical limits. |
