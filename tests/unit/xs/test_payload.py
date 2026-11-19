@@ -170,7 +170,7 @@ def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path
     out = tmp_path / 'package'
     package.package(spec_at(tmp_path), out)
     assert cli.main(['image', 'add', 'recovery', str(out)]) == 0
-    assert catalog.read()['selected'] is None
+    assert catalog.read()['selected'] == {}
     seen = []
     monkeypatch.setattr(cli.kexec, 'plan', lambda data, **kwargs: seen.append(data) or {'ready': True, 'blockers': []})
     def unexpected(*args, **kwargs):

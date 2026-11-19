@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The catalog: the images this machine can give the controller, and which one it boots.
+"""The catalog: the images this machine can give the controller, and which one each boot loader boots.
 
-An image is a directory, `images/NAME/` in the store, holding `boot.img`: the one file the boot loader
-fetches. The catalog is one file, `catalog.json`: an entry for each image (its length and SHA-256, when
-it was added and by whom, where it came from, the checks it is recorded to have passed) and the name of
-the selected one. Adding, removing and renaming an image is moving a file and editing that file; a
-selection is one edit. The TFTP server reads the catalog at each request, so nothing is restarted.
+An image is a directory, `images/NAME/` in the store, holding `boot.img`: the one file a boot loader
+fetches, a legacy U-Boot image or a FIT. The catalog is one file, `catalog.json`: an entry for each image
+(its length and SHA-256, when it was added and by whom, where it came from, the checks it is recorded to
+have passed) and, for each name a boot loader asks the server for, the image selected for it:
+
+  xdj/boot.img   loader A, the stock U-Boot: a legacy image; the known-good image
+  xdj/boot.itb   loader B, the modern U-Boot: a FIT; the trial image
+
+`select` puts an image under the name its own header calls for. Adding, removing and renaming an image is
+moving a file and editing that file; a selection is one edit. The TFTP server reads the catalog at each
+request, so nothing is restarted.
 
 Every change is made under a lock and written by rename, so two commands at once do not lose an edit
 and a reader never sees half a file.
@@ -25,6 +31,10 @@ from xzii_services.util.store import store, who
 
 FILE = 'catalog.json'
 IMAGE = 'boot.img'
+# The name each kind of image is served under, and the boot loader that asks for it.
+BOOT_NAMES = {'legacy': 'xdj/boot.img', 'fit': 'xdj/boot.itb'}
+LOADERS = {'xdj/boot.img': 'loader A (stock U-Boot)', 'xdj/boot.itb': 'loader B (modern U-Boot)'}
+MAGIC = {b'\x27\x05\x19\x56': 'legacy', b'\xd0\x0d\xfe\xed': 'fit'}
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]*')
 
 
@@ -52,10 +62,10 @@ def sha256(path):
 
 
 def read():
-    """The catalog as it is now: {'images': {name: entry}, 'selected': name or None}."""
+    """The catalog as it is now: {'images': {name: entry}, 'selected': {boot name: image name}}."""
     path = store() / FILE
     if not path.is_file():
-        return {'images': {}, 'selected': None}
+        return {'images': {}, 'selected': {}}
     return json.loads(path.read_text())
 
 
@@ -96,12 +106,12 @@ def add(name, source, origin=None, checks=()):
 
 
 def remove(name):
-    """Take an image out of the catalog and the store. The selected image is not removed."""
+    """Take an image out of the catalog and the store. A selected image is not removed."""
     target = image_path(name)
     with _change() as catalog:
         if name not in catalog['images']:
             raise Refused(f'{name} is not in the catalog')
-        if catalog['selected'] == name:
+        if name in catalog['selected'].values():
             raise Refused(f'{name} is selected: select another image first')
         del catalog['images'][name]
         shutil.rmtree(target.parent)
@@ -118,8 +128,9 @@ def rename(old, new):
             raise Refused(f'{new} is already in the catalog')
         os.rename(source, target)
         catalog['images'][new] = catalog['images'].pop(old)
-        if catalog['selected'] == old:
-            catalog['selected'] = new
+        for boot, chosen in catalog['selected'].items():
+            if chosen == old:
+                catalog['selected'][boot] = new
     journal.record('image rename', image=old, to=new)
 
 
@@ -142,11 +153,18 @@ def check(name, what):
     journal.record('image check', image=name, what=what)
 
 
-def select(name, unchecked=False):
-    """Make an image the one the controller boots at its next power-on. Returns the name selected before.
+def kind(path):
+    """'legacy' or 'fit' by the file's header, whatever it is called; None for anything else."""
+    with open(path, 'rb') as file:
+        return MAGIC.get(file.read(4))
 
-    Refused when the file is not the one that was added, and when no check is recorded for it unless
-    `unchecked` says to go on, which the journal then shows.
+
+def select(name, unchecked=False):
+    """Make an image the one served under the name its header calls for, from the next request.
+    Returns (that boot name, the image selected for it before).
+
+    Refused when the file is not the one that was added, when it is neither a legacy image nor a FIT,
+    and when no check is recorded for it unless `unchecked` says to go on, which the journal then shows.
     """
     with _change() as catalog:
         entry = catalog['images'].get(name)
@@ -155,17 +173,22 @@ def select(name, unchecked=False):
         wrong = problem(name, entry)
         if wrong:
             raise Refused(wrong)
+        found = kind(image_path(name))
+        if found is None:
+            raise Refused(f'{name} is neither a legacy U-Boot image nor a FIT: no boot loader asks for it')
         if not entry['checks'] and not unchecked:
             raise Refused(f'{name} has no check recorded: record one (xs image check), or select it with --unchecked')
-        before, catalog['selected'] = catalog['selected'], name
-    journal.record('select', image=name, sha256=entry['sha256'], before=before, unchecked=bool(unchecked and not entry['checks']))
-    return before
+        boot = BOOT_NAMES[found]
+        before = catalog['selected'].get(boot)
+        catalog['selected'][boot] = name
+    journal.record('select', image=name, boot=boot, sha256=entry['sha256'], before=before, unchecked=bool(unchecked and not entry['checks']))
+    return boot, before
 
 
-def selected():
-    """(name, path) of the selected image, or None when nothing is selected or its file is gone."""
+def selected(boot):
+    """(name, path) of the image selected for a boot name, or None when there is none or its file is gone."""
     catalog = read()
-    name = catalog['selected']
+    name = catalog['selected'].get(boot)
     if name is None or name not in catalog['images']:
         return None
     path = image_path(name)

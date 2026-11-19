@@ -31,7 +31,7 @@ from tests.emulator import launch
 from tests.emulator.machine import environment_state, nand_image
 from tests.emulator.machine import ssh as ssh_line
 from xzii_services.delivery import bootenv
-from xzii_services.delivery.tftp.server import BOOT_NAME
+from xzii_services.catalog import BOOT_NAMES
 from xzii_services.util.redact import MAC
 
 # RFC 5737: nobody's network

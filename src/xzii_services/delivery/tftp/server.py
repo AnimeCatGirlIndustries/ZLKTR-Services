@@ -2,8 +2,8 @@
 """A read-only TFTP server: what the controller's boot loader fetches its image from.
 
 It serves what a function from a requested name to a file gives it, and nothing else: `selection`
-below gives the selected image of the catalog for the one name the network tells the boot loader to
-ask for, read again at every request, so a selection takes effect with no restart.
+below gives, for each name a boot loader asks for (catalog.LOADERS), the image selected for it, read
+again at every request, so a selection takes effect with no restart.
 Protocol: RFC 1350 read requests in octet mode, with the block size option of RFC 2348 when a client
 asks (the controller's U-Boot does not: 512-byte blocks). One transfer a thread, each on its own port.
 Every transfer is recorded; the client's address never is.
@@ -15,8 +15,6 @@ import time
 
 from xzii_services import catalog
 
-# The name the network's boot entry gives the controller's boot loader to ask for.
-BOOT_NAME = 'xdj/boot.img'
 # A named image, for a check that fetches one that is not selected: images/NAME
 PREFIX = 'images/'
 
@@ -134,12 +132,13 @@ def serve(find, address, port, record, stop=None):
     return bound
 
 
-def selection(boot_name=BOOT_NAME):
-    """The function `serve` asks: the boot name is the selected image; images/NAME is that image; nothing else is served."""
+def selection():
+    """The function `serve` asks: each boot name is the image selected for it; images/NAME is that image;
+    nothing else is served."""
     def find(name):
         name = name.lstrip('/')
-        if name == boot_name:
-            chosen = catalog.selected()
+        if name in catalog.LOADERS:
+            chosen = catalog.selected(name)
             return chosen[1] if chosen else None
         if name.startswith(PREFIX):
             try:

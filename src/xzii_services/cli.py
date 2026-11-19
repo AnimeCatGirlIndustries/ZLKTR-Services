@@ -116,16 +116,17 @@ def list_images(args):
     if not held['images']:
         print('no images')
     for name, entry in sorted(held['images'].items()):
-        mark = '*' if name == held['selected'] else ' '
+        mark = '*' if name in held['selected'].values() else ' '
         checks = f'{len(entry["checks"])} check(s)' if entry['checks'] else 'UNCHECKED'
         print(f'{mark} {name}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  {entry["added"][:16]}  {checks}  {entry["origin"] or ""}'.rstrip())
-    print(f'selected: {held["selected"] or "nothing"} (the controller asks for {server.BOOT_NAME})')
+    for boot, loader in catalog.LOADERS.items():
+        print(f'{boot}: {held["selected"].get(boot) or "nothing"} ({loader} asks for it)')
     return 0
 
 
 def select(args):
-    before = catalog.select(args.name, unchecked=args.unchecked)
-    print(f'selected {args.name} (was {before or "nothing"}): the controller fetches it at its next power-on')
+    boot, before = catalog.select(args.name, unchecked=args.unchecked)
+    print(f'{boot}: {args.name} (was {before or "nothing"}); {catalog.LOADERS[boot]} fetches it at its next boot')
     return 0
 
 
@@ -136,7 +137,7 @@ def serve(args):
         journal.record('tftp transfer', **shown)
         print(json.dumps(shown, sort_keys=True), flush=True)
 
-    print(f'serving the selected image as {server.BOOT_NAME} on port {args.port}', flush=True)
+    print(f'serving {" and ".join(catalog.LOADERS)} on port {args.port}', flush=True)
     server.serve(server.selection(), args.address, args.port, record)
 
 

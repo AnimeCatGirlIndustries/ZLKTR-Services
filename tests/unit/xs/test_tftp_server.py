@@ -47,18 +47,22 @@ def recorded(records, name, seconds=3):
     raise AssertionError(f'no record of {name}')
 
 
-BOOT = serve.BOOT_NAME
+BOOT, TRIAL = 'xdj/boot.img', 'xdj/boot.itb'
+LEGACY, FIT = b'\x27\x05\x19\x56', b'\xd0\x0d\xfe\xed'
+EVEN = LEGACY + b'x' * 1020
 
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setattr(serve, 'RETRY_SECONDS', 0.2)
-    payload = bytes(range(256)) * 300 + b'tail'          # 76,804 bytes: 151 blocks of 512
+    payload = LEGACY + bytes(range(256)) * 300            # 76,804 bytes: 151 blocks of 512
     (tmp_path / 'first.img').write_bytes(payload)
-    (tmp_path / 'even.img').write_bytes(b'x' * 1024)     # a whole number of blocks: ends with an empty one
-    catalog.add('first', tmp_path / 'first.img', checks=['a test'])
-    catalog.add('even', tmp_path / 'even.img', checks=['a test'])
+    (tmp_path / 'even.img').write_bytes(EVEN)             # a whole number of blocks: ends with an empty one
+    (tmp_path / 'trial.itb').write_bytes(FIT + b'a fit')
+    for name in ('first', 'even', 'trial'):
+        catalog.add(name, next(tmp_path.glob(name + '.*')), checks=['a test'])
     catalog.select('first')
+    catalog.select('trial')
     records, stop = [], threading.Event()
     port = serve.serve(serve.selection(), '127.0.0.1', 0, records.append, stop)
     yield port, payload, records
@@ -68,7 +72,7 @@ def server(tmp_path, monkeypatch):
 def test_a_file_is_served_whole_and_recorded(server):
     port, payload, records = server
     assert hashlib.sha256(fetch(port, BOOT)).digest() == hashlib.sha256(payload).digest()
-    assert fetch(port, 'images/even') == b'x' * 1024
+    assert fetch(port, 'images/even') == EVEN
     done = recorded(records, BOOT)
     assert done['passed'] and done['bytes'] == len(payload) and done['blocks'] == 151
 
@@ -89,12 +93,17 @@ def test_a_selection_takes_effect_at_the_next_request(server):
     port, payload, _ = server
     assert fetch(port, BOOT) == payload
     catalog.select('even')
-    assert fetch(port, BOOT) == b'x' * 1024
+    assert fetch(port, BOOT) == EVEN
     # a leading slash is the same name
-    assert fetch(port, '/' + BOOT) == b'x' * 1024
+    assert fetch(port, '/' + BOOT) == EVEN
 
 
-def test_only_the_boot_name_and_named_images_are_served(server, store):
+def test_each_loader_gets_the_image_selected_for_its_name(server):
+    port, payload, _ = server
+    assert fetch(port, BOOT) == payload and fetch(port, TRIAL) == FIT + b'a fit'
+
+
+def test_only_the_boot_names_and_named_images_are_served(server, store):
     port, _, records = server
     (store / 'secret.txt').write_text('not served')
     for name in ('catalog.json', 'secret.txt', '../secret.txt', 'images/first/boot.img', 'images/../secret.txt',
