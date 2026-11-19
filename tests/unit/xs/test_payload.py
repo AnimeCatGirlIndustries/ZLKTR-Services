@@ -103,11 +103,12 @@ def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path):
             package.kernel_memory_size(path)
 
 
-def controller(monkeypatch, *, mounted=False, deck=False):
+def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
     mutations = []
     def text(command, **kwargs):
         values = {
-            'cat /proc/cmdline': 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
+            'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
+            'readlink /proc/1/exe': '/sbin/supervisor',
             'cat /proc/sys/kernel/random/boot_id': 'before',
             'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
             'cat /proc/mounts': 'rootfs / rootfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n' + ('/dev/sda1 /run/stick/sda1 vfat rw 0 0' if mounted else ''),
@@ -153,3 +154,11 @@ def test_map_from_another_kernel_is_refused(tmp_path):
     spec.write_text(spec.read_text().replace(old, payload.digest(data)))
     with pytest.raises(ValueError, match='does not match'):
         package.load_spec(spec)
+
+
+def test_supervisor_restart_race_is_refused_even_when_deck_is_absent(tmp_path, monkeypatch):
+    package.package(spec_at(tmp_path), tmp_path / 'out')
+    mutations = controller(monkeypatch, source_recovery=False)
+    result = kexec.plan((tmp_path / 'out/boot.itb').read_bytes())
+    assert not result['ready'] and not mutations
+    assert any('restart the deck' in problem for problem in result['blockers'])

@@ -75,8 +75,9 @@ image timestamp (default zero). Tool hashes are recorded.
 `load` checks target, kexec support, scratch RAM and current storage before any
 mutation. It refuses a running deck or any mounted filesystem outside the RAM
 and kernel pseudo-filesystem allowlist, including read-only storage mounts.
-It does not kill applications or attempt forced/lazy unmounts. A supervisor that
-restarts the deck needs a cooperative stop interface before it can hand off.
+It does not kill applications or attempt forced/lazy unmounts. A non-recovery xzii supervisor is refused even if the deck is momentarily absent:
+it can restart the application between checks. It needs a cooperative stop interface
+before it can hand off.
 The recovery profile has no deck or automounter and is suitable for this path.
 
 After admission, `load` uploads the three components and command line to tmpfs,

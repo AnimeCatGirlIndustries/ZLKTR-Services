@@ -48,9 +48,3 @@ def test_only_identity_is_carried_into_the_targets_own_boot_policy():
     own = ['console=ttymxc0,115200', 'recovery', 'rdinit=/init', 'xzii.image=new']
     line = kexec.command_line(own, RUNNING).split()
     assert line == own + ['xzii.utility.mac=02:00:00:00:00:01', 'xzii.source=kexec']
-
-
-def test_an_image_names_itself_or_is_not_loaded():
-    assert kexec.image_id(['a=b', 'xzii.image=1242c137eb4d']) == '1242c137eb4d'
-    with pytest.raises(kexec.Refused):
-        kexec.image_id(['a=b'])

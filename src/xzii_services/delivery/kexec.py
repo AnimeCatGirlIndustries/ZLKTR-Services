@@ -40,13 +40,6 @@ def command_line(tree_words, running):
     return ' '.join([word for word in tree_words if key(word) != 'xzii.source'] + carried + [SOURCE])
 
 
-def image_id(tree_words):
-    for word in tree_words:
-        if word.startswith(IMAGE_WORD):
-            return word[len(IMAGE_WORD):]
-    raise Refused('the image\'s device tree carries no xzii.image word: it would not be recognisable once started')
-
-
 RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'devpts', 'cgroup2', 'debugfs', 'tracefs', 'configfs'}
 
 
@@ -55,6 +48,8 @@ def clean_runtime():
     mounts = unit.text('cat /proc/mounts')
     blocked = [line.split()[1] for line in mounts.splitlines() if len(line.split()) >= 3 and line.split()[2] not in RAM_FILESYSTEMS]
     problems = []
+    if unit.text('readlink /proc/1/exe') == '/sbin/supervisor' and 'recovery' not in unit.text('cat /proc/cmdline').split():
+        problems.append('source supervisor can restart the deck; a cooperative recovery handoff is required')
     if not mounts:
         problems.append('cannot establish mounted filesystems')
     if blocked:
