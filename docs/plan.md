@@ -17,6 +17,7 @@ What works, what is next, and in what order.
 | The controller found by name | `xs unit status`, `xs unit ssh` |
 | Nothing of `xzii` is imported; from it this project takes only built files (the emulator binary, kernel builds) | `pyproject.toml` |
 | One holder at a time for the controller, the emulator, a kernel build | `xs lease` |
+| Kernel builds from the kernel project (`../xz-linux`, branch `xdj-xz/7.3`): one per set of inputs, in `/Volumes/PMD/build/kernel/<key>` with a manifest; the emulator checks take the kernel by key (`XZ_KERNEL`) | `xzk build/key/path/require` |
 
 ## Next
 
@@ -29,8 +30,7 @@ In order.
 | 3 | `xs check NAME`: an emulator boot recorded against the image's identity | `select` and `load` then gate on a recorded result, not on free text. |
 | 4 | One legacy layout: the stock packers use `image/legacy.py`; `stock/slotimg.py` and the envelope in `stock/tftp.py` go; the size budget is the TFTP load's, not the NAND slot's | One way to make a legacy image. |
 | 5 | Loader A on the modern loader, after its gates: a cold start, DDR calibration, display and network from cold, ROM fallback from a broken A to B, USB serial-download recovery (xz-uboot) | A power-on always enters A; today the stock A and legacy TFTP are the proven recovery. |
-| 6 | Kernel builds from the kernel project, by commit and manifest | One build of each set of inputs; replaces the kernel store this plan had. |
-| 7 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
+| 6 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
 
 ## Later
 

@@ -4,10 +4,12 @@
 under the `emulator` lease. `stock_uboot` starts the controller's captured U-Boot; `Launch` with a kernel,
 tree and root starts an image directly.
 
-The emulator and its trees come from an xzii build named by the caller, never found:
-    XZII_BUILD=<xzii checkout>/build XZII_COMMIT=<the commit the check covers>
+What it runs is named by the caller, never found:
+    XZII_BUILD=<xzii checkout>/build XZII_COMMIT=<commit>   the emulator binary, from that xzii build
+    XZ_KERNEL=<key or commit>                              the kernel's files, from the kernel store
 `xzii()` refuses unless the build's manifest was written at that commit from an unmodified checkout, the
-builds used are current in it, and each file used has the hash the manifest records."""
+build is current in it, and each file has the hash the manifest records. `kernel()` asks the kernel
+project's `xzk require` and `xzk path`, which refuse the same way."""
 from dataclasses import dataclass, field
 import hashlib
 import ipaddress
@@ -15,13 +17,15 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 XS = REPOSITORY / ".venv" / "bin" / "xs"
 QEMU = "qemu/qemu-system-arm"
-# the emulator's tree of the utility kernel (xzii's manifest: build kernel-utility, kind emulator-tree)
-EMU_DTB = "kernel/utility/imx6q-xdj-xz-emu.dtb"
-BUILDS = {QEMU: "qemu", EMU_DTB: "kernel-utility"}
+BUILDS = {QEMU: "qemu"}
+# the kernel project's xzk, beside this checkout
+XZK = ["uv", "run", "--project", str(REPOSITORY.parent / "xz-linux" / "xz"), "xzk"]
+EMU_DTB = ("utility", "imx6q-xdj-xz-emu.dtb")
 # the stock U-Boot's load address and its entry after the DDR plug-in (its image header)
 UBOOT_LOAD = 0x17800000
 UBOOT_ENTRY = 0x17800B40
@@ -61,6 +65,21 @@ def xzii(*paths):
         found.append(build / path)
     print(f"xzii {source['commit'][:12]}: {', '.join(paths)}", flush=True)
     return found
+
+
+def kernel(variant, name):
+    """A file of the named kernel build, after the store's checks; prints the build once."""
+    build = os.environ.get("XZ_KERNEL", "")
+    if len(build) < 7:
+        raise SystemExit("set XZ_KERNEL: the kernel store key, or the xz-linux commit, this check covers")
+    # xzk has its own environment: not this checkout's
+    env = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
+    checked = subprocess.run(XZK + ["require", build, variant, name], capture_output=True, text=True, env=env)
+    if checked.returncode:
+        raise SystemExit(checked.stderr.strip() or f"xzk refused {build} {variant} {name}")
+    directory = subprocess.run(XZK + ["path", build, variant], capture_output=True, text=True, check=True, env=env).stdout.strip()
+    print(f"kernel {build}: {variant}/{name}", flush=True)
+    return Path(directory) / name
 
 
 def free_port():
