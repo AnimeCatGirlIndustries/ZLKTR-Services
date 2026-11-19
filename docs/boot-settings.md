@@ -22,7 +22,7 @@ Seven settings are ours. The rest of the block is the factory's and is not touch
 | `autoload` | `yes` | Makes `dhcp` fetch the file the answer names. |
 | `netretry` | `no` | A network attempt that fails ends, instead of starting again for ever. |
 
-What it boots is whatever `xs serve` gives as `xdj/boot.img`: the image chosen with `xs select NAME`,
+What it boots is whatever `xs serve` gives as `xdj/boot.img`: the legacy image chosen with `xs select NAME`,
 from the next power-on. How the network supplies the rest: [network.md](network.md).
 
 ## The trial
