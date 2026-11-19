@@ -8,6 +8,7 @@ Protocol: RFC 1350 read requests in octet mode, with the block size option of RF
 asks (the controller's U-Boot does not: 512-byte blocks). One transfer a thread, each on its own port.
 Every transfer is recorded; the client's address never is.
 """
+from pathlib import Path
 import socket
 import struct
 import threading
@@ -109,12 +110,21 @@ def transfer(find, request, client, address, record, retry=None):
             record(entry)
 
 
-def serve(find, address, port, record, stop=None):
-    """Answer read requests on (address, port); returns the bound port. With `stop`, in a thread until it is set; without, for good."""
+def serve(find, address, port, record, stop=None, idle=None):
+    """Answer read requests on (address, port); returns the bound port. With `stop`, in a thread until it is set; without, for good.
+    `idle(active)` is called about twice a second with the number of transfers running; it returning True ends the loop."""
     link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     link.bind((address, port))
     link.settimeout(0.5)
     bound = link.getsockname()[1]
+    running = []
+
+    def counted(*args):
+        running.append(1)
+        try:
+            transfer(*args)
+        finally:
+            running.pop()
 
     def loop():
         with link:
@@ -122,8 +132,10 @@ def serve(find, address, port, record, stop=None):
                 try:
                     request, client = link.recvfrom(1024)
                 except OSError:
+                    if idle is not None and idle(len(running)):
+                        return
                     continue
-                threading.Thread(target=transfer, args=(find, request, client, address, record), daemon=True).start()
+                threading.Thread(target=counted, args=(find, request, client, address, record), daemon=True).start()
 
     if stop is None:
         loop()
@@ -148,3 +160,22 @@ def selection():
             return path if path.is_file() else None
         return None
     return find
+
+
+def changes(source, settle=5.0, clock=time.monotonic):
+    """A function for `serve`'s idle: True once the server's own code has changed, stayed the same for `settle`
+    seconds, and no transfer is running. So a server started once picks up every change to it."""
+    def fingerprint():
+        return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in Path(source).rglob('*.py'))
+    started, seen = fingerprint(), {'print': None, 'since': None}
+
+    def idle(active):
+        now = fingerprint()
+        if now == started:
+            seen['print'] = None
+            return False
+        if now != seen['print']:
+            seen['print'], seen['since'] = now, clock()
+            return False
+        return not active and clock() - seen['since'] >= settle
+    return idle
