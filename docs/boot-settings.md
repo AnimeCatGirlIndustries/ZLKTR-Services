@@ -96,13 +96,12 @@ still running: do not power it off, and write the saved block back.
 
 ## Emulator checks
 
-Each runs the controller's own captured U-Boot on `xzii`'s emulator, with a saved block of the
-controller's real settings, under the `emulator` lease. The emulator comes from the `xzii` build named
-by `XZII_BUILD` and `XZII_COMMIT`. A check refuses to start unless that build's `manifest.json` was
-written at that commit from an unmodified checkout, the emulator is current in it, and the binary has
-the hash the manifest records. The kernel's files come from the kernel store, named by `XZ_KERNEL`
-(a key or an `xz-linux` commit) and checked by the kernel project's `xzk require`. A check prints
-what it ran.
+Each runs the controller's own captured U-Boot on the emulator project's machine (`../xz-emu`), with a
+saved block of the controller's real settings, under the `emulator` lease. QEMU comes from xz-emu's build
+named by `XZ_EMU` (a commit): a check refuses to start unless its `build.json` says that commit, an
+unmodified checkout and the binary's hash. The kernel's files come from the kernel store, named by
+`XZ_KERNEL` (a key or an `xz-linux` commit) and checked by the kernel project's `xzk require`. A check
+prints what it ran.
 
 | Check | Shows |
 |---|---|

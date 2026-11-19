@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""`xs bootenv write`, on xzii's emulator, end to end: the write under our image, then the boot loader's own boot from it.
+"""`xs bootenv write`, on the emulator (xz-emu), end to end: the write under our image, then the boot loader's own boot from it.
 
-    XZII_BUILD=B XZII_COMMIT=C XZ_KERNEL=K uv run tests/emulator/bootenv_write.py --stock CAPTURE --environment BLOCK --image IMAGE --out DIR
+    XZ_EMU=E XZ_KERNEL=K uv run tests/emulator/bootenv_write.py --stock CAPTURE --environment BLOCK --image IMAGE --out DIR
 
 To wait for the emulator when another holds it, run it under the lease: the machines it starts go through.
     .venv/bin/xs lease run emulator --for 'bootenv write check' --wait 3600 -- uv run tests/emulator/bootenv_write.py ...
 
 1. A NAND image is made holding BLOCK, a saved environment block of the controller (what it holds before the write).
-2. IMAGE's kernel and root are started on the emulator, with xzii's emulator tree (every partition writable) and that
+2. IMAGE's kernel and root are started on the emulator, with the kernel's emulator tree (every partition writable) and that
    NAND attached, and reached over SSH.
 3. `xs bootenv show`, `xs bootenv write netboot`, `xs bootenv show` are run against it: the same command,
    the same steps and the same tools (flash_erase, nandwrite, nanddump) as on the controller.
@@ -51,7 +51,7 @@ def main():
     nand = args.out / 'nand.img'
     nand_image(nand, args.stock, before)
     port = launch.free_port()
-    # IMAGE's own kernel and root, with xzii's emulator tree for the machine
+    # IMAGE's own kernel and root, with the kernel's emulator tree for the machine
     kernel, _, root_data = uimage.parts(args.image.read_bytes())
     kernel_file, root, tree = args.out / 'zImage', args.out / 'root.cpio.gz', args.out / 'emulator.dtb'
     kernel_file.write_bytes(kernel)

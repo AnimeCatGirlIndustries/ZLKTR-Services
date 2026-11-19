@@ -64,5 +64,5 @@ uv run pytest -q      # unit tests: seconds; no controller, no emulator
 uv run ruff check
 ```
 
-`tests/emulator/` holds the checks that run `xzii`'s emulator from a named, checked `xzii` build, one machine at a time under the
+`tests/emulator/` holds the checks that run the emulator project's machine (`../xz-emu`) and a kernel from the kernel store, both named and checked, one machine at a time under the
 `emulator` lease; [docs/boot-settings.md](docs/boot-settings.md#emulator-checks) says what each shows.

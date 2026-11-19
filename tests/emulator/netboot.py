@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""The network boot settings, on xzii's emulator, through the controller's own captured U-Boot.
+"""The network boot settings, on the emulator (xz-emu), through the controller's own captured U-Boot.
 
-    XZII_BUILD=B XZII_COMMIT=C uv run tests/emulator/netboot.py --stock CAPTURE (--environment BLOCK | --nand IMAGE) --image IMAGE --out DIR [--no-server | --no-network]
+    XZ_EMU=E uv run tests/emulator/netboot.py --stock CAPTURE (--environment BLOCK | --nand IMAGE) --image IMAGE --out DIR [--no-server | --no-network]
 
 A NAND image is made holding the environment `xs bootenv write netboot` would write (bootenv.netboot of
 BLOCK, a saved environment block of the controller), and the captured U-Boot is started from it. With --nand, an existing NAND image is used as it is: one whose

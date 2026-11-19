@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""QEMU command lines for the emulator checks: xzii's emulated XZ machine, started from its built binary
-under the `emulator` lease. `stock_uboot` starts the controller's captured U-Boot; `Launch` with a kernel,
+"""QEMU command lines for the emulator checks: the emulated XZ machine of the emulator project (xz-emu),
+started from its built binary under the `emulator` lease. `stock_uboot` starts the controller's captured U-Boot; `Launch` with a kernel,
 tree and root starts an image directly.
 
 What it runs is named by the caller, never found:
-    XZII_BUILD=<xzii checkout>/build XZII_COMMIT=<commit>   the emulator binary, from that xzii build
-    XZ_KERNEL=<key or commit>                              the kernel's files, from the kernel store
-`xzii()` refuses unless the build's manifest was written at that commit from an unmodified checkout, the
-build is current in it, and each file has the hash the manifest records. `kernel()` asks the kernel
-project's `xzk require` and `xzk path`, which refuse the same way."""
+    XZ_EMU=<xz-emu commit>       the emulator binary, from xz-emu's build (../xz-emu/build/qemu)
+    XZ_KERNEL=<key or commit>    the kernel's files, from the kernel store
+`qemu()` refuses unless xz-emu's build.json says that commit, an unmodified checkout, and the binary's
+hash. `kernel()` asks the kernel project's `xzk require` and `xzk path`, which refuse the same way."""
 from dataclasses import dataclass, field
 import hashlib
 import ipaddress
@@ -21,8 +20,6 @@ import subprocess
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 XS = REPOSITORY / ".venv" / "bin" / "xs"
-QEMU = "qemu/qemu-system-arm"
-BUILDS = {QEMU: "qemu"}
 # the kernel project's xzk, beside this checkout
 XZK = ["uv", "run", "--project", str(REPOSITORY.parent / "xz-linux" / "xz"), "xzk"]
 EMU_DTB = ("utility", "imx6q-xdj-xz-emu.dtb")
@@ -33,38 +30,25 @@ UBOOT_ENTRY = 0x17800B40
 MCUS = ("power", "panel", "mixer", "jog-l", "jog-r")
 
 
-def xzii(*paths):
-    """The absolute paths of these files of the named xzii build, after the checks in this module's doc;
-    prints the commit once, so a check's output says what it ran."""
-    build, commit = os.environ.get("XZII_BUILD"), os.environ.get("XZII_COMMIT", "")
-    if not build or len(commit) < 7:
-        raise SystemExit("set XZII_BUILD (an xzii build directory) and XZII_COMMIT (the commit this check covers, "
-                         "at least 7 hex digits)")
-    build = Path(build).resolve()
+def qemu():
+    """The emulator binary of the named xz-emu build, after the checks in this module's doc; prints the build."""
+    commit = os.environ.get("XZ_EMU", "")
+    if len(commit) < 7:
+        raise SystemExit("set XZ_EMU: the xz-emu commit whose QEMU build this check covers (at least 7 hex digits)")
+    built = REPOSITORY.parent / "xz-emu" / "build" / "qemu"
     try:
-        manifest = json.loads((build / "manifest.json").read_text())
+        record = json.loads((built / "build.json").read_text())
     except FileNotFoundError:
-        raise SystemExit(f"{build} has no manifest.json: in that checkout, make manifest") from None
-    source = manifest["source"]
-    if not source["commit"].startswith(commit):
-        raise SystemExit(f"the build's manifest is of xzii {source['commit'][:12]}, not {commit}")
-    if source["modified"]:
-        raise SystemExit(f"the build's manifest was written from a modified checkout of xzii {source['commit'][:12]}")
-    builds = {b["name"]: b for b in manifest["builds"]}
-    artifacts = {a["path"]: a for a in manifest["artifacts"]}
-    found = []
-    for path in paths:
-        name = BUILDS[path]
-        if builds.get(name, {}).get("state") != "current":
-            raise SystemExit(f"the build's {name} is {builds.get(name, {}).get('state', 'missing')}: build it in that checkout")
-        entry = artifacts.get(path)
-        if entry is None or (build / path).is_file() is False:
-            raise SystemExit(f"{build / path} is not in the build or its manifest")
-        if hashlib.sha256((build / path).read_bytes()).hexdigest() != entry["sha256"]:
-            raise SystemExit(f"{build / path} is not the file the manifest records: it changed after `make manifest`")
-        found.append(build / path)
-    print(f"xzii {source['commit'][:12]}: {', '.join(paths)}", flush=True)
-    return found
+        raise SystemExit(f"{built} has no build.json: xz-emu build") from None
+    if not record["commit"].startswith(commit):
+        raise SystemExit(f"xz-emu's QEMU was built at {record['commit'][:12]}, not {commit}")
+    if record["modified"]:
+        raise SystemExit(f"xz-emu's QEMU was built from a modified checkout of {record['commit'][:12]}")
+    binary = built / "qemu-system-arm"
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != record["qemu_sha256"]:
+        raise SystemExit(f"{binary} is not the binary build.json records")
+    print(f"xz-emu {record['commit'][:12]}: qemu {record['qemu_sha256'][:12]}", flush=True)
+    return binary
 
 
 def kernel(variant, name):
@@ -93,7 +77,7 @@ def free_port():
 class Launch:
     """One QEMU invocation, as parts. `argv()` is the command line: the lease's, which takes
     the host's one place for an emulated machine and becomes QEMU with the same process id."""
-    qemu: Path | None = None        # None: the named xzii build's, checked by xzii()
+    qemu: Path | None = None        # None: the named xz-emu build's, checked by qemu()
     smp: int = 1
     kernel: Path | None = None
     dtb: Path | None = None
@@ -123,8 +107,8 @@ class Launch:
         # started under the emulator's lease: one emulated machine at a time on this computer
         where = self.mcu_dir or (self.qmp.parent if self.qmp is not None else None)
         a = [str(XS), "lease", "run", "emulator", "--for", "an emulated machine"] + (["--note", f"run={where}"] if where is not None else []) + ["--"]
-        qemu = self.qemu or xzii(QEMU)[0]
-        a += [str(qemu), "-M", "xdj-xz", "-m", "1G", "-smp", str(self.smp), "-display", self.display,
+        binary = self.qemu or qemu()
+        a += [str(binary), "-M", "xdj-xz", "-m", "1G", "-smp", str(self.smp), "-display", self.display,
              "-serial", self.serial, "-monitor", self.monitor]
         for flag, path in (("-kernel", self.kernel), ("-dtb", self.dtb), ("-initrd", self.initrd)):
             if path is not None:

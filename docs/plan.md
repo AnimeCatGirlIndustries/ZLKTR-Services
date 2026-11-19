@@ -15,7 +15,7 @@ What works, what is next, and in what order.
 | Every NAND partition writable under an image built from `xzii` (its trees have no read-only partition) | the image as built |
 | Reading and changing the boot settings | `xs bootenv show/plan/write` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
-| Nothing of `xzii` is imported; from it this project takes only built files (the emulator binary, kernel builds) | `pyproject.toml` |
+| Nothing of another project is imported: the kernel comes from the kernel store (`xzk`), the emulator from xz-emu's build, the loaders from xz-uboot, the roots from `xzii`; each named, and refused unless its manifest says so | `pyproject.toml` |
 | One holder at a time for the controller, the emulator, a kernel build | `xs lease` |
 | Kernel builds from the kernel project (`../xz-linux`, branch `xdj-xz/7.3`): one per set of inputs, in `/Volumes/PMD/build/kernel/<key>` with a manifest; the emulator checks take the kernel by key (`XZ_KERNEL`) | `xzk build/key/path/require` |
 
@@ -41,7 +41,7 @@ storage.
 
 | Question | Answer |
 |---|---|
-| What `xzii` hands over | Built files: kernel, device trees, root. Everything from there to the controller is here. |
+| What the other projects hand over | Built files with manifests: the kernel and its trees (xz-linux), the roots and the deck program (`xzii`), the loaders (xz-uboot), QEMU (xz-emu). Everything from there to the controller is here. |
 | Network | [network.md](network.md) |
 | Kernel variants | `recovery` (SSH/debugging/MTD/kexec, no deck), `utility` (full deck and development tools), `release` (deck). |
 | A failed network boot | Stock-loader settings and the modern secondary-loader policy are separate. Stock settings are described in [boot-settings.md](boot-settings.md); modern B consumes its volatile selector and requests reset on DHCP/TFTP/FIT failure. See [secondary delivery](../../xz-uboot/docs/secondary-trial.md) for tested behavior and physical limits. |
