@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Exercise the production load path against an already leased, running recovery emulator.
+
+Only SSH routing is replaced: the QEMU forward substitutes for router DNS. Image admission,
+RAM upload/readback, kexec and boot identity verification are the production implementation.
+The caller owns QEMU, its NAND baseline and the emulator lease.
+"""
+import argparse
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+from xzii_services import unit
+from xzii_services.delivery import kexec
+from xzii_services.image import payload
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('images', nargs='+', type=Path)
+    args = parser.parse_args()
+    ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
+    results = []
+    with patch.object(unit, 'ssh', lambda named=False: ssh):
+        if '(QEMU xdj-xz)' not in unit.text('cat /proc/device-tree/model'):
+            raise ValueError('load regression requires the QEMU XDJ-XZ model')
+        for path in args.images:
+            image, _ = payload.read(path)
+            before = unit.text('cat /proc/sys/kernel/random/boot_id')
+            review = kexec.plan(image.data)
+            if not review['ready']:
+                raise ValueError(review['blockers'])
+            command_line = kexec.load(image.data)
+            after = unit.text('cat /proc/sys/kernel/random/boot_id')
+            if before == after or 'recovery' not in command_line.split():
+                raise ValueError('recovery did not restart')
+            if kexec.clean_runtime() or unit.text('pidof deck || true'):
+                raise ValueError('target recovery is not clean')
+            results.append(dict(format=image.format, sha256=payload.digest(image.data), image_id=image.image_id,
+                                boot_id_changed=True, clean_runtime=True, command_line=command_line))
+    args.out.write_text(json.dumps(dict(status='passed', transport='QEMU SSH forward; router DNS not tested', loads=results), indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    main()

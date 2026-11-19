@@ -6,6 +6,9 @@ one, is development: it hands over built files, and this project delivers them w
 ## The command
 
 ```sh
+uv run xs package SPEC --out DIR    # build a FIT or legacy payload from pinned inputs
+uv run xs image inspect DIR         # validate the payload and its manifest
+uv run xs load NAME --plan          # read-only controller preflight
 uv run xs list                       # every image, and which one the controller boots
 uv run xs image add NAME FILE        # take a boot image into the catalog
 uv run xs select NAME                # the controller boots it at its next power-on
@@ -21,6 +24,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 
 | Doc | Says |
 |---|---|
+| [docs/packaging.md](docs/packaging.md) | Packaging manifest, profiles and clean kexec handoff |
 | [docs/network.md](docs/network.md) | The network, and how the controller is found |
 | [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots, and how its boot settings are changed and undone |
 | [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock program and of its screen |
@@ -35,7 +39,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image as `xdj/boot.img`, read from the catalog at every request. |
 | kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
 | Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network boot, the write and the way back. |
-| Boot images | `src/xzii_services/image/uimage.py` | The U-Boot multi-image: its kernel, device tree and root, and the tree's command line. |
+| Linux payloads | `src/xzii_services/image/` | One spec/manifest, FIT and legacy packaging, bounded admission and extraction. |
 | The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |
 | Leases | `src/xzii_services/lease.py` | One holder at a time for the controller, the emulator, a kernel build. |
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |

@@ -44,30 +44,13 @@ RUNNING = ('isolcpus=3 xzii.image=old console=ttymxc0,115200 fec_mac=02:00:00:00
            'rdinit=/init ip=none xzii.other=1 xzii.utility.mac=02:00:00:00:00:01 xzii.source=tftp xzii.trial=abc')
 
 
-def test_the_command_line_is_the_images_words_the_boards_words_and_no_address():
-    line = kexec.command_line(['isolcpus=3', 'nohz_full=3', 'xzii.image=new'], RUNNING).split()
-    assert line[:3] == ['isolcpus=3', 'nohz_full=3', 'xzii.image=new'] and line[-1] == 'xzii.source=kexec'
-    assert line.count('isolcpus=3') == 1 and 'xzii.image=old' not in line
-    for kept in ('console=ttymxc0,115200', 'fec_mac=02:00:00:00:00:01', 'mtdparts=gpmi-nand:3M(boot)', 'jtag=on', 'rdinit=/init', 'ip=none',
-                 'xzii.utility.mac=02:00:00:00:00:01'):
-        assert kept in line
-    assert not any(word.startswith(('xzii.other=', 'xzii.trial=')) for word in line) and 'xzii.source=tftp' not in line
+def test_only_identity_is_carried_into_the_targets_own_boot_policy():
+    own = ['console=ttymxc0,115200', 'recovery', 'rdinit=/init', 'xzii.image=new']
+    line = kexec.command_line(own, RUNNING).split()
+    assert line == own + ['xzii.utility.mac=02:00:00:00:00:01', 'xzii.source=kexec']
 
 
 def test_an_image_names_itself_or_is_not_loaded():
     assert kexec.image_id(['a=b', 'xzii.image=1242c137eb4d']) == '1242c137eb4d'
     with pytest.raises(kexec.Refused):
         kexec.image_id(['a=b'])
-
-
-DTS = '''/dts-v1/;
-/ {
-    chosen { bootargs = "isolcpus=3 xzii.image=0123456789ab"; };
-};
-'''
-
-
-def test_the_images_words_are_its_trees_bootargs():
-    import subprocess
-    tree = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=DTS.encode(), capture_output=True, check=True).stdout
-    assert uimage.bootargs(tree) == ['isolcpus=3', 'xzii.image=0123456789ab']

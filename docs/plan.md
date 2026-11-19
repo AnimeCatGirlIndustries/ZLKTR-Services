@@ -9,7 +9,8 @@ What works, what is next, and in what order.
 | The controller boots from the network by DHCP; nothing on it names an address | [boot-settings.md](boot-settings.md) |
 | The catalog of images, and which one the controller boots | `xs image add/check/rename/remove`, `xs list`, `xs select` |
 | The TFTP server | `xs serve` |
-| Running an image on the controller now | `xs load NAME` |
+| Linux packaging and inspection | `xs package`, `xs image inspect`; [payload contract](packaging.md) |
+| Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
 | Every NAND partition writable under an image built from `xzii` (its trees have no read-only partition) | the image as built |
 | Reading and changing the boot settings | `xs bootenv show/plan/write` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
@@ -22,11 +23,8 @@ In order.
 
 | # | What | Why |
 |---|---|---|
-| 1 | `xs serve` as a system service | The server must not depend on a terminal window or on macOS's Local Network permission. |
-| 2 | The utility image from a build of `xzii`'s main in the catalog | It runs the whole deck application. `utility-90cdf027767c` (branch build 48b9a43) is not to be selected or loaded: its supervisor brings `eth0` up only on the emulator. Replaced by a build of main with the supervisor fix (Runtime/Supervisor), checked on the emulator. |
 | 3 | The other stock 3.0 images checked on the controller | Their scripts take the factory program's DHCP address and name the host `xdj-xz`. `stock-capture-4d28deb7c017` is reached by name when booted from the network; `stock-base`, `stock-shipped` and the two relay slot images have no check recorded. |
 | 4 | Kernel store: `xs kernel build`, `xs kernel fetch KEY` | One build of each set of inputs, on this drive; `xzii` worktrees stop carrying and building the kernel source. |
-| 5 | Packaging: kernel, tree and root into the boot image with `mkimage`; image identity | `xzii` hands over built files only. |
 | 6 | `xs check NAME`: the emulator boot of an image, recorded against it | `select` and `load` then need a recorded check. |
 | 7 | The stock 3.0 builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
 
@@ -41,5 +39,5 @@ storage.
 |---|---|
 | What `xzii` hands over | Built files: kernel, device trees, root. Everything from there to the controller is here. |
 | Network | [network.md](network.md) |
-| Kernel variants | `utility` (development: full access, kexec, may run the deck program) and `release`. |
+| Kernel variants | `recovery` (SSH/debugging/MTD/kexec, no deck), `utility` (full deck and development tools), `release` (deck). |
 | A failed network boot | A failure to fix at once. The controller falls through to the factory boot; power-cycle once the network is right. |

@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import json
+import struct
+import subprocess
+
+import pytest
+from test_legacy import zimage
+
+from xzii_services.delivery import kexec
+from xzii_services.image import fdt, package, payload, uimage
+
+
+def spec_at(path, format_='fit', args='console=ttymxc0,115200 recovery rdinit=/init'):
+    source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "old"; }; };'
+    dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
+    parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=b'c0008000 T _text\nc0110000 B _end\n')
+    text = f'schema = 2\nformat = "{format_}"\nprofile = "recovery"\ntarget = "hardware"\nkernel_release = "7.3.4"\nbootargs = "{args}"\nprovenance = "synthetic bounded inputs"\n'
+    for name, data in parts.items():
+        (path / (name + '.bin')).write_bytes(data)
+        text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{payload.digest(data)}"\n'
+    spec = path / 'spec.toml'
+    spec.write_text(text)
+    return spec
+
+
+@pytest.mark.parametrize('format_', ['fit', 'legacy'])
+def test_package_roundtrip_and_policy_identity(tmp_path, format_):
+    spec = spec_at(tmp_path, format_)
+    out = tmp_path / 'package'
+    record = package.package(spec, out)
+    item, image_path = payload.read(out)
+    assert item.format == format_ and item.profile == 'recovery'
+    assert 'recovery' in item.bootargs and 'old' not in item.bootargs
+    assert item.parts['kernel'] == (tmp_path / 'kernel.bin').read_bytes()
+    assert record['inputs']['artifacts']['dtb']['sha256'] != item.components['dtb']['sha256']
+    original = image_path.read_bytes()
+    assert package.package(spec, out)['image'] == record['image']
+    assert image_path.read_bytes() == original
+    spec.write_text(spec.read_text().replace('recovery rdinit=', 'recovery loglevel=8 rdinit='))
+    changed = package.package(spec, tmp_path / 'changed')
+    assert changed['image_id'] != record['image_id']
+    image_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    with pytest.raises((ValueError, uimage.NotAnImage)):
+        payload.read(out)
+
+
+def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
+    spec = spec_at(tmp_path)
+    original = spec.read_text()
+    for text in (original.replace('hardware', 'emulator'), original.replace('schema = 2', 'schema = 2\nunknown = 1'),
+                 original.replace('console=ttymxc0,115200', 'console=ttymxc0;reboot'),
+                 original.replace('recovery rdinit=', 'recovery xzii.image=123456789012 rdinit=')):
+        spec.write_text(text)
+        with pytest.raises(ValueError):
+            package.load_spec(spec)
+    spec.write_text(original)
+    (tmp_path / 'kernel.bin').write_bytes(b'changed')
+    with pytest.raises(ValueError, match='hash differs'):
+        package.load_spec(spec)
+
+
+def test_all_fit_component_hashes_and_bounds_are_checked(tmp_path):
+    record = package.package(spec_at(tmp_path), tmp_path / 'out')
+    data = (tmp_path / 'out/boot.itb').read_bytes()
+    for part in record['image']['components'].values():
+        wrong = bytearray(data)
+        wrong[part['offset'] + part['bytes'] // 2] ^= 1
+        with pytest.raises(ValueError, match='hash mismatch'):
+            payload.inspect(bytes(wrong))
+    for cut in (0, 39, 40, len(data) // 2):
+        with pytest.raises((ValueError, uimage.NotAnImage)):
+            payload.inspect(data[:cut])
+    bad = bytearray(data)
+    struct.pack_into('>I', bad, 8, len(data) + 4)
+    with pytest.raises(ValueError, match='bounds'):
+        fdt.Tree(bad)
+
+
+def test_manifest_cannot_redirect_or_contradict_payload(tmp_path):
+    out = tmp_path / 'out'
+    record = package.package(spec_at(tmp_path), out)
+    manifest = out / 'manifest.json'
+    record['image']['file'] = '../outside.itb'
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match='inside'):
+        payload.read(out)
+    record['image']['file'] = 'boot.itb'
+    record['bootargs'] = 'bad sidecar policy'
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match='differs'):
+        payload.read(out)
+
+
+def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path):
+    path = tmp_path / 'System.map'
+    for text in ('c0008000 T _text\n', 'c0008000 T _text\nc0010000 T _text\nc0020000 B _end\n',
+                 'c0008000 T _text\nc3000000 B _end\n'):
+        path.write_text(text)
+        with pytest.raises(ValueError):
+            package.kernel_memory_size(path)
+
+
+def controller(monkeypatch, *, mounted=False, deck=False):
+    mutations = []
+    def text(command, **kwargs):
+        values = {
+            'cat /proc/cmdline': 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
+            'cat /proc/sys/kernel/random/boot_id': 'before',
+            'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
+            'cat /proc/mounts': 'rootfs / rootfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n' + ('/dev/sda1 /run/stick/sda1 vfat rw 0 0' if mounted else ''),
+            'pidof deck || true': '12' if deck else '',
+            'cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent': '0',
+            'command -v kexec || echo absent': '/usr/sbin/kexec',
+            'awk \'$2 == "/tmp" {print $3}\' /proc/mounts': 'tmpfs',
+            "df -k /tmp | awk 'NR == 2 {print $4}'": '32768',
+        }
+        return values[command]
+    monkeypatch.setattr(kexec.unit, 'text', text)
+    monkeypatch.setattr(kexec.unit, 'run', lambda *a, **kw: mutations.append(a))
+    return mutations
+
+
+@pytest.mark.parametrize('mounted,deck', [(True, False), (False, True), (True, True)])
+def test_unclean_handoff_is_refused_before_any_mutation(tmp_path, monkeypatch, mounted, deck):
+    out = tmp_path / 'out'
+    package.package(spec_at(tmp_path), out)
+    data = (out / 'boot.itb').read_bytes()
+    mutations = controller(monkeypatch, mounted=mounted, deck=deck)
+    review = kexec.plan(data)
+    assert not review['ready'] and review['blockers'] and not mutations
+    with pytest.raises(kexec.Refused):
+        kexec.load(data)
+    assert not mutations
+
+
+def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatch):
+    package.package(spec_at(tmp_path), tmp_path / 'out')
+    data = (tmp_path / 'out/boot.itb').read_bytes()
+    mutations = controller(monkeypatch)
+    result = kexec.plan(data)
+    assert result['ready'] and not mutations
+    assert 'dev' not in result['command_line'].split() and 'isolcpus=3' not in result['command_line']
+
+
+def test_map_from_another_kernel_is_refused(tmp_path):
+    spec = spec_at(tmp_path)
+    data = b'c0008000 T _text\nc0208000 B _end\n'
+    old = payload.digest((tmp_path / 'system_map.bin').read_bytes())
+    (tmp_path / 'system_map.bin').write_bytes(data)
+    spec.write_text(spec.read_text().replace(old, payload.digest(data)))
+    with pytest.raises(ValueError, match='does not match'):
+        package.load_spec(spec)

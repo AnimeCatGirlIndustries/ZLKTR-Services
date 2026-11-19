@@ -28,12 +28,14 @@ Another program calls the installed script, `.venv/bin/xs` of this checkout, wit
 import argparse
 import json
 import os
+from pathlib import Path
+import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
 from xzii_services.delivery import bootenv, kexec
 from xzii_services.delivery.tftp import server
-from xzii_services.image import uimage
+from xzii_services.image import package, payload, uimage
 from xzii_services.util import journal
 from xzii_services.util.redact import redact
 
@@ -79,7 +81,10 @@ def lease_status(args):
 
 
 def image_add(args):
-    entry = catalog.add(args.name, args.file, origin=args.origin, checks=args.check)
+    path = Path(args.file)
+    if path.is_dir() or path.suffix == '.json':
+        _, path = payload.read(path)
+    entry = catalog.add(args.name, path, origin=args.origin, checks=args.check)
     print(f'{args.name}: {entry["bytes"]} bytes, sha256 {entry["sha256"][:12]}, {len(entry["checks"])} check(s) recorded')
     return 0
 
@@ -135,17 +140,44 @@ def serve(args):
 
 
 def load(args):
-    held = catalog.read()
-    entry = held['images'].get(args.name)
-    if entry is None:
-        raise catalog.Refused(f'{args.name} is not in the catalog')
-    wrong = catalog.problem(args.name, entry)
-    if wrong:
-        raise catalog.Refused(wrong)
-    if not entry['checks'] and not args.unchecked:
-        raise catalog.Refused(f'{args.name} has no check recorded: record one (xs image check), or load it with --unchecked')
-    with lease.taken('unit', f'load {args.name} by kexec'):
-        kexec.load(catalog.image_path(args.name).read_bytes())
+    entry = catalog.read()['images'].get(args.name)
+    if entry is not None:
+        wrong = catalog.problem(args.name, entry)
+        if wrong:
+            raise catalog.Refused(wrong)
+        image, _ = payload.read(catalog.image_path(args.name))
+        checked = bool(entry['checks'])
+    else:
+        path = Path(args.name)
+        if not path.exists():
+            raise catalog.Refused(f'{args.name} is neither a catalog name nor a payload path')
+        image, _ = payload.read(path)
+        checked = False
+    if args.plan:
+        result = kexec.plan(image.data)
+        print(redact(json.dumps(result, indent=2)))
+        return 0 if result['ready'] else 1
+    if not checked and not args.unchecked:
+        raise catalog.Refused('no catalog check recorded: add/check the image, or explicitly use --unchecked')
+    with lease.taken('unit', f'load {image.image_id} by kexec'):
+        kexec.load(image.data)
+    return 0
+
+
+def image_inspect(args):
+    image, _ = payload.read(args.file)
+    print(json.dumps(image.record(), indent=2))
+    return 0
+
+
+def package_image(args):
+    if args.plan:
+        _, result = package.load_spec(args.spec)
+    else:
+        if not args.out:
+            raise ValueError('package requires --out DIRECTORY')
+        result = package.package(args.spec, args.out, mkimage=args.mkimage, dtc=args.dtc, fdtput=args.fdtput, epoch=args.epoch)
+    print(json.dumps(result, indent=2))
     return 0
 
 
@@ -230,6 +262,20 @@ def parser():
     removed.add_argument('name')
     removed.set_defaults(action=image_remove)
 
+    inspected = images.add_parser('inspect', help='validate a FIT, legacy image or package manifest')
+    inspected.add_argument('file')
+    inspected.set_defaults(action=image_inspect)
+
+    packed = groups.add_parser('package', help='package built Linux components from one hash-pinned TOML spec')
+    packed.add_argument('spec')
+    packed.add_argument('--out')
+    packed.add_argument('--plan', action='store_true', help='validate inputs and print the resolved spec without packaging')
+    packed.add_argument('--mkimage', default='mkimage')
+    packed.add_argument('--dtc', default='dtc')
+    packed.add_argument('--fdtput', default='fdtput')
+    packed.add_argument('--epoch', type=int, default=0, help='reproducible image timestamp')
+    packed.set_defaults(action=package_image)
+
     listed = groups.add_parser('list', help='every image and which is selected')
     listed.add_argument('--json', action='store_true')
     listed.set_defaults(action=list_images)
@@ -240,7 +286,8 @@ def parser():
     chosen.set_defaults(action=select)
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
-    loaded.add_argument('name')
+    loaded.add_argument('name', help='catalog name, boot file, package directory or manifest.json')
+    loaded.add_argument('--plan', action='store_true', help='read-only controller preflight; no upload or kexec')
     loaded.add_argument('--unchecked', action='store_true', help='load an image with no check recorded')
     loaded.set_defaults(action=load)
 
@@ -310,7 +357,7 @@ def main(argv=None):
     except unit.Unreachable as problem:
         print(f'xs: {redact(str(problem))}', file=sys.stderr)
         return 1
-    except ValueError as problem:
+    except (ValueError, OSError, subprocess.CalledProcessError) as problem:
         print(f'xs: {problem}', file=sys.stderr)
         return 2
 
