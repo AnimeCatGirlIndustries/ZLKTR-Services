@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The slot image packer (xzii_services.image.legacy): the wrapping U-Boot checks, where the
-parts land, and what it refuses. docs/components/kernel/spec/README.md#the-slot-image."""
+parts land, and what it refuses. docs/packaging.md."""
 import struct
 import zlib
 
