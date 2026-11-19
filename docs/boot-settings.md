@@ -99,8 +99,10 @@ still running: do not power it off, and write the saved block back.
 Each runs the controller's own captured U-Boot on `xzii`'s emulator, with a saved block of the
 controller's real settings, under the `emulator` lease. The emulator comes from the `xzii` build named
 by `XZII_BUILD` and `XZII_COMMIT`. A check refuses to start unless that build's `manifest.json` was
-written at that commit from an unmodified checkout, the builds it uses are current, and each file
-has the hash the manifest records. It prints the commit it ran.
+written at that commit from an unmodified checkout, the emulator is current in it, and the binary has
+the hash the manifest records. The kernel's files come from the kernel store, named by `XZ_KERNEL`
+(a key or an `xz-linux` commit) and checked by the kernel project's `xzk require`. A check prints
+what it ran.
 
 | Check | Shows |
 |---|---|
