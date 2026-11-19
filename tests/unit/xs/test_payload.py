@@ -34,6 +34,9 @@ def test_package_roundtrip_and_policy_identity(tmp_path, format_):
     assert item.parts['kernel'] == (tmp_path / 'kernel.bin').read_bytes()
     assert record['inputs']['artifacts']['dtb']['sha256'] != item.components['dtb']['sha256']
     original = image_path.read_bytes()
+    renamed = tmp_path / 'unrelated.json'
+    renamed.write_bytes(original)
+    assert payload.read(renamed)[0].image_id == item.image_id
     assert package.package(spec, out)['image'] == record['image']
     assert image_path.read_bytes() == original
     spec.write_text(spec.read_text().replace('recovery rdinit=', 'recovery loglevel=8 rdinit='))

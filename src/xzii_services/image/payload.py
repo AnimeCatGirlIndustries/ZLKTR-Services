@@ -98,9 +98,13 @@ def read(path):
     path = Path(path).resolve()
     if path.is_dir():
         path /= 'manifest.json'
-    if path.suffix != '.json':
-        return inspect(path.read_bytes()), path
-    manifest = json.loads(path.read_text())
+    data = path.read_bytes()
+    if data[:4] in (struct.pack('>I', fdt.MAGIC), struct.pack('>I', uimage.MAGIC)):
+        return inspect(data), path
+    try:
+        manifest = json.loads(data)
+    except (ValueError, UnicodeError) as error:
+        raise fdt.Invalid('not a FIT, legacy image or JSON payload manifest') from error
     require(isinstance(manifest, dict) and {'schema', 'kind', 'image', 'format', 'target', 'profile', 'image_id', 'bootargs'} <= manifest.keys(), 'incomplete payload manifest')
     require(manifest.get('schema') == 1 and manifest.get('kind') == 'linux', 'unsupported payload manifest')
     record = manifest['image']
