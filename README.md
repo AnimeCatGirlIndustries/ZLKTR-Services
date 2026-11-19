@@ -46,7 +46,6 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |
 | Stock 3.0 images | `stock/` | The stock and capture builds of the vendor's 3.0 kernel. |
 | Capture tools | `tools/stock_capture.py`, `tools/stock_screen.py` | Bus captures from the stock program; the stock screen as a PNG. |
-| The server's daemon | `service/xzii.xs-serve.plist` | `xs serve` started at boot by launchd. |
 
 The store (`store/`, ignored) is this machine's state: `images/NAME/boot.img`, `catalog.json`,
 `bootenv/` (saved boot-setting blocks), `bootloader/` (loader captures and installation

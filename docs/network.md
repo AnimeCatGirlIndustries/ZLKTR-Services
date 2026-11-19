@@ -24,16 +24,9 @@ permission. Apple's own tools (`ssh`, `ping`) are exempt; the project's Python i
 Processes inside the login zellij session run under zellij, which is started at login by a launch
 agent rather than by Ghostty, and zellij has no such permission. So any `xs` verb that opens its own
 connection to the controller must run from a Ghostty window outside zellij, where Ghostty's
-permission applies. System daemons are outside the permission, which is why the TFTP server is one.
+permission applies.
 
 ## The TFTP server
 
-`xs serve` runs as the system daemon `xzii.xs-serve` (`service/xzii.xs-serve.plist`): started at boot,
-restarted if it stops, as the user `colin`, errors in `store/serve.log`. Installed once with:
-
-```sh
-sudo install -m 644 -o root -g wheel service/xzii.xs-serve.plist /Library/LaunchDaemons/ && sudo launchctl bootstrap system /Library/LaunchDaemons/xzii.xs-serve.plist
-```
-
-Running: `sudo launchctl print system/xzii.xs-serve`. Stopped and removed:
-`sudo launchctl bootout system/xzii.xs-serve && sudo rm /Library/LaunchDaemons/xzii.xs-serve.plist`.
+`xs serve`, started in a Ghostty window outside zellij, so that macOS's Local Network permission
+applies to it. It keeps serving until that window is closed.
