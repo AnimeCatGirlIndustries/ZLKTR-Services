@@ -75,10 +75,19 @@ image timestamp (default zero). Tool hashes are recorded.
 `load` checks target, kexec support, scratch RAM and current storage before any
 mutation. It refuses a running deck or any mounted filesystem outside the RAM
 and kernel pseudo-filesystem allowlist, including read-only storage mounts.
-It does not kill applications or attempt forced/lazy unmounts. A non-recovery xzii supervisor is refused even if the deck is momentarily absent:
-it can restart the application between checks. It needs a cooperative stop interface
-before it can hand off.
 The recovery profile has no deck or automounter and is suitable for this path.
+
+For a utility supervisor, `xs load IMAGE --stop-deck` first requires all block
+storage to be physically disconnected. It stages and loads the kernel, freezes
+the application cgroup, kills its existing tasks to release descriptors, and
+normally unmounts any detached USB mount. This discards unsaved application
+state; it is not an eject/save operation. NAND and other storage mounts are
+refused. SSH, PID 1 and the watchdog must remain outside that group. Restarted
+children are held once the supervisor places them in the group; the final check
+requires every visible deck task to be held there. No forced or lazy unmount is
+used. A failed handoff unloads kexec and unfreezes the group when this call froze
+it, restoring the supervisor's restart policy. Use `--stop-deck --plan` to review
+these prerequisites without changes.
 
 After admission, `load` uploads the three components and command line to tmpfs,
 checks each remote SHA-256, runs `kexec -l`, rechecks cleanliness, then executes
@@ -94,7 +103,8 @@ NAND. TFTP selection is separate from a kexec load.
 | Bounded FDT, FIT hash and legacy CRC admission | `image/fdt.py`, `image/payload.py`, `image/uimage.py` |
 | Catalog/selection, TFTP | `catalog.py`, `delivery/tftp/server.py` |
 | Read-only load plan, RAM staging and kexec | `delivery/kexec.py` |
-| FIT and legacy kexec regression on a leased recovery emulator | `tests/emulator/load.py` |
+| Disconnected-media application stop | `delivery/quiesce.py` |
+| FIT/legacy and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
 
 Paths above are under `src/xzii_services/` except the test. The ROM/NAND/TFTP
 recovery test and unchanged-NAND cold-start proof live in sibling xz-uboot.

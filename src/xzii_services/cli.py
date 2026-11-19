@@ -154,13 +154,13 @@ def load(args):
         image, _ = payload.read(path)
         checked = False
     if args.plan:
-        result = kexec.plan(image.data)
+        result = kexec.plan(image.data, stop_deck=args.stop_deck)
         print(redact(json.dumps(result, indent=2)))
         return 0 if result['ready'] else 1
     if not checked and not args.unchecked:
         raise catalog.Refused('no catalog check recorded: add/check the image, or explicitly use --unchecked')
     with lease.taken('unit', f'load {image.image_id} by kexec'):
-        kexec.load(image.data)
+        kexec.load(image.data, stop_deck=args.stop_deck)
     return 0
 
 
@@ -287,6 +287,7 @@ def parser():
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
     loaded.add_argument('name', help='catalog name, boot file, package directory or manifest.json')
+    loaded.add_argument('--stop-deck', action='store_true', help='freeze/stop the application and unmount detached USB media; requires no block devices')
     loaded.add_argument('--plan', action='store_true', help='read-only controller preflight; no upload or kexec')
     loaded.add_argument('--unchecked', action='store_true', help='load an image with no check recorded')
     loaded.set_defaults(action=load)

@@ -109,6 +109,7 @@ def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
         values = {
             'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
             'readlink /proc/1/exe': '/sbin/supervisor',
+            'cat /sys/fs/cgroup/rt/cgroup.freeze 2>/dev/null || true': '0',
             'cat /proc/sys/kernel/random/boot_id': 'before',
             'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
             'cat /proc/mounts': 'rootfs / rootfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n' + ('/dev/sda1 /run/stick/sda1 vfat rw 0 0' if mounted else ''),
@@ -171,7 +172,7 @@ def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path
     assert cli.main(['image', 'add', 'recovery', str(out)]) == 0
     assert catalog.read()['selected'] is None
     seen = []
-    monkeypatch.setattr(cli.kexec, 'plan', lambda data: seen.append(data) or {'ready': True, 'blockers': []})
+    monkeypatch.setattr(cli.kexec, 'plan', lambda data, **kwargs: seen.append(data) or {'ready': True, 'blockers': []})
     def unexpected(*args, **kwargs):
         raise AssertionError('a read-only plan must not take a mutation lease or load')
     monkeypatch.setattr(cli.lease, 'taken', unexpected)
@@ -186,7 +187,7 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     out = tmp_path / 'out'
     package.package(spec_at(tmp_path), out)
     item, _ = payload.read(out)
-    monkeypatch.setattr(kexec, 'plan', lambda image: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
+    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):
         commands.append(command)

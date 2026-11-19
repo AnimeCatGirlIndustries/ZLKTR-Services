@@ -11,6 +11,7 @@ import hashlib
 import time
 
 from xzii_services import unit
+from xzii_services.delivery import quiesce
 from xzii_services.image import payload
 from xzii_services.util import journal
 
@@ -40,33 +41,31 @@ def command_line(tree_words, running):
     return ' '.join([word for word in tree_words if key(word) != 'xzii.source'] + carried + [SOURCE])
 
 
-RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'devpts', 'cgroup2', 'debugfs', 'tracefs', 'configfs'}
-
-
 def clean_runtime():
     """No application restart race or mounted storage may cross the kexec boundary."""
-    mounts = unit.text('cat /proc/mounts')
-    blocked = [line.split()[1] for line in mounts.splitlines() if len(line.split()) >= 3 and line.split()[2] not in RAM_FILESYSTEMS]
+    blocked = [row[1] for row in quiesce.mounts()]
     problems = []
-    if unit.text('readlink /proc/1/exe') == '/sbin/supervisor' and 'recovery' not in unit.text('cat /proc/cmdline').split():
-        problems.append('source supervisor can restart the deck; a cooperative recovery handoff is required')
-    if not mounts:
-        problems.append('cannot establish mounted filesystems')
+    source_supervisor = unit.text('readlink /proc/1/exe') == '/sbin/supervisor'
+    recovery = 'recovery' in unit.text('cat /proc/cmdline').split()
+    held = quiesce.deck_held() if source_supervisor and not recovery else False
+    if source_supervisor and not recovery and not held:
+        problems.append('source supervisor can restart the deck; use --stop-deck after disconnecting media')
     if blocked:
         problems.append('mounted storage must be cleanly released: ' + ', '.join(blocked))
-    if unit.text('pidof deck || true'):
-        problems.append('deck is running; its supervisor must cooperatively stop it before kexec')
+    if unit.text('pidof deck || true') and not held:
+        problems.append('deck is running; stop its application cgroup before kexec')
     return problems
 
 
-def plan(image):
+def plan(image, *, stop_deck=False):
     """Read-only admission and controller preflight. No staging, kexec load or lease mutation."""
     item = payload.inspect(image)
     running = unit.text('cat /proc/cmdline')
     before = unit.text('cat /proc/sys/kernel/random/boot_id')
     model = unit.text('cat /proc/device-tree/model').strip('\0')
     target = 'emulator' if '(QEMU xdj-xz)' in model else 'hardware'
-    problems = clean_runtime()
+    stop_plan = quiesce.plan() if stop_deck else None
+    problems = list(stop_plan["blockers"]) if stop_plan else clean_runtime()
     if item.target != target:
         problems.append(f'payload targets {item.target}, running device is {target}')
     if unit.text('cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent') != '0':
@@ -79,13 +78,13 @@ def plan(image):
     if int(unit.text("df -k /tmp | awk 'NR == 2 {print $4}'")) < need:
         problems.append(f'RAM scratch needs {need} kB')
     return dict(payload=item.record(), command_line=command_line(item.bootargs.split(), running),
-                boot_before=before, scratch_kib=need, ready=not problems, blockers=problems)
+                boot_before=before, scratch_kib=need, ready=not problems, blockers=problems, quiesce=stop_plan)
 
 
-def load(image, say=print):
+def load(image, say=print, *, stop_deck=False):
     """Validate, stage in RAM, verify bytes, kexec and verify the returned image and boot ID."""
     item = payload.inspect(image)
-    review = plan(image)
+    review = plan(image, stop_deck=stop_deck)
     if not review['ready']:
         raise Refused('; '.join(review['blockers']))
     kernel, tree, root = (item.parts[name] for name in ('kernel', 'dtb', 'initrd'))
@@ -100,15 +99,25 @@ def load(image, say=print):
     unit.run(f'kexec -l {STAGE}/kernel --dtb={STAGE}/tree --initrd={STAGE}/root --command-line="$(cat {STAGE}/cmdline)"', timeout=60)
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':
         raise Refused('kexec did not take the image; nothing was started')
-    problems = clean_runtime()
-    if problems:
-        unit.run('kexec -u')
-        raise Refused('; '.join(problems))
-    say('3. loaded')
-    journal.record('load', image=wanted, sha256=sha256(image))
-    started = time.monotonic()
-    # detached, so the command returns before the running kernel goes away
-    unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
+    resume = False
+    try:
+        if stop_deck:
+            resume = quiesce.stop()
+        problems = clean_runtime()
+        if problems:
+            raise Refused('; '.join(problems))
+        say('3. loaded; application and storage are quiescent')
+        journal.record('load', image=wanted, sha256=sha256(image), stopped_deck=stop_deck)
+        started = time.monotonic()
+        # detached, so the command returns before the running kernel goes away
+        unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
+    except Exception:
+        try:
+            unit.run('kexec -u')
+        finally:
+            if resume:
+                quiesce.resume()
+        raise
     say('4. started; waiting for it to ask the router for an address and answer by name')
     while time.monotonic() - started < START_SECONDS:
         time.sleep(3)
