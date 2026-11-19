@@ -31,10 +31,26 @@ RAW_BOOT = BOOT_SIZE // PAGE * RAW_PAGE
 FILES = {'before': 'boot-before.raw', 'after': 'boot-after.raw', 'env': 'env-before.raw', 'firmware': 'firmware.raw'}
 
 
+# Pages of each erase block that carry the factory bad-block marker: Linux and U-Boot read the marker
+# byte (physical byte PAGE of the page) and treat the block as bad unless it is 0xFF.
+MARKER_PAGES = (0, 1)
+
+
+def data_pages(view):
+    """The data bytes of driver-view raw pages: what a read through ECC gives for them."""
+    require(len(view) % RAW_PAGE == 0, 'raw input is not complete pages')
+    return b''.join(view[off:off + PAGE] for off in range(0, len(view), RAW_PAGE))
+
+
 def firmware_pages(raw):
     require(0 < len(raw) <= COPY_SIZE // PAGE * RAW_PAGE and len(raw) % RAW_PAGE == 0, 'firmware exceeds B or has a partial page')
+    pages_per_block = ERASE // PAGE
+    for page in range(0, len(raw) // RAW_PAGE):
+        if page % pages_per_block in MARKER_PAGES:
+            require(raw[page * RAW_PAGE + PAGE] == 0xff,
+                    f'firmware page {page} has a bad-block marker: its block would be taken as bad')
     view = driver_view(raw)
-    data = b''.join(view[off:off + PAGE] for off in range(0, len(view), RAW_PAGE))
+    data = data_pages(view)
     require(len(data) >= 0x42c, 'firmware has no complete plugin IVT')
     require(data[:0x400] == b'\xff' * 0x400, 'firmware lacks NAND prefix')
     require(struct.unpack_from('<I', data, 0x400)[0] == 0x402000d1 and struct.unpack_from('<I', data, 0x428)[0] == 1, 'firmware lacks plugin IVT')
