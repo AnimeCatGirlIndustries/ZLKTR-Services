@@ -30,12 +30,13 @@ import time
 from tests.emulator import launch
 from tests.emulator.machine import environment_state, nand_image
 from tests.emulator.machine import ssh as ssh_line
-from xzii_services.delivery import bootenv
 from xzii_services.catalog import BOOT_NAMES
+from xzii_services.delivery import bootenv
 from xzii_services.util.redact import MAC
 
 # RFC 5737: nobody's network
 NETWORK = ipaddress.IPv4Network('192.0.2.0/24')
+BOOT = BOOT_NAMES['legacy']          # what the stock loader asks for
 SERVER, CLIENT = '192.0.2.10', '192.0.2.60'
 
 
@@ -64,7 +65,7 @@ def main():
         environment = make(bootenv.decode(args.environment.read_bytes()[:bootenv.SIZE]))
         nand = args.out / 'nand.img'
         nand_image(nand, args.stock, bootenv.encode(environment))
-    served = args.out / 'tftp' / BOOT_NAME
+    served = args.out / 'tftp' / BOOT
     served.parent.mkdir(parents=True)
     if not args.no_server:
         served.hardlink_to(args.image.resolve())
@@ -80,7 +81,7 @@ def main():
         args.no_server = True
     else:
         line[at:at + 2] = ['-nic', f'user,net={NETWORK},host={SERVER},dhcpstart={CLIENT},tftp={(args.out / "tftp").resolve()},'
-                               f'hostfwd=tcp:127.0.0.1:{port}-{CLIENT}:22,bootfile={BOOT_NAME}']
+                               f'hostfwd=tcp:127.0.0.1:{port}-{CLIENT}:22,bootfile={BOOT}']
     marks = {'gave_up': 'Retry count exceeded', 'dhcp_bound': 'DHCP client bound', 'network': 'Using FEC0 device', 'tftp_started': 'TFTP from server',
              'tftp_done': 'Bytes transferred', 'image_checked': 'Verifying Checksum', 'kernel_started': 'Starting kernel',
              'fell_back': 'NAND read:'}
