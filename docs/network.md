@@ -28,5 +28,9 @@ permission applies.
 
 ## The TFTP server
 
-`xs serve`, started in a Ghostty window outside zellij, so that macOS's Local Network permission
-applies to it. It keeps serving until that window is closed.
+`xs serve`, started once in a Ghostty window outside zellij, so that macOS's Local Network permission
+applies to it. It keeps serving until that window is closed. When this checkout's code changes, it
+starts itself again as the same process, so the permission still applies. It waits until the change
+has settled for 5 seconds and nothing is being sent, and only restarts if the new code imports. Every
+request is recorded in the journal as `tftp transfer`, including names it does not serve
+(`error: not found`), so the name a request asked for says which loader made it.

@@ -130,3 +130,32 @@ def test_only_read_requests_in_octet_mode():
     for packet in (b'\0\2a\0octet\0', b'\0\1a\0netascii\0', b'\0\1'):
         with pytest.raises(ValueError):
             serve.parse_request(packet)
+
+
+def test_the_server_restarts_only_on_settled_code_and_when_idle(tmp_path):
+    (tmp_path / 'a.py').write_text('one')
+    now = [0.0]
+    idle = serve.changes(tmp_path, settle=5, clock=lambda: now[0])
+    assert not idle(0)
+    (tmp_path / 'a.py').write_text('two, longer')
+    assert not idle(0)                 # just changed: wait for it to settle
+    now[0] = 6
+    assert not idle(1)                 # settled, but a transfer is running
+    assert idle(0)
+    (tmp_path / 'b.py').write_text('three')
+    assert not idle(0)                 # changed again: settle again
+    now[0] = 12
+    assert idle(0)
+
+
+def test_the_loop_ends_when_idle_says_so(tmp_path):
+    calls = []
+    def idle(active):
+        calls.append(active)
+        return len(calls) >= 2
+    done = threading.Event()
+    def run():
+        serve.serve(serve.selection(), '127.0.0.1', 0, lambda entry: None, idle=idle)
+        done.set()
+    threading.Thread(target=run, daemon=True).start()
+    assert done.wait(5) and calls == [0, 0]

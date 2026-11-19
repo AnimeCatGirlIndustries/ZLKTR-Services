@@ -145,7 +145,23 @@ def serve(args):
         print(json.dumps(shown, sort_keys=True), flush=True)
 
     print(f'serving {" and ".join(catalog.LOADERS)} on port {args.port}', flush=True)
-    server.serve(server.selection(), args.address, args.port, record)
+    # When this checkout's code changes, the server starts again as the same process (so macOS's Local
+    # Network permission still applies), once nothing is being sent and only if the new code imports.
+    source = Path(server.__file__).resolve().parents[2]
+    changed = server.changes(source)
+
+    def idle(active):
+        if not changed(active):
+            return False
+        if subprocess.run([sys.executable, '-c', 'import xzii_services.cli'], capture_output=True).returncode:
+            print('the changed code does not import; still serving with the code this server started with', flush=True)
+            return False
+        return True
+
+    server.serve(server.selection(), args.address, args.port, record, idle=idle)
+    journal.record('serve restart', reason='its code changed')
+    print('the code changed: starting again', flush=True)
+    os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 def load(args):
