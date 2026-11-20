@@ -76,8 +76,10 @@ def lease_status(args):
         print(json.dumps(held, indent=2, sort_keys=True))
     else:
         for name, value in held.items():
-            notes = value if isinstance(value, list) else [value] if value else []
+            notes = value['holders'] if isinstance(value, dict) and 'holders' in value else [value] if value else []
             print(f'{name}: ' + (lease.described(notes) if notes else 'free'))
+            for waiter in (value.get('waiting', []) if isinstance(value, dict) and 'holders' in value else lease.waiters(name)):
+                print(f'  waiting: {lease.describe(waiter)}')
     return 0
 
 

@@ -34,8 +34,9 @@ session grants or administers one.
    - one command: `xs lease run RESOURCE --for 'WHAT' -- COMMAND...` (the lease ends when the command
      does, however it ends);
    - several commands: `xs lease hold RESOURCE --for 'WHAT' --minutes N`, then `xs lease release RESOURCE`.
-4. Held by another: exit status 75 and one line naming the holder. Wait with `--wait SECONDS`, or do
-   something else. Never work around a refusal, and never ask another session to.
+4. Held by another: exit status 75 and one line naming the holder. Wait with `--wait SECONDS`: waiters are
+   served first come, first served, and a run without `--wait` is refused while anyone waits. Or do something
+   else. Never work around a refusal, and never ask another session to.
 5. Release before going idle. A hold ends by itself after its minutes.
 
 `xs` verbs that change the controller (`xs load`, `xs bootenv write`) take the `unit` lease themselves.

@@ -119,6 +119,69 @@ def holder(resource):
     return found[0] if found else None
 
 
+# Waiting is first come, first served. A waiter takes a ticket, `leases/RESOURCE.queue/NNNNNNNN`, holding
+# its note, and keeps a lock on it while it waits; only the lowest live ticket tries the resource. A
+# ticket nobody holds a lock on is a dead waiter's, and whoever finds it removes it.
+
+def _queue(resource):
+    directory = path(resource).parent / f'{resource}.queue'
+    directory.mkdir(exist_ok=True)
+    return directory
+
+
+def waiters(resource):
+    """The notes of the live waiters for a resource, first first, each with its "ticket"; dead tickets removed."""
+    found = []
+    directory = _queue(resource)
+    for ticket in sorted(directory.iterdir()):
+        if ticket.name.startswith('.') or not ticket.name.isdigit():
+            continue
+        try:
+            fd = os.open(ticket, os.O_RDONLY)
+        except FileNotFoundError:
+            continue
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                try:
+                    note = json.loads(os.pread(fd, 65536, 0).decode() or '{}')
+                except ValueError:
+                    note = {}
+                found.append(note | {'ticket': int(ticket.name)})
+                continue
+            ticket.unlink(missing_ok=True)         # nobody waits on it any more
+        finally:
+            os.close(fd)
+    return found
+
+
+class Ticket:
+    """This process's place in a resource's queue, for as long as it is held (the lock dies with the process)."""
+
+    def __init__(self, resource, note):
+        directory = _queue(resource)
+        self.temporary = directory / f'.{os.getpid()}-{secrets.token_hex(4)}'
+        self.fd = os.open(self.temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        os.write(self.fd, json.dumps(public(note)).encode())
+        # locked before it has a number, so no one can take it for a dead waiter's
+        while True:
+            taken = [int(t.name) for t in directory.iterdir() if t.name.isdigit()]
+            self.number = max(taken, default=0) + 1
+            self.path = directory / f'{self.number:08d}'
+            try:
+                os.link(self.temporary, self.path)
+                break
+            except FileExistsError:
+                continue
+        self.temporary.unlink()
+
+    def leave(self):
+        self.path.unlink(missing_ok=True)
+        os.close(self.fd)
+
+
 def describe(note):
     """One line about a holder: who, what for, since when, which process."""
     since = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(note['started'])) if 'started' in note else '?'
@@ -190,26 +253,38 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     started without taking anything. The command finds its slot in XS_LEASE_SLOT ("1 2" for `sole`).
     """
     say = say or (lambda text: sys.stderr.write(text + '\n'))
+    if _mine(resource, holders(resource)):
+        os.execvp(command[0], command)
     fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
+    note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {})
     deadline = time.monotonic() + wait
-    told = False
-    while not (taken := _take(fds, sole)):
+    ticket, told = None, False
+    while True:
+        queue = waiters(resource)
+        first = queue[0] if queue else None
+        turn = first is None if ticket is None else (first is not None and first['ticket'] == ticket.number)
+        if turn and (taken := _take(fds, sole)):
+            break
         notes_now = holders(resource)
-        if _mine(resource, notes_now):
-            for _, fd in fds:
-                os.close(fd)
-            os.execvp(command[0], command)
+        ahead = first if first is not None and (ticket is None or first['ticket'] != ticket.number) else None
+        line = described(notes_now) + (f'; waiting first: {describe(ahead)}' if ahead else '')
         if time.monotonic() >= deadline:
-            journal.record('lease refused', resource=resource, purpose=purpose, held_by=[public(n) for n in notes_now])
-            say(f'{resource} is held: {described(notes_now)}')
+            if ticket:
+                ticket.leave()
+            journal.record('lease refused', resource=resource, purpose=purpose, held_by=[public(n) for n in notes_now],
+                           waiting=[public(n) for n in queue])
+            say(f'{resource} is held: {line}')
             sys.exit(HELD)
+        if ticket is None:
+            ticket = Ticket(resource, note)
         if not told:
-            say(f'waiting for {resource}: {described(notes_now)}')
+            say(f'waiting for {resource}: {line}')
             told = True
         time.sleep(POLL_SECONDS)
-    note = _new_note(resource, purpose, notes, until)
+    if ticket:
+        ticket.leave()
     for _slot, fd in taken:
-        _write(fd, note | ({'sole': True} if sole else {}))
+        _write(fd, note)
         # the descriptor, and with it the lock, goes with this process into the command
         os.set_inheritable(fd, True)
     for slot, fd in fds:
@@ -234,7 +309,11 @@ def taken(resource, purpose):
     """
     fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
     try:
-        got = _take(fds, sole=False)
+        queue = waiters(resource)
+        got = [] if queue and not _mine(resource, holders(resource)) else _take(fds, sole=False)
+        if not got and queue and not _mine(resource, holders(resource)):
+            journal.record('lease refused', resource=resource, purpose=purpose, waiting=[public(n) for n in queue])
+            raise Held(f'{resource} has waiters: first {describe(queue[0])}')
         if not got:
             notes_now = holders(resource)
             name = os.environ.get(HOLDER_VARIABLE)
@@ -295,10 +374,10 @@ def release(resource):
 
 def state(resource):
     """What `status` shows for one resource: its holder's note without the token, or None when free; for a
-    resource with slots, the list of its holders' notes, empty when free."""
+    resource with slots, {"holders": [...], "waiting": [...]}, the waiters first first."""
     notes_now = [public(n) for n in holders(resource)]
     if resource in SLOTS:
-        return notes_now
+        return {'holders': notes_now, 'waiting': [public(n) for n in waiters(resource)]}
     return notes_now[0] if notes_now else None
 
 
@@ -306,5 +385,5 @@ def status():
     """{resource: state(resource)} for every resource ever asked for, and every resource with slots."""
     directory = store() / 'leases'
     files = sorted(Path(directory).glob('*.lock')) if directory.is_dir() else []
-    names = {file.stem.split('.')[0] for file in files} | set(SLOTS)
+    names = {file.name.split('.')[0] for file in files} | set(SLOTS)
     return {name: state(name) for name in sorted(names)}
