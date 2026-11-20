@@ -11,10 +11,10 @@ from xzii_services.image import fdt, package, payload, uimage
 
 
 def spec_at(path, format_='fit', args='console=ttymxc0,115200 recovery rdinit=/init'):
-    source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "old"; }; };'
+    source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "' + args + '"; }; };'
     dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
     parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=b'c0008000 T _text\nc0110000 B _end\n')
-    text = f'schema = 2\nformat = "{format_}"\nprofile = "recovery"\ntarget = "hardware"\nkernel_release = "7.3.4"\nbootargs = "{args}"\nprovenance = "synthetic bounded inputs"\n'
+    text = f'schema = 2\nformat = "{format_}"\nprofile = "recovery"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
     for name, data in parts.items():
         (path / (name + '.bin')).write_bytes(data)
         text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{payload.digest(data)}"\n'
@@ -30,7 +30,7 @@ def test_package_roundtrip_and_policy_identity(tmp_path, format_):
     record = package.package(spec, out)
     item, image_path = payload.read(out)
     assert item.format == format_ and item.profile == 'recovery'
-    assert 'recovery' in item.bootargs and 'old' not in item.bootargs
+    assert item.bootargs == 'console=ttymxc0,115200 recovery rdinit=/init xzii.image=' + item.image_id
     assert item.parts['kernel'] == (tmp_path / 'kernel.bin').read_bytes()
     assert record['inputs']['artifacts']['dtb']['sha256'] != item.components['dtb']['sha256']
     original = image_path.read_bytes()
@@ -39,8 +39,9 @@ def test_package_roundtrip_and_policy_identity(tmp_path, format_):
     assert payload.read(renamed)[0].image_id == item.image_id
     assert package.package(spec, out)['image'] == record['image']
     assert image_path.read_bytes() == original
-    spec.write_text(spec.read_text().replace('recovery rdinit=', 'recovery loglevel=8 rdinit='))
-    changed = package.package(spec, tmp_path / 'changed')
+    other = tmp_path / 'other'
+    other.mkdir()
+    changed = package.package(spec_at(other, format_, args='console=ttymxc0,115200 recovery loglevel=8 rdinit=/init'), tmp_path / 'changed')
     assert changed['image_id'] != record['image_id']
     image_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     with pytest.raises((ValueError, uimage.NotAnImage)):
@@ -51,12 +52,19 @@ def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
     spec = spec_at(tmp_path)
     original = spec.read_text()
     for text in (original.replace('hardware', 'emulator'), original.replace('schema = 2', 'schema = 2\nunknown = 1'),
-                 original.replace('console=ttymxc0,115200', 'console=ttymxc0;reboot'),
-                 original.replace('recovery rdinit=', 'recovery xzii.image=123456789012 rdinit=')):
+                 original.replace('schema = 2', 'schema = 2\nbootargs = "console=ttymxc0,115200 recovery rdinit=/init"')):
         spec.write_text(text)
         with pytest.raises(ValueError):
             package.load_spec(spec)
     spec.write_text(original)
+    # the command line is the tree's: the same rules hold for it
+    for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init',
+                              'console=ttymxc0,115200 rdinit=/init', 'console=ttymxc0,115200 recovery dev rdinit=/init',
+                              'console=ttymxc0,115200 recovery emu rdinit=/init', 'console=ttymxc0,115200 recovery')):
+        bad = tmp_path / f'bad-{n}'
+        bad.mkdir()
+        with pytest.raises(ValueError):
+            package.load_spec(spec_at(bad, args=args))
     (tmp_path / 'kernel.bin').write_bytes(b'changed')
     with pytest.raises(ValueError, match='hash differs'):
         package.load_spec(spec)

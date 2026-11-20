@@ -35,19 +35,12 @@ def load_spec(path):
     data = tomllib.loads(path.read_text())
     if data.get('format') == 'nand-loader':
         return bootloader.load_spec(path)
-    require(set(data) == {'schema', 'format', 'profile', 'target', 'kernel_release', 'bootargs', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
+    require('bootargs' not in data, "the command line is the input tree's /chosen/bootargs, its one home: remove bootargs from the spec")
+    require(set(data) == {'schema', 'format', 'profile', 'target', 'kernel_release', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
     require(data['schema'] == 2 and data['format'] in ('fit', 'legacy') and data['target'] in ('emulator', 'hardware'), 'unsupported package schema/format/target')
     require(data['profile'] in ('recovery', 'utility', 'release', 'diagnostic'), 'unknown profile')
     require(isinstance(data['provenance'], str) and data['provenance'], 'describe input build provenance')
     require(isinstance(data['kernel_release'], str) and re.fullmatch('[A-Za-z0-9_.+-]+', data['kernel_release']), 'invalid kernel release')
-    words = payload.boot_words(data['bootargs'])
-    require(not any(w.startswith(('xzii.image=', 'xzii.source=')) for w in words), 'identity and delivery source are assigned by packaging/delivery')
-    require(('emu' in words) == (data['target'] == 'emulator'), 'emu boot flag disagrees with target')
-    require(('recovery' in words) == (data['profile'] == 'recovery'), 'recovery flag disagrees with profile')
-    require(('dev' in words) == (data['profile'] in ('utility', 'diagnostic')), 'dev flag disagrees with profile')
-    require(('rdinit=/bin/sh' in words) == (data['profile'] == 'diagnostic'), 'diagnostic profile requires /bin/sh')
-    if data['profile'] != 'diagnostic':
-        require('rdinit=/init' in words, 'normal profiles require /init')
     require(set(data['inputs']) == {'kernel', 'dtb', 'initrd', 'system_map'}, 'spec needs kernel, dtb, initrd and system_map')
     artifacts, records = {}, {}
     for name, record in data['inputs'].items():
@@ -67,15 +60,25 @@ def load_spec(path):
     require('pioneerdj,xdj-xz' in tree.strings('/', 'compatible'), 'DTB is not for XDJ-XZ')
     emu = any(b'virtio,mmio\0' in tree.get(n, p) for n, p in tree.props if p == 'compatible')
     require(emu == (data['target'] == 'emulator'), 'DTB target disagrees with spec')
+    # The command line is the tree's own; the same rules hold for it as for any image.
+    bootargs = tree.string('/chosen', 'bootargs')
+    words = payload.boot_words(bootargs)
+    require(not any(w.startswith(('xzii.image=', 'xzii.source=')) for w in words), 'identity and delivery source are assigned by packaging/delivery, not the tree')
+    require(('emu' in words) == (data['target'] == 'emulator'), "the tree's emu word disagrees with the target")
+    require(('recovery' in words) == (data['profile'] == 'recovery'), "the tree's recovery word disagrees with the profile")
+    require(('dev' in words) == (data['profile'] in ('utility', 'diagnostic')), "the tree's dev word disagrees with the profile")
+    require(('rdinit=/bin/sh' in words) == (data['profile'] == 'diagnostic'), 'the diagnostic profile needs a tree with rdinit=/bin/sh')
+    if data['profile'] != 'diagnostic':
+        require('rdinit=/init' in words, 'normal profiles need a tree with rdinit=/init')
     require(artifacts['initrd'].read_bytes().startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
     # Identity covers content AND boot policy; it is computed before inserting itself in the DTB.
-    identity = {key: data[key] for key in ('format', 'profile', 'target', 'kernel_release', 'bootargs')}
+    identity = {key: data[key] for key in ('format', 'profile', 'target', 'kernel_release')} | {'bootargs': bootargs}
     identity['inputs'] = {key: value['sha256'] for key, value in records.items()}
     image_id = payload.digest(json.dumps(identity, sort_keys=True).encode())[:12]
     memory = kernel_memory_size(artifacts['system_map'])
     unpacked, bss, _ = legacy.zimage_sizes(kernel)
     require(unpacked + bss == memory, 'System.map does not match the zImage memory size')
-    args = data['bootargs'] + ' xzii.image=' + image_id
+    args = bootargs + ' xzii.image=' + image_id
     return artifacts, dict(spec=str(path), spec_sha256=payload.digest(path.read_bytes()), target=data['target'],
                           format=data['format'], profile=data['profile'], image_id=image_id, bootargs=args,
                           kernel_release=data['kernel_release'], provenance=data['provenance'],

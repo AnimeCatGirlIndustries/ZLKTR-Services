@@ -31,18 +31,19 @@ The TOML spec is version 2. Unknown fields and ambiguous command lines fail:
 | `profile` | `recovery`, `utility`, `release`, or `diagnostic` |
 | `target` | `hardware` or `emulator`; must agree with the DTB and `emu` word |
 | `kernel_release` | Expected Linux release; emulator acceptance checks it |
-| `bootargs` | Complete literal policy, including `console` and `rdinit`; no shell syntax, duplicate keys, image identity or delivery-source assignment |
 | `provenance` | Producer revision, changes and build evidence |
 | `inputs.kernel`, `.dtb`, `.initrd`, `.system_map` | Each has `path` relative to the spec and an exact `sha256` |
 
+The command line has one home: the input tree's `/chosen/bootargs`, as the kernel project builds it.
+A spec that still names `bootargs` is refused. The tree's words must be literal, with `console` and
+`rdinit`, and no shell syntax, duplicate keys, image identity or delivery source.
 `recovery` requires the `recovery` word and `/init`; `utility` requires `dev` and
 `/init`; `release` uses `/init` without either word. `diagnostic` uses the utility
 root with `dev` and `rdinit=/bin/sh`. The emulator additionally requires `emu`.
 The supervisor reads these words from `/proc/cmdline`.
 
-Identity covers the input hashes, format, target, profile, release and bootargs.
-Packaging inserts `xzii.image` and the full resulting command line in a copy of
-the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
+Identity covers the input hashes (the tree's command line with them), format, target, profile and release.
+Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
 packaged DTB hashes. Changing boot policy changes identity and image bytes.
 Delivery adds `xzii.source`; kexec carries only `xzii.utility.mac` from the source
 runtime when the target does not specify it. Old isolation, development, init,
