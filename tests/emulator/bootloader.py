@@ -19,7 +19,7 @@ def main():
     parser.add_argument('path', type=Path)
     args = parser.parse_args()
     ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
-    with patch.object(unit, 'ssh', lambda named=False: ssh):
+    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
         if '(QEMU xdj-xz)' not in unit.text('cat /proc/device-tree/model'):
             raise ValueError('bootloader regression requires QEMU')
         kwargs = {'mode': args.mode} if args.operation in ('arm', 'restart') else {}
