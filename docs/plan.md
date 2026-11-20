@@ -31,6 +31,7 @@ In order.
 | 4 | One legacy layout: the stock packers use `image/legacy.py`; `stock/slotimg.py` and the envelope in `stock/tftp.py` go; the size budget is the TFTP load's, not the NAND slot's | One way to make a legacy image. |
 | 5 | Loader A on the modern loader, after its gates: a cold start, DDR calibration, display and network from cold, ROM fallback from a broken A to B, USB serial-download recovery (xz-uboot) | A power-on always enters A; today the stock A and legacy TFTP are the proven recovery. |
 | 6 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
+| 7 | The stock system after an environment loss, on the emulator: what its startup does with the default environment (without `ubifs_formatted`), shown rather than read from its scripts | `xs bootenv write` already refuses to drop the eight variables a wipe loses; this shows the stock side. Needs the factory kernel booting on the emulator (it stalls today). |
 
 ## Later
 

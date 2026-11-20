@@ -69,6 +69,15 @@ the `unit` lease, records the write in the journal, and says each step as it doe
 | 4 | `nandwrite` the new block | |
 | 5 | `nanddump` the block and compare it with what was sent | The write is done when the controller reads back exactly the new block. |
 
+The controller's environment holds eight variables the boot loader's default environment lacks, so a
+wipe loses them: `ethaddr` and `serial_num` (the unit's identity), `release`, the four `rev_*`, and
+`ubifs_formatted`. The last must stay the literal `true`: without it the stock startup scripts format
+the settings and GUI partitions (`/root/pdj/ubifs_funcs.sh`, from `apl_start` in NAND mode). So a write
+is refused, after step 1 and before anything is sent, when the new block drops or changes any of them
+that the controller holds. When the block there does not decode (it is lost already), there is nothing
+to keep them from, and writing a saved block back is the restore. `xs bootenv show` lists which are
+present.
+
 Before step 1 it refuses, changing nothing, when the running image does not see a partition named
 `env`, that partition has a bad block, or the running kernel keeps it read-only.
 
