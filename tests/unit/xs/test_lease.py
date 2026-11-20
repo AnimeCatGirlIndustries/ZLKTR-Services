@@ -180,7 +180,7 @@ def test_the_emulator_has_two_slots_and_a_third_is_refused_naming_both():
     try:
         assert sorted(note['slot'] for note in lease.holders('emulator')) == [1, 2]
         refused = xs('lease', 'run', 'emulator', '--for', 'a third', '--', *PRINT_PID)
-        assert refused.returncode == lease.HELD and 'slot 1:' in refused.stderr and 'slot 2:' in refused.stderr
+        assert refused.returncode == lease.HELD and 'slot 1: unnamed, for a test' in refused.stderr and 'slot 2: unnamed' in refused.stderr
         listed = json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator']
         assert len(listed) == 2 and all('token' not in note for note in listed)
     finally:

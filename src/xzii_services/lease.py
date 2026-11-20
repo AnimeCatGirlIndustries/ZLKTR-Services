@@ -123,12 +123,10 @@ def describe(note):
     """One line about a holder: who, what for, since when, which process."""
     since = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(note['started'])) if 'started' in note else '?'
     parts = [note.get('holder') or 'unnamed', f'for {note.get("purpose") or "?"}', f'since {since}', f'pid {note.get("pid", "?")}']
-    if 'slot' in note:
-        parts.insert(0, f'slot {note["slot"]}:')
     if note.get('until'):
         parts.append('until ' + time.strftime('%H:%M:%S', time.localtime(note['until'])))
     parts += [f'{key} {value}' for key, value in sorted(note.get('notes', {}).items())]
-    return ', '.join(parts)
+    return (f'slot {note["slot"]}: ' if 'slot' in note else '') + ', '.join(parts)
 
 
 def described(notes):
