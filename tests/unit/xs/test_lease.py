@@ -39,20 +39,20 @@ def stop(process):
 
 def test_run_becomes_the_command():
     # the launcher keeps this process: its pid, its signals and its exit status must be the command's
-    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a test', '--'] + PRINT_PID, stdout=subprocess.PIPE, text=True)
+    process = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', 'a test', '--'] + PRINT_PID, stdout=subprocess.PIPE, text=True)
     out, _ = process.communicate()
     assert int(out) == process.pid
-    assert xs('lease', 'run', 'emulator', '--for', 'a test', '--', sys.executable, '-c', 'raise SystemExit(7)').returncode == 7
+    assert xs('lease', 'run', 'kernel-build', '--for', 'a test', '--', sys.executable, '-c', 'raise SystemExit(7)').returncode == 7
 
 
 def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
     monkeypatch.setenv('XZII_HOLDER', 'the first session')
-    first = held('emulator', '--note', 'run=/somewhere/run-1')
+    first = held('kernel-build', '--note', 'run=/somewhere/run-1')
     try:
-        note = lease.holder('emulator')
-        assert (note['resource'], note['holder'], note['purpose'], note['pid']) == ('emulator', 'the first session', 'a test', first.pid)
+        note = lease.holder('kernel-build')
+        assert (note['resource'], note['holder'], note['purpose'], note['pid']) == ('kernel-build', 'the first session', 'a test', first.pid)
         assert note['notes'] == {'run': '/somewhere/run-1'} and note['started'] <= time.time() and note['starter']
-        second = xs('lease', 'run', 'emulator', '--for', 'another', '--', *PRINT_PID)
+        second = xs('lease', 'run', 'kernel-build', '--for', 'another', '--', *PRINT_PID)
         assert second.returncode == lease.HELD and second.stdout == ''
         assert 'the first session' in second.stderr and 'a test' in second.stderr and 'run /somewhere/run-1' in second.stderr
         # another resource is another lease
@@ -62,19 +62,19 @@ def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
 
 
 def test_a_lease_ends_with_its_process_however_it_dies():
-    first = held('emulator')
+    first = held('kernel-build')
     os.kill(first.pid, signal.SIGKILL)
     first.wait()
-    assert lease.holder('emulator') is None
-    assert xs('lease', 'run', 'emulator', '--for', 'next', '--', *PRINT_PID).returncode == 0
+    assert lease.holder('kernel-build') is None
+    assert xs('lease', 'run', 'kernel-build', '--for', 'next', '--', *PRINT_PID).returncode == 0
 
 
 def test_wait_takes_the_lease_when_it_comes_free():
-    first = held('emulator')
-    second = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'next', '--wait', '10', '--'] + PRINT_PID,
+    first = held('kernel-build')
+    second = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', 'next', '--wait', '10', '--'] + PRINT_PID,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     # it says it waits, once; only then is the first let go, however slow this machine is at the moment
-    assert 'waiting for emulator' in second.stderr.readline()
+    assert 'waiting for kernel-build' in second.stderr.readline()
     assert second.poll() is None
     stop(first)
     out, _ = second.communicate(timeout=30)
@@ -82,10 +82,10 @@ def test_wait_takes_the_lease_when_it_comes_free():
 
 
 def test_wait_gives_up():
-    first = held('emulator')
+    first = held('kernel-build')
     try:
         started = time.monotonic()
-        assert xs('lease', 'run', 'emulator', '--for', 'next', '--wait', '0.6', '--', *PRINT_PID).returncode == lease.HELD
+        assert xs('lease', 'run', 'kernel-build', '--for', 'next', '--wait', '0.6', '--', *PRINT_PID).returncode == lease.HELD
         assert time.monotonic() - started >= 0.6
     finally:
         stop(first)
@@ -93,29 +93,29 @@ def test_wait_gives_up():
 
 def test_the_token_lets_the_holders_own_commands_through():
     # a script that holds the emulator starts a machine: the inner run carries the script's token
-    inner = XS + ['lease', 'run', 'emulator', '--for', 'a machine', '--'] + PRINT_PID
-    outer = xs('lease', 'run', 'emulator', '--for', 'a row of machines', '--', *inner)
+    inner = XS + ['lease', 'run', 'kernel-build', '--for', 'a machine', '--'] + PRINT_PID
+    outer = xs('lease', 'run', 'kernel-build', '--for', 'a row of machines', '--', *inner)
     assert outer.returncode == 0 and outer.stdout.strip().isdigit()
     # a token of an earlier lease opens nothing
-    first = held('emulator')
+    first = held('kernel-build')
     try:
-        stale = os.environ | {lease.token_variable('emulator'): 'not-the-token'}
-        assert xs('lease', 'run', 'emulator', '--for', 'x', '--', *PRINT_PID, env=stale).returncode == lease.HELD
+        stale = os.environ | {lease.token_variable('kernel-build'): 'not-the-token'}
+        assert xs('lease', 'run', 'kernel-build', '--for', 'x', '--', *PRINT_PID, env=stale).returncode == lease.HELD
     finally:
         stop(first)
 
 
 def test_status_shows_holders_and_never_the_token():
-    assert json.loads(xs('lease', 'status', '--json').stdout) == {}
-    assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout) == {'emulator': None}
-    first = held('emulator')
+    assert json.loads(xs('lease', 'status', '--json').stdout) == {'emulator': {'holders': [], 'waiting': []}}
+    assert json.loads(xs('lease', 'status', 'kernel-build', '--json').stdout) == {'kernel-build': None}
+    first = held('kernel-build')
     try:
         shown = json.loads(xs('lease', 'status', '--json').stdout)
-        assert shown['emulator']['pid'] == first.pid and 'token' not in shown['emulator']
-        assert xs('lease', 'status').stdout.startswith('emulator: unnamed, for a test, since ')
+        assert shown['kernel-build']['pid'] == first.pid and 'token' not in shown['kernel-build']
+        assert 'kernel-build: unnamed, for a test, since ' in xs('lease', 'status').stdout
     finally:
         stop(first)
-    assert xs('lease', 'status').stdout == 'emulator: free\n'
+    assert xs('lease', 'status').stdout == 'emulator: free\nkernel-build: free\n'
 
 
 def test_hold_and_release(monkeypatch):
@@ -139,27 +139,145 @@ def test_hold_and_release(monkeypatch):
 
 
 def test_a_command_lease_is_not_released():
-    first = held('emulator')
+    first = held('kernel-build')
     try:
-        refused = xs('lease', 'release', 'emulator')
+        refused = xs('lease', 'release', 'kernel-build')
         assert refused.returncode == 1 and 'ends with it' in refused.stderr
     finally:
         stop(first)
 
 
 def test_what_happened_is_in_the_journal():
-    first = held('emulator')
+    first = held('kernel-build')
     try:
-        xs('lease', 'run', 'emulator', '--for', 'next', '--', *PRINT_PID)
+        xs('lease', 'run', 'kernel-build', '--for', 'next', '--', *PRINT_PID)
     finally:
         stop(first)
     entries = journal.tail(10)
     assert [entry['verb'] for entry in entries] == ['lease taken', 'lease refused']
-    assert entries[0]['resource'] == 'emulator' and entries[0]['pid'] == first.pid
-    assert entries[1]['held_by']['pid'] == first.pid and 'token' not in entries[1]['held_by']
+    assert entries[0]['resource'] == 'kernel-build' and entries[0]['pid'] == first.pid
+    assert entries[1]['held_by'][0]['pid'] == first.pid and 'token' not in entries[1]['held_by'][0]
 
 
 def test_resource_names():
     with pytest.raises(ValueError):
         lease.path('../elsewhere')
     assert xs('lease', 'run', 'Not A Name', '--for', 'x', '--', *PRINT_PID).returncode == 2
+
+
+def holding(count, *extra):
+    """A lease run of a long sleep on the emulator, seen to hold, once `count` emulator slots are held."""
+    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a test', *extra, '--'] + SLEEP, stderr=subprocess.PIPE)
+    deadline = time.monotonic() + 5
+    while len(lease.holders('emulator')) < count:
+        assert time.monotonic() < deadline and process.poll() is None, process.stderr.read()
+        time.sleep(0.02)
+    return process
+
+
+def test_the_emulator_has_two_slots_and_a_third_is_refused_naming_both():
+    first, second = holding(1), holding(2)
+    try:
+        assert sorted(note['slot'] for note in lease.holders('emulator')) == [1, 2]
+        refused = xs('lease', 'run', 'emulator', '--for', 'a third', '--', *PRINT_PID)
+        assert refused.returncode == lease.HELD and 'slot 1: unnamed, for a test' in refused.stderr and 'slot 2: unnamed' in refused.stderr
+        listed = json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator']['holders']
+        assert len(listed) == 2 and all('token' not in note for note in listed)
+    finally:
+        stop(first)
+        stop(second)
+    assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout) == {'emulator': {'holders': [], 'waiting': []}}
+    assert json.loads(xs('lease', 'status', '--json').stdout)['emulator'] == {'holders': [], 'waiting': []}
+
+
+def test_the_command_learns_its_slot():
+    done = xs('lease', 'run', 'emulator', '--for', 'slot', '--', sys.executable, '-c', 'import os; print(os.environ["XS_LEASE_SLOT"])')
+    assert done.returncode == 0 and done.stdout.strip() == '1'
+    first = holding(1)
+    try:
+        done = xs('lease', 'run', 'emulator', '--for', 'slot', '--', sys.executable, '-c', 'import os; print(os.environ["XS_LEASE_SLOT"])')
+        assert done.stdout.strip() == '2'
+    finally:
+        stop(first)
+
+
+def test_sole_takes_every_slot_or_none():
+    first = holding(1)
+    try:
+        refused = xs('lease', 'run', 'emulator', '--sole', '--for', 'timing', '--', *PRINT_PID)
+        assert refused.returncode == lease.HELD and len(lease.holders('emulator')) == 1
+    finally:
+        stop(first)
+    sole = holding(2, '--sole')
+    try:
+        notes = lease.holders('emulator')
+        assert {note['slot'] for note in notes} == {1, 2} and all(note.get('sole') for note in notes)
+        assert xs('lease', 'run', 'emulator', '--for', 'another', '--', *PRINT_PID).returncode == lease.HELD
+    finally:
+        stop(sole)
+
+
+def test_a_resource_with_one_place_is_shown_as_before():
+    process = held('unit')
+    try:
+        note = json.loads(xs('lease', 'status', 'unit', '--json').stdout)['unit']
+        assert isinstance(note, dict) and 'slot' not in note
+    finally:
+        stop(process)
+
+
+def waiting(count, *extra):
+    """A lease run of a long sleep on the emulator that waits, seen in the queue once `count` wait."""
+    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a waiter', '--wait', '30', *extra, '--'] + SLEEP,
+                               stderr=subprocess.PIPE)
+    deadline = time.monotonic() + 5
+    while len(lease.waiters('emulator')) < count:
+        assert time.monotonic() < deadline and process.poll() is None, process.stderr.read()
+        time.sleep(0.02)
+    return process
+
+
+def until(condition, seconds=5):
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def test_waiters_are_served_first_come():
+    one, two = holding(1), holding(2)
+    first = waiting(1)
+    second = waiting(2)
+    try:
+        assert [w['pid'] for w in lease.waiters('emulator')] == [first.pid, second.pid]
+        stop(one)
+        until(lambda: first.pid in [h['pid'] for h in lease.holders('emulator')])
+        assert [w['pid'] for w in lease.waiters('emulator')] == [second.pid]
+        stop(two)
+        until(lambda: second.pid in [h['pid'] for h in lease.holders('emulator')])
+        assert lease.waiters('emulator') == []
+    finally:
+        for process in (one, two, first, second):
+            stop(process)
+
+
+def test_a_sole_request_at_the_head_holds_back_later_runs_even_with_a_slot_free():
+    one = holding(1)
+    sole = waiting(1, '--sole')
+    try:
+        assert len(lease.holders('emulator')) == 1           # a slot is free, but the sole request is first
+        refused = xs('lease', 'run', 'emulator', '--for', 'a short run', '--', *PRINT_PID)
+        assert refused.returncode == lease.HELD and 'waiting first:' in refused.stderr
+        stop(one)
+        until(lambda: {h['slot'] for h in lease.holders('emulator') if h['pid'] == sole.pid} == {1, 2})
+    finally:
+        stop(one)
+        stop(sole)
+
+
+def test_a_dead_waiters_ticket_blocks_nobody(store):
+    queue = store / 'leases' / 'emulator.queue'
+    queue.mkdir(parents=True, exist_ok=True)
+    (queue / '00000001').write_text('{"pid": 1, "holder": "gone"}')
+    assert lease.waiters('emulator') == [] and not (queue / '00000001').exists()
+    assert xs('lease', 'run', 'emulator', '--for', 'after a dead waiter', '--', *PRINT_PID).returncode == 0

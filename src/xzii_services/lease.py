@@ -40,13 +40,26 @@ ATTEMPTS, ATTEMPT_SECONDS = 5, 0.02
 POLL_SECONDS = 0.5
 
 
-def path(resource):
-    """The lock file of a resource; a name is lower-case letters, digits and hyphens."""
+# Resources with more than one place: each slot is its own lock, `leases/RESOURCE.N.lock`. A run takes
+# whichever is free; `sole` takes all of them or none.
+SLOTS = {'emulator': 2}
+SLOT_VARIABLE = 'XS_LEASE_SLOT'
+
+
+def path(resource, slot=None):
+    """The lock file of a resource (or of one of its slots); a name is lower-case letters, digits and hyphens."""
     if not NAME.fullmatch(resource):
         raise ValueError(f'a resource is named in lower-case letters, digits and hyphens: {resource!r}')
     directory = store() / 'leases'
     directory.mkdir(exist_ok=True)
-    return directory / f'{resource}.lock'
+    return directory / (f'{resource}.lock' if slot is None else f'{resource}.{slot}.lock')
+
+
+def places(resource):
+    """[(slot or None, lock file)] of a resource: one per slot, or the one lock."""
+    if resource in SLOTS:
+        return [(n, path(resource, n)) for n in range(1, SLOTS[resource] + 1)]
+    return [(None, path(resource))]
 
 
 def token_variable(resource):
@@ -64,24 +77,109 @@ def _locked(fd):
     return False
 
 
-def holder(resource):
-    """The note of whoever holds the resource, or None when it is free."""
+def _note(lock):
+    """The note of whoever holds one lock file, or None when it is free."""
     try:
-        fd = os.open(path(resource), os.O_RDONLY)
+        fd = os.open(lock, os.O_RDONLY)
     except FileNotFoundError:
         return None
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            try:
-                return json.loads(os.read(fd, 65536).decode() or '{}')
-            except ValueError:
-                return {}
+            # held: the note is being written just after the lock is taken, so read it again for a moment
+            for _ in range(ATTEMPTS * 5):
+                try:
+                    note = json.loads(os.pread(fd, 65536, 0).decode() or '{}')
+                except ValueError:
+                    note = {}
+                if 'pid' in note:
+                    return note
+                time.sleep(ATTEMPT_SECONDS)
+            return note
         fcntl.flock(fd, fcntl.LOCK_UN)
         return None
     finally:
         os.close(fd)
+
+
+def holders(resource):
+    """The notes of everyone holding the resource (a slot each, for a resource with slots); [] when free."""
+    found = []
+    for slot, lock in places(resource):
+        note = _note(lock)
+        if note is not None:
+            found.append(note | ({'slot': slot} if slot is not None else {}))
+    return found
+
+
+def holder(resource):
+    """The note of whoever holds a resource with one place, or None when it is free."""
+    found = holders(resource)
+    return found[0] if found else None
+
+
+# Waiting is first come, first served. A waiter takes a ticket, `leases/RESOURCE.queue/NNNNNNNN`, holding
+# its note, and keeps a lock on it while it waits; only the lowest live ticket tries the resource. A
+# ticket nobody holds a lock on is a dead waiter's, and whoever finds it removes it.
+
+def _queue(resource):
+    directory = path(resource).parent / f'{resource}.queue'
+    directory.mkdir(exist_ok=True)
+    return directory
+
+
+def waiters(resource):
+    """The notes of the live waiters for a resource, first first, each with its "ticket"; dead tickets removed."""
+    found = []
+    directory = _queue(resource)
+    for ticket in sorted(directory.iterdir()):
+        if ticket.name.startswith('.') or not ticket.name.isdigit():
+            continue
+        try:
+            fd = os.open(ticket, os.O_RDONLY)
+        except FileNotFoundError:
+            continue
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                try:
+                    note = json.loads(os.pread(fd, 65536, 0).decode() or '{}')
+                except ValueError:
+                    note = {}
+                found.append(note | {'ticket': int(ticket.name)})
+                continue
+            ticket.unlink(missing_ok=True)         # nobody waits on it any more
+        finally:
+            os.close(fd)
+    return found
+
+
+class Ticket:
+    """This process's place in a resource's queue, for as long as it is held (the lock dies with the process)."""
+
+    def __init__(self, resource, note):
+        directory = _queue(resource)
+        self.temporary = directory / f'.{os.getpid()}-{secrets.token_hex(4)}'
+        self.fd = os.open(self.temporary, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        os.write(self.fd, json.dumps(public(note)).encode())
+        # locked before it has a number, so no one can take it for a dead waiter's
+        while True:
+            taken = [int(t.name) for t in directory.iterdir() if t.name.isdigit()]
+            self.number = max(taken, default=0) + 1
+            self.path = directory / f'{self.number:08d}'
+            try:
+                os.link(self.temporary, self.path)
+                break
+            except FileExistsError:
+                continue
+        self.temporary.unlink()
+
+    def leave(self):
+        self.path.unlink(missing_ok=True)
+        os.close(self.fd)
 
 
 def describe(note):
@@ -91,7 +189,11 @@ def describe(note):
     if note.get('until'):
         parts.append('until ' + time.strftime('%H:%M:%S', time.localtime(note['until'])))
     parts += [f'{key} {value}' for key, value in sorted(note.get('notes', {}).items())]
-    return ', '.join(parts)
+    return (f'slot {note["slot"]}: ' if 'slot' in note else '') + ', '.join(parts)
+
+
+def described(notes):
+    return '; '.join(describe(note) for note in notes) or 'nobody'
 
 
 def public(note):
@@ -105,42 +207,93 @@ def _starter():
     return out[:300]
 
 
-def run(resource, purpose, command, wait=0, notes=None, until=None, say=None):
-    """Take the lease and become `command`. Does not return: the command's status is this process's.
+def _take(fds, sole):
+    """The slots taken now, without waiting: the first free one, or with `sole` all of them or none."""
+    if not sole:
+        for slot, fd in fds:
+            if _locked(fd):
+                return [(slot, fd)]
+        return []
+    taken = []
+    for slot, fd in fds:
+        if not _locked(fd):
+            for _, held in taken:
+                fcntl.flock(held, fcntl.LOCK_UN)
+            return []
+        taken.append((slot, fd))
+    return taken
 
-    Held by another: after `wait` seconds of asking, one line about the holder on standard error and
-    exit status HELD. Carrying the live lease's token: the command is started without taking anything.
-    """
-    say = say or (lambda text: sys.stderr.write(text + '\n'))
-    lock = path(resource)
-    variable = token_variable(resource)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
-    deadline = time.monotonic() + wait
-    told = False
-    while not _locked(fd):
-        note = holder(resource) or {}
-        if note.get('token') and os.environ.get(variable) == note['token']:
-            os.close(fd)
-            os.execvp(command[0], command)
-        if time.monotonic() >= deadline:
-            journal.record('lease refused', resource=resource, purpose=purpose, held_by=public(note))
-            say(f'{resource} is held: {describe(note)}')
-            sys.exit(HELD)
-        if not told:
-            say(f'waiting for {resource}: {describe(note)}')
-            told = True
-        time.sleep(POLL_SECONDS)
-    token = secrets.token_hex(16)
+
+def _mine(resource, notes):
+    """Whether this process already works under the resource's lease: it carries a live holder's token."""
+    token = os.environ.get(token_variable(resource))
+    return bool(token) and any(note.get('token') == token for note in notes)
+
+
+def _new_note(resource, purpose, notes=None, until=None):
     note = {'resource': resource, 'holder': os.environ.get(HOLDER_VARIABLE, ''), 'purpose': purpose, 'pid': os.getpid(),
-            'checkout': os.getcwd(), 'started': time.time(), 'starter': _starter(), 'notes': notes or {}, 'token': token}
+            'checkout': os.getcwd(), 'started': time.time(), 'starter': _starter(), 'notes': notes or {}, 'token': secrets.token_hex(16)}
     if until:
         note['until'] = until
-    os.ftruncate(fd, 0)
-    os.pwrite(fd, json.dumps(note).encode(), 0)
-    journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'])
-    # the descriptor, and with it the lock, goes with this process into the command
-    os.set_inheritable(fd, True)
-    os.execvpe(command[0], command, os.environ | {variable: token})
+    return note
+
+
+def _write(fd, note):
+    """Write a holder's note: the new bytes first, then the length, so a reader never finds the file empty."""
+    data = json.dumps(note).encode()
+    os.pwrite(fd, data, 0)
+    os.ftruncate(fd, len(data))
+
+
+def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, sole=False):
+    """Take the lease and become `command`. Does not return: the command's status is this process's.
+
+    Held by others (every slot, or for `sole` any slot): after `wait` seconds of asking, one line about the
+    holders on standard error and exit status HELD. Carrying a live holder's token: the command is
+    started without taking anything. The command finds its slot in XS_LEASE_SLOT ("1 2" for `sole`).
+    """
+    say = say or (lambda text: sys.stderr.write(text + '\n'))
+    if _mine(resource, holders(resource)):
+        os.execvp(command[0], command)
+    fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
+    note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {})
+    deadline = time.monotonic() + wait
+    ticket, told = None, False
+    while True:
+        queue = waiters(resource)
+        first = queue[0] if queue else None
+        turn = first is None if ticket is None else (first is not None and first['ticket'] == ticket.number)
+        if turn and (taken := _take(fds, sole)):
+            break
+        notes_now = holders(resource)
+        ahead = first if first is not None and (ticket is None or first['ticket'] != ticket.number) else None
+        line = described(notes_now) + (f'; waiting first: {describe(ahead)}' if ahead else '')
+        if time.monotonic() >= deadline:
+            if ticket:
+                ticket.leave()
+            journal.record('lease refused', resource=resource, purpose=purpose, held_by=[public(n) for n in notes_now],
+                           waiting=[public(n) for n in queue])
+            say(f'{resource} is held: {line}')
+            sys.exit(HELD)
+        if ticket is None:
+            ticket = Ticket(resource, note)
+        if not told:
+            say(f'waiting for {resource}: {line}')
+            told = True
+        time.sleep(POLL_SECONDS)
+    if ticket:
+        ticket.leave()
+    for _slot, fd in taken:
+        _write(fd, note)
+        # the descriptor, and with it the lock, goes with this process into the command
+        os.set_inheritable(fd, True)
+    for slot, fd in fds:
+        if (slot, fd) not in taken:
+            os.close(fd)
+    slots = ' '.join(str(slot) for slot, _ in taken if slot is not None)
+    journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'], **({'slot': slots} if slots else {}))
+    environment = os.environ | {token_variable(resource): note['token']} | ({SLOT_VARIABLE: slots} if slots else {})
+    os.execvpe(command[0], command, environment)
 
 
 class Held(Exception):
@@ -151,42 +304,45 @@ class Held(Exception):
 def taken(resource, purpose):
     """Hold the lease for a block of this process: what an `xs` verb that changes a resource runs under.
 
-    Passes straight through when this process already works under the lease: it carries the lease's
+    Passes straight through when this process already works under the lease: it carries a holder's
     token, or the lease is a hold made under the same holder's name. Raises Held when it is another's.
     """
-    lock = path(resource)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+    fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
     try:
-        if not _locked(fd):
-            note = holder(resource) or {}
-            mine = (note.get('token') and os.environ.get(token_variable(resource)) == note['token']) or \
-                   ('until' in note and note.get('holder') and note['holder'] == os.environ.get(HOLDER_VARIABLE))
+        queue = waiters(resource)
+        got = [] if queue and not _mine(resource, holders(resource)) else _take(fds, sole=False)
+        if not got and queue and not _mine(resource, holders(resource)):
+            journal.record('lease refused', resource=resource, purpose=purpose, waiting=[public(n) for n in queue])
+            raise Held(f'{resource} has waiters: first {describe(queue[0])}')
+        if not got:
+            notes_now = holders(resource)
+            name = os.environ.get(HOLDER_VARIABLE)
+            mine = _mine(resource, notes_now) or any('until' in n and n.get('holder') and n['holder'] == name for n in notes_now)
             if not mine:
-                journal.record('lease refused', resource=resource, purpose=purpose, held_by=public(note))
-                raise Held(f'{resource} is held: {describe(note)}')
+                journal.record('lease refused', resource=resource, purpose=purpose, held_by=[public(n) for n in notes_now])
+                raise Held(f'{resource} is held: {described(notes_now)}')
             yield
             return
-        note = {'resource': resource, 'holder': os.environ.get(HOLDER_VARIABLE, ''), 'purpose': purpose, 'pid': os.getpid(),
-                'checkout': os.getcwd(), 'started': time.time(), 'starter': _starter(), 'notes': {}, 'token': secrets.token_hex(16)}
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, json.dumps(note).encode(), 0)
+        note = _new_note(resource, purpose)
+        _write(got[0][1], note)
         journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'])
         yield
     finally:
-        os.close(fd)
+        for _, fd in fds:
+            os.close(fd)
 
 
-def hold(resource, purpose, minutes, wait=0):
+def hold(resource, purpose, minutes, wait=0, sole=False):
     """Hold the lease across commands: a detached `run` of a sleep. Returns its note, or exits HELD."""
     seconds = int(minutes * 60)
     argv = [sys.executable, '-m', 'xzii_services.cli', 'lease', 'run', resource, '--for', purpose, '--wait', str(wait),
-            '--until', str(time.time() + seconds), '--', 'sleep', str(seconds)]
+            '--until', str(time.time() + seconds)] + (['--sole'] if sole else []) + ['--', 'sleep', str(seconds)]
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True)
     while True:
-        note = holder(resource)
-        if note and note.get('pid') == child.pid:
-            return note
+        for note in holders(resource):
+            if note.get('pid') == child.pid:
+                return note
         if child.poll() is not None:
             sys.stderr.write(child.stderr.read().decode())
             sys.exit(child.returncode or 1)
@@ -199,22 +355,35 @@ def release(resource):
     Only a hold is released: a lease a command runs under ends when that command does. Only its
     holder releases it, by the name in its environment.
     """
-    note = holder(resource)
-    if note is None:
+    notes_now = holders(resource)
+    if not notes_now:
         return None
-    if 'until' not in note:
-        raise PermissionError(f'{resource} is held by a running command and ends with it: {describe(note)}')
-    if note.get('holder', '') != os.environ.get(HOLDER_VARIABLE, ''):
-        raise PermissionError(f'{resource} is another holder\'s: {describe(note)}')
+    name = os.environ.get(HOLDER_VARIABLE, '')
+    holds = [n for n in notes_now if 'until' in n and n.get('holder', '') == name]
+    if not holds:
+        if any('until' in n for n in notes_now):
+            raise PermissionError(f'{resource} is another holder\'s: {described(notes_now)}')
+        raise PermissionError(f'{resource} is held by a running command and ends with it: {described(notes_now)}')
+    note = holds[0]
     os.kill(note['pid'], signal.SIGTERM)
-    while holder(resource) is not None and (holder(resource) or {}).get('pid') == note['pid']:
+    while any(n.get('pid') == note['pid'] for n in holders(resource)):
         time.sleep(0.05)
     journal.record('lease released', resource=resource, purpose=note.get('purpose'))
     return note
 
 
+def state(resource):
+    """What `status` shows for one resource: its holder's note without the token, or None when free; for a
+    resource with slots, {"holders": [...], "waiting": [...]}, the waiters first first."""
+    notes_now = [public(n) for n in holders(resource)]
+    if resource in SLOTS:
+        return {'holders': notes_now, 'waiting': [public(n) for n in waiters(resource)]}
+    return notes_now[0] if notes_now else None
+
+
 def status():
-    """{resource: its holder's note without the token, or None when free} for every resource ever asked for."""
+    """{resource: state(resource)} for every resource ever asked for, and every resource with slots."""
     directory = store() / 'leases'
-    names = sorted(file.stem for file in Path(directory).glob('*.lock')) if directory.is_dir() else []
-    return {name: (public(note) if (note := holder(name)) is not None else None) for name in names}
+    files = sorted(Path(directory).glob('*.lock')) if directory.is_dir() else []
+    names = {file.name.split('.')[0] for file in files} | set(SLOTS)
+    return {name: state(name) for name in sorted(names)}

@@ -25,7 +25,7 @@ session grants or administers one.
 | Resource | Lease name | What it covers |
 |---|---|---|
 | The controller | `unit` | Anything that changes it or runs on it. Reading it needs no lease. |
-| The emulator | `emulator` | One emulated machine on this computer at a time. |
+| The emulator | `emulator` | Two slots: two emulated machines at once, each run taking whichever is free (its slot in `XS_LEASE_SLOT`); `--sole` takes both, for a case that must have the host to itself. |
 | A kernel build | `kernel-build` | One build at a time. |
 
 1. Name yourself: `export XZII_HOLDER='<your session's name>'`.
@@ -34,8 +34,9 @@ session grants or administers one.
    - one command: `xs lease run RESOURCE --for 'WHAT' -- COMMAND...` (the lease ends when the command
      does, however it ends);
    - several commands: `xs lease hold RESOURCE --for 'WHAT' --minutes N`, then `xs lease release RESOURCE`.
-4. Held by another: exit status 75 and one line naming the holder. Wait with `--wait SECONDS`, or do
-   something else. Never work around a refusal, and never ask another session to.
+4. Held by another: exit status 75 and one line naming the holder. Wait with `--wait SECONDS`: waiters are
+   served first come, first served, and a run without `--wait` is refused while anyone waits. Or do something
+   else. Never work around a refusal, and never ask another session to.
 5. Release before going idle. A hold ends by itself after its minutes.
 
 `xs` verbs that change the controller (`xs load`, `xs bootenv write`) take the `unit` lease themselves.
