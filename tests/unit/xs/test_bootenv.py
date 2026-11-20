@@ -10,7 +10,7 @@ from xzii_services.delivery import bootenv
 
 FACTORY = {'bootdelay': '0', 'bootcmd': 'run bootcmd_nand', 'bootcmd_nand': 'run bootargs_base bootargs_nand; bootm',
            'bootargs_base': 'setenv bootargs console=ttymxc0,115200 fec_mac=${ethaddr}', 'loadaddr': '0x10800000',
-           'ethaddr': '02:00:00:00:00:01', 'serverip': '192.0.2.9'}
+           'ethaddr': '02:00:00:00:00:01', 'serverip': '192.0.2.9', 'serial_num': 'TEST0001', 'ubifs_formatted': 'true'}
 # settings changed by hand: another boot command
 EARLIER = FACTORY | {'bootcmd': 'run bootcmd_net'}
 
@@ -190,3 +190,24 @@ def test_the_factory_system_writes_with_its_own_tools(controller, store):
     assert bytes(unit_.flash) == new and '/usr/bin/flash_erase' in said[1]
     order = [c for c in unit_.commands if c in ('upload', '/tmp/xs-flash_erase', '/usr/bin/flash_erase', 'nandwrite', 'md5sum', 'sha256sum')]
     assert order == ['upload', 'md5sum', '/usr/bin/flash_erase', 'nandwrite']
+
+
+def test_a_write_never_drops_what_a_wipe_cannot_bring_back(controller, store):
+    unit_ = controller(EARLIER)
+    without = {name: value for name, value in bootenv.netboot(EARLIER).items() if name != 'ubifs_formatted'}
+    with pytest.raises(bootenv.Refused, match='ubifs_formatted.*formats its settings'):
+        bootenv.write(bootenv.encode(without), say=lambda line: None)
+    assert bootenv.decode(bytes(unit_.flash)) == EARLIER
+    other = bootenv.netboot(EARLIER) | {'serial_num': 'ANOTHER'}
+    with pytest.raises(bootenv.Refused, match='serial_num'):
+        bootenv.write(bootenv.encode(other), say=lambda line: None)
+    bootenv.write(bootenv.encode(bootenv.netboot(EARLIER)), say=lambda line: None)      # keeps them all
+    assert bootenv.decode(bytes(unit_.flash))['ubifs_formatted'] == 'true'
+
+
+def test_a_lost_environment_can_be_written_back(controller, store):
+    unit_ = controller(EARLIER)
+    unit_.flash[:4] = b'\0\0\0\0'                 # the checksum no longer matches: lost
+    said = []
+    bootenv.write(bootenv.encode(EARLIER), say=said.append)
+    assert bootenv.decode(bytes(unit_.flash)) == EARLIER and any('does not decode' in line for line in said)

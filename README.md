@@ -14,7 +14,7 @@ uv run xs image add NAME FILE        # take a boot image into the catalog
 uv run xs select NAME                # loader A (legacy) or B (FIT) boots it next, by its header
 uv run xs serve                      # the TFTP server: xdj/boot.img for A, xdj/boot.itb for B (UDP 69)
 uv run xs export-tftp DIR            # what the server gives, as files with a manifest
-uv run xs load NAME                  # run an image on the controller now, by kexec
+uv run xs load NAME|PATH|SPEC         # run an image on the controller now, by kexec: a trial, no check needed
 uv run xs unit status                # what the controller is running
 uv run xs unit ssh [-- COMMAND]      # a shell or a command on it
 uv run xs bootenv show               # its boot settings

@@ -33,12 +33,13 @@ import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, bootloader, kexec
+from xzii_services.delivery import bootenv, bootloader, kexec, program
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload, uimage
 from xzii_services.util import journal
 from xzii_services.util.redact import redact
+from xzii_services.util.store import store
 
 
 def lease_run(args):
@@ -50,11 +51,11 @@ def lease_run(args):
         notes[key] = value
     if not args.command:
         raise SystemExit('lease run: a command follows --')
-    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until)
+    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole)
 
 
 def lease_hold(args):
-    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait)
+    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole)
     print(f'{args.resource} held: {lease.describe(note)}')
     return 0
 
@@ -70,14 +71,15 @@ def lease_release(args):
 
 
 def lease_status(args):
-    held = lease.status()
-    if args.resource:
-        held = {args.resource: lease.public(note) if (note := lease.holder(args.resource)) is not None else None}
+    held = {args.resource: lease.state(args.resource)} if args.resource else lease.status()
     if args.json:
         print(json.dumps(held, indent=2, sort_keys=True))
     else:
-        for name, note in held.items():
-            print(f'{name}: ' + ('free' if note is None else lease.describe(note)))
+        for name, value in held.items():
+            notes = value['holders'] if isinstance(value, dict) and 'holders' in value else [value] if value else []
+            print(f'{name}: ' + (lease.described(notes) if notes else 'free'))
+            for waiter in (value.get('waiting', []) if isinstance(value, dict) and 'holders' in value else lease.waiters(name)):
+                print(f'  waiting: {lease.describe(waiter)}')
     return 0
 
 
@@ -165,27 +167,40 @@ def serve(args):
 
 
 def load(args):
+    """A kexec trial: nothing persistent changes and a power cycle undoes it, so no recorded check is
+    needed (that gate is `select`'s, for what boots at power-on). A spec is packaged first, into the store."""
     entry = catalog.read()['images'].get(args.name)
     if entry is not None:
         wrong = catalog.problem(args.name, entry)
         if wrong:
             raise catalog.Refused(wrong)
         image, _ = payload.read(catalog.image_path(args.name))
-        checked = bool(entry['checks'])
     else:
         path = Path(args.name)
         if not path.exists():
             raise catalog.Refused(f'{args.name} is neither a catalog name nor a payload path')
+        if path.suffix == '.toml':
+            _, planned = package.load_spec(path)
+            path = store() / 'trials' / planned['image_id']
+            package.package(args.name, path)
         image, _ = payload.read(path)
-        checked = False
     if args.plan:
         result = kexec.plan(image.data, stop_deck=args.stop_deck)
         print(redact(json.dumps(result, indent=2)))
         return 0 if result['ready'] else 1
-    if not checked and not args.unchecked:
-        raise catalog.Refused('no catalog check recorded: add/check the image, or explicitly use --unchecked')
     with lease.taken('unit', f'load {image.image_id} by kexec'):
         kexec.load(image.data, stop_deck=args.stop_deck)
+    return 0
+
+
+def deck(args):
+    with lease.taken('unit', 'deck program: ' + ('the image\'s own' if args.back else args.file)):
+        if args.back:
+            program.back()
+        elif args.file:
+            program.run(Path(args.file).read_bytes())
+        else:
+            raise program.Refused('name the program to run, or --back for the image\'s own')
     return 0
 
 
@@ -254,6 +269,9 @@ def bootenv_show(args):
     for name, value in values.items():
         if args.all or name == 'bootcmd' or bootenv.ours(name):
             print(f'  {name}={redact(value)}')
+    missing = [name for name in bootenv.KEPT if name not in values]
+    print('  kept from the factory: ' + ('all of ' if not missing else '') + ', '.join(n for n in bootenv.KEPT if n in values)
+          + (f'; MISSING: {", ".join(missing)}' if missing else '') + f'; ubifs_formatted={values.get("ubifs_formatted", "absent")}')
     return 0
 
 
@@ -331,11 +349,15 @@ def parser():
     chosen.set_defaults(action=select)
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
-    loaded.add_argument('name', help='catalog name, boot file, package directory or manifest.json')
+    loaded.add_argument('name', help='catalog name, boot file, package directory, manifest.json, or a package spec (packaged first)')
     loaded.add_argument('--stop-deck', action='store_true', help='freeze/stop the application and unmount detached USB media; requires no block devices')
     loaded.add_argument('--plan', action='store_true', help='read-only controller preflight; no upload or kexec')
-    loaded.add_argument('--unchecked', action='store_true', help='load an image with no check recorded')
     loaded.set_defaults(action=load)
+
+    decked = groups.add_parser('deck', help='run a development build of the deck program on the controller now: no kexec')
+    decked.add_argument('file', nargs='?', help='the program, built for the controller')
+    decked.add_argument('--back', action='store_true', help="the image's own program again")
+    decked.set_defaults(action=deck)
 
     units = groups.add_parser('unit', help='the controller').add_subparsers(dest='verb', required=True)
     units.add_parser('status', help='what it is running').set_defaults(action=unit_status)
@@ -382,6 +404,7 @@ def parser():
     run.add_argument('--wait', type=float, default=0, metavar='SECONDS', help='ask for this long before giving up')
     run.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='shown with the holder, e.g. its run directory')
     run.add_argument('--until', type=float, help=argparse.SUPPRESS)
+    run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none (the emulator for a timing case)')
     run.set_defaults(action=lease_run)
 
     hold = verbs.add_parser('hold', help='hold the lease across commands, for at most N minutes')
@@ -389,6 +412,7 @@ def parser():
     hold.add_argument('--for', dest='purpose', required=True)
     hold.add_argument('--minutes', type=float, required=True)
     hold.add_argument('--wait', type=float, default=0, metavar='SECONDS')
+    hold.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
     hold.set_defaults(action=lease_hold)
 
     release = verbs.add_parser('release', help='end a hold')
@@ -413,7 +437,7 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except (catalog.Refused, bootenv.Refused, kexec.Refused, uimage.NotAnImage, lease.Held) as refusal:
+    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, uimage.NotAnImage, lease.Held) as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return 1
     except unit.Unreachable as problem:

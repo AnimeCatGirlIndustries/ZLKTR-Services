@@ -111,6 +111,7 @@ def load(image, say=print, *, stop_deck=False):
         started = time.monotonic()
         # detached, so the command returns before the running kernel goes away
         unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
+        unit.close()        # the shared connection ends with this kernel
     except Exception:
         try:
             unit.run('kexec -u')
@@ -123,7 +124,7 @@ def load(image, say=print, *, stop_deck=False):
         time.sleep(3)
         try:
             # by name, whatever way the controller was reached before
-            answer = unit.text('cat /proc/sys/kernel/random/boot_id /proc/cmdline', timeout=10, named=True)
+            answer = unit.text('cat /proc/sys/kernel/random/boot_id /proc/cmdline', timeout=10, named=True, fresh=True)
         except unit.Unreachable:
             continue
         boot_id, _, now = answer.partition('\n')
