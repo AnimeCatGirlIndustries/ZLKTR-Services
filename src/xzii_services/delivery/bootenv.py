@@ -36,6 +36,11 @@ PARTITION = 'env'
 MTD_WRITEABLE = 0x400
 VARIABLE = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
 STOCK_BOOTCMD = 'run bootcmd_nand'
+# What the controller's environment holds and the boot loader's default environment does not: a wipe loses
+# them. ethaddr and serial_num are the unit's identity (the supervisor takes its address from them).
+# ubifs_formatted must stay the literal "true": the stock startup scripts format the settings and GUI
+# partitions when it is absent (/root/pdj/ubifs_funcs.sh, called from apl_start in NAND mode).
+KEPT = ('ethaddr', 'serial_num', 'release', 'rev_boot', 'rev_kernel', 'rev_rootfs', 'rev_apl', 'ubifs_formatted')
 
 # The whole of what we put in the boot loader: (name, value, why).
 NETBOOT = (
@@ -236,6 +241,16 @@ def save(block, label):
     return path
 
 
+def losses(before, after):
+    """Why `after` must not replace `before`, or None: it drops or changes one of KEPT that `before` holds."""
+    lost = [name for name in KEPT if name in before and after.get(name) != before[name]]
+    if lost:
+        return (f'the new block drops or changes {", ".join(lost)}, which the controller holds and a wipe cannot '
+                'bring back' + (' (without ubifs_formatted=true the stock system formats its settings and GUI)'
+                                if 'ubifs_formatted' in lost else ''))
+    return None
+
+
 def write(block, say=print):
     """Put a block on the controller as its environment. Returns the file holding the block that was there.
 
@@ -255,6 +270,14 @@ def write(block, say=print):
     if before == block:
         say('2. the controller already holds exactly this environment: nothing written')
         return kept
+    try:
+        current = decode(before)
+    except ValueError:
+        say(f'   the environment there does not decode (lost already): nothing to keep {", ".join(KEPT)} from')
+    else:
+        wrong = losses(current, decode(block))
+        if wrong:
+            raise Refused(wrong + f'; nothing was written. The block that is there: {kept}')
     scratch = unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts")
     if scratch != 'tmpfs':
         raise Refused('/tmp on the controller is not RAM')

@@ -268,6 +268,9 @@ def bootenv_show(args):
     for name, value in values.items():
         if args.all or name == 'bootcmd' or bootenv.ours(name):
             print(f'  {name}={redact(value)}')
+    missing = [name for name in bootenv.KEPT if name not in values]
+    print('  kept from the factory: ' + ('all of ' if not missing else '') + ', '.join(n for n in bootenv.KEPT if n in values)
+          + (f'; MISSING: {", ".join(missing)}' if missing else '') + f'; ubifs_formatted={values.get("ubifs_formatted", "absent")}')
     return 0
 
 
