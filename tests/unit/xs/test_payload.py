@@ -60,7 +60,8 @@ def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
     # the command line is the tree's: the same rules hold for it
     for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init',
                               'console=ttymxc0,115200 rdinit=/init', 'console=ttymxc0,115200 recovery dev rdinit=/init',
-                              'console=ttymxc0,115200 recovery emu rdinit=/init', 'console=ttymxc0,115200 recovery')):
+                              'console=ttymxc0,115200 recovery emu rdinit=/init', 'console=ttymxc0,115200 recovery',
+                              'console=ttymxc0,115200 rdinit=/init recovery')):
         bad = tmp_path / f'bad-{n}'
         bad.mkdir()
         with pytest.raises(ValueError):
@@ -214,3 +215,11 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     assert any(command.startswith('kexec -l ') for command in commands)
     assert commands[-1] == 'kexec -u'
     assert not any('kexec -e' in command for command in commands)
+
+
+def test_words_with_a_value_may_follow_rdinit_but_bare_words_may_not():
+    assert payload.boot_words('console=ttymxc0,115200 dev rdinit=/bin/sh loglevel=7')
+    with pytest.raises(ValueError, match='passed to init'):
+        payload.boot_words('console=ttymxc0,115200 rdinit=/bin/sh dev')
+    with pytest.raises(ValueError, match='passed to init'):
+        payload.boot_words('console=ttymxc0,115200 init=/sbin/init rdinit=/init emu')

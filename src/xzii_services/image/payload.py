@@ -22,6 +22,12 @@ def boot_words(text):
     require(len(set(keys)) == len(keys), 'duplicate boot argument')
     require(any(w.startswith('console=') for w in words) and any(w.startswith('rdinit=') for w in words),
             'payload must specify console and rdinit')
+    # The kernel passes each bare word (no "=", not a kernel parameter) to init as an argument, and rdinit= or
+    # init= discards those before it: a bare word after one is what init is started with (`/bin/sh dev`).
+    first = next(i for i, w in enumerate(words) if w.startswith(('rdinit=', 'init=')))
+    late = [w for w in words[first + 1:] if '=' not in w]
+    require(not late, f'bare words after {words[first].split("=")[0]}= would be passed to init as its arguments: '
+                      f'{" ".join(late)}; put them before it')
     return words
 
 
