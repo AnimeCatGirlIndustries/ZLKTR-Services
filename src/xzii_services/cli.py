@@ -51,11 +51,11 @@ def lease_run(args):
         notes[key] = value
     if not args.command:
         raise SystemExit('lease run: a command follows --')
-    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until)
+    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole)
 
 
 def lease_hold(args):
-    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait)
+    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole)
     print(f'{args.resource} held: {lease.describe(note)}')
     return 0
 
@@ -71,14 +71,13 @@ def lease_release(args):
 
 
 def lease_status(args):
-    held = lease.status()
-    if args.resource:
-        held = {args.resource: lease.public(note) if (note := lease.holder(args.resource)) is not None else None}
+    held = {args.resource: lease.state(args.resource)} if args.resource else lease.status()
     if args.json:
         print(json.dumps(held, indent=2, sort_keys=True))
     else:
-        for name, note in held.items():
-            print(f'{name}: ' + ('free' if note is None else lease.describe(note)))
+        for name, value in held.items():
+            notes = value if isinstance(value, list) else [value] if value else []
+            print(f'{name}: ' + (lease.described(notes) if notes else 'free'))
     return 0
 
 
@@ -400,6 +399,7 @@ def parser():
     run.add_argument('--wait', type=float, default=0, metavar='SECONDS', help='ask for this long before giving up')
     run.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='shown with the holder, e.g. its run directory')
     run.add_argument('--until', type=float, help=argparse.SUPPRESS)
+    run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none (the emulator for a timing case)')
     run.set_defaults(action=lease_run)
 
     hold = verbs.add_parser('hold', help='hold the lease across commands, for at most N minutes')
@@ -407,6 +407,7 @@ def parser():
     hold.add_argument('--for', dest='purpose', required=True)
     hold.add_argument('--minutes', type=float, required=True)
     hold.add_argument('--wait', type=float, default=0, metavar='SECONDS')
+    hold.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
     hold.set_defaults(action=lease_hold)
 
     release = verbs.add_parser('release', help='end a hold')
