@@ -25,7 +25,7 @@ def main():
     args = parser.parse_args()
     ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
     results = []
-    with patch.object(unit, 'ssh', lambda named=False: ssh):
+    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
         if '(QEMU xdj-xz)' not in unit.text('cat /proc/device-tree/model'):
             raise ValueError('load regression requires the QEMU XDJ-XZ model')
         for index, path in enumerate(args.images):
