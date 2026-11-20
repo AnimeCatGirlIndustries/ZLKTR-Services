@@ -61,6 +61,11 @@ Anything made from the controller's own software or settings (`/build`, `/unit`,
 - Docs state how the system works now. A change in behaviour updates every place that describes it;
   history belongs to git.
 - Shared code lives in `src/xzii_services/util`; each way of delivering an image has its own module.
+- This checkout is live: `.venv/bin/xs` is an editable install every session runs, `xs serve` restarts
+  itself on a change, and xz-uboot's suites hash `src/` and `tests/emulator/` when they start. So work is
+  done on a branch in a scratch clone, and lands on `main` by fast-forward only when `xs lease status
+  emulator` shows no campaign running. A change to how `xs` talks to the controller also needs
+  xz-uboot's loader suite to pass on it before the next loader installation.
 - Nothing is written into the `xzii` checkout or its worktrees from here. What `xzii` must change is
   asked of its sessions through "xzii - Orchestrator".
 
