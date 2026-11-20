@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, bootloader, kexec
+from xzii_services.delivery import bootenv, bootloader, kexec, program
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload, uimage
@@ -192,6 +192,17 @@ def load(args):
     return 0
 
 
+def deck(args):
+    with lease.taken('unit', 'deck program: ' + ('the image\'s own' if args.back else args.file)):
+        if args.back:
+            program.back()
+        elif args.file:
+            program.run(Path(args.file).read_bytes())
+        else:
+            raise program.Refused('name the program to run, or --back for the image\'s own')
+    return 0
+
+
 def image_inspect(args):
     candidate = Path(args.file)
     if candidate.is_dir():
@@ -339,6 +350,11 @@ def parser():
     loaded.add_argument('--plan', action='store_true', help='read-only controller preflight; no upload or kexec')
     loaded.set_defaults(action=load)
 
+    decked = groups.add_parser('deck', help='run a development build of the deck program on the controller now: no kexec')
+    decked.add_argument('file', nargs='?', help='the program, built for the controller')
+    decked.add_argument('--back', action='store_true', help="the image's own program again")
+    decked.set_defaults(action=deck)
+
     units = groups.add_parser('unit', help='the controller').add_subparsers(dest='verb', required=True)
     units.add_parser('status', help='what it is running').set_defaults(action=unit_status)
     units.add_parser('ssh', help='a shell or one command on it (after --)').set_defaults(action=unit_ssh)
@@ -415,7 +431,7 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except (catalog.Refused, bootenv.Refused, kexec.Refused, uimage.NotAnImage, lease.Held) as refusal:
+    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, uimage.NotAnImage, lease.Held) as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return 1
     except unit.Unreachable as problem:
