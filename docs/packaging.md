@@ -193,3 +193,33 @@ Installation, arming and restart are separate unit-leased operations.
 
 Paths above are under `src/xzii_services/` except the test. The ROM/NAND/TFTP
 recovery test and unchanged-NAND cold-start proof live in sibling xz-uboot.
+
+# Kernel slot B
+
+```sh
+xs bootloader capture --out unit/slot-snapshot     # boot, env, kernel_a, kernel_b, twice each
+# xz-uboot: xzboot builds a nand-slot package (install: a FIT; restore: the stock copy) bound to that capture
+xs kernel plan b PACKAGE                           # read-only, from the recovery image
+xs kernel install b PACKAGE
+xs kernel restore b PACKAGE
+xs select --clear xdj/boot.itb                     # loader B then finds no file and boots slot B
+```
+
+A nand-slot package (schema 3, xz-uboot's) holds kernel_b's raw bytes before and after, the bytes it
+must read back through ECC afterwards, and the erase blocks that differ, in write order. Everything
+NAND-specific was decided when it was made. `xs` checks it against itself before touching anything:
+- the partition is exactly kernel_b (mtd4, at 0xf00000, 10 MiB, 128 KiB erase blocks, no bad blocks);
+- each file is the one the manifest names;
+- the actions ascend, are erase-aligned and lie inside the slot, and are exactly the blocks that differ;
+- the operation is the verb's.
+
+Install and restore are the same writer. It runs from the recovery image, with kernel_b's geometry
+checked. kernel_b must equal the package's before, or, to resume, match it outside the package's blocks.
+Every block is staged and hashed first, then written with the bounded writer and read back raw. At the
+end the whole slot is read through ECC and compared with the package, with no new uncorrectable page.
+The boot partition, the environment and kernel_a are read before and after and must be identical; only
+mtd4 is ever written. The slot's before and after and each run's result, with any error that stopped
+it, are kept in `store/slots/`.
+
+The stock loader A never reads kernel_b (it boots `kernel_bank=A`), so a power cycle is unaffected by
+what the slot holds.

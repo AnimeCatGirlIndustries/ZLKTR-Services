@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, bootloader, kexec, program
+from xzii_services.delivery import bootenv, bootloader, kexec, program, slot
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload, uimage
@@ -208,6 +208,16 @@ def deck(args):
     return 0
 
 
+def kernel_slot(args):
+    if args.verb == 'plan':
+        result = slot.plan(args.package)
+    else:
+        with lease.taken('unit', f'kernel slot {args.slot}: {args.verb} {args.package}'):
+            result = slot.write(args.package, args.verb)
+    print(redact(json.dumps(result, indent=2)))
+    return 0
+
+
 def image_inspect(args):
     candidate = Path(args.file)
     if candidate.is_dir():
@@ -379,6 +389,14 @@ def parser():
         if name in ('arm', 'restart'):
             sub.add_argument('--mode', choices=('normal', 'secondary'), default='secondary')
         sub.set_defaults(action=loader_action)
+
+    kernels = groups.add_parser('kernel', help="kernel slot B on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
+    for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),
+                              ('install', 'write a FIT package into kernel slot B'), ('restore', 'write the stock copy back into kernel slot B')):
+        sub = kernels.add_parser(name, help=description)
+        sub.add_argument('slot', choices=['b'], help='only slot B; slot A is never written')
+        sub.add_argument('package')
+        sub.set_defaults(action=kernel_slot)
 
     envs = groups.add_parser('bootenv', help="the boot loader's settings").add_subparsers(dest='verb', required=True)
     shown = envs.add_parser('show', help='what the controller holds')
