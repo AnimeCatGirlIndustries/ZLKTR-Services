@@ -210,10 +210,10 @@ def deck(args):
 
 def kernel_slot(args):
     if args.verb == 'plan':
-        result = slot.plan(args.package)
+        result = slot.plan(args.package, letter=args.slot)
     else:
         with lease.taken('unit', f'kernel slot {args.slot}: {args.verb} {args.package}'):
-            result = slot.write(args.package, args.verb)
+            result = slot.write(args.package, args.verb, args.slot)
     print(redact(json.dumps(result, indent=2)))
     return 0
 
@@ -390,11 +390,11 @@ def parser():
             sub.add_argument('--mode', choices=('normal', 'secondary'), default='secondary')
         sub.set_defaults(action=loader_action)
 
-    kernels = groups.add_parser('kernel', help="kernel slot B on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
+    kernels = groups.add_parser('kernel', help="a kernel slot on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),
-                              ('install', 'write a FIT package into kernel slot B'), ('restore', 'write the stock copy back into kernel slot B')):
+                              ('install', 'write a FIT package into the slot'), ('restore', 'write the stock copy back into the slot')):
         sub = kernels.add_parser(name, help=description)
-        sub.add_argument('slot', choices=['b'], help='only slot B; slot A is never written')
+        sub.add_argument('slot', choices=['a', 'b'], help='the slot the package must be for; stock loader A boots slot A at power-on')
         sub.add_argument('package')
         sub.set_defaults(action=kernel_slot)
 

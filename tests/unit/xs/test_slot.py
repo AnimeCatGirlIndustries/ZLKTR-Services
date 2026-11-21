@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Kernel slot B from a nand-slot package, against a stand-in recovery controller."""
+"""A kernel slot from a nand-slot package, against a stand-in recovery controller."""
 import json
 
 import pytest
@@ -10,20 +10,23 @@ from xzii_services.image import nand
 from xzii_services.image.payload import digest
 
 RAW = slot.RAW_SIZE
-BLOCKS = slot.PARTITION['size'] // nand.ERASE
+SIZE = slot.PARTITIONS['b']['size']
+BLOCKS = SIZE // nand.ERASE
 
 
-def package(directory, before, after, ecc, operation='install'):
+def package(directory, before, after, ecc, operation='install', letter='b'):
     """A nand-slot package as xzboot writes it, with its actions computed from before and after."""
     directory.mkdir(parents=True, exist_ok=True)
-    files = {'before': ('kernel_b-before.raw', before), 'after': ('kernel_b-after.raw', after), 'ecc': ('slot-ecc.bin', ecc)}
-    for name, data in files.values():
-        (directory / name).write_bytes(data)
-    actions = [dict(offset=o, nand_offset=slot.PARTITION['nand_offset'] + o, bytes=nand.ERASE,
+    part = slot.PARTITIONS[letter]
+    name = part['name']
+    files = {'before': (f'{name}-before.raw', before), 'after': (f'{name}-after.raw', after), 'ecc': ('slot-ecc.bin', ecc)}
+    for file, data in files.values():
+        (directory / file).write_bytes(data)
+    actions = [dict(offset=o, nand_offset=part['nand_offset'] + o, bytes=nand.ERASE,
                     before_sha256=digest(slot.block(before, o)), after_sha256=digest(slot.block(after, o)))
-               for o in range(0, slot.PARTITION['size'], nand.ERASE) if slot.block(before, o) != slot.block(after, o)]
+               for o in range(0, SIZE, nand.ERASE) if slot.block(before, o) != slot.block(after, o)]
     manifest = dict(schema=3, kind='nand-slot', operation=operation, target='emulator', platform='pioneerdj,xdj-xz',
-                    partition=dict(slot.PARTITION), snapshot=dict(kernel_b_sha256=digest(before)),
+                    partition=dict(part), snapshot={f'{name}_sha256': digest(before)},
                     files={k: dict(file=n, bytes=len(d), sha256=digest(d)) for k, (n, d) in files.items()}, actions=actions)
     (directory / 'manifest.json').write_text(json.dumps(manifest))
     return directory
@@ -41,10 +44,11 @@ def with_blocks(base, changes):
 class Controller:
     """mtd0 (boot), mtd2 (env), mtd3 (kernel_a), mtd4 (kernel_b) as raw bytes; the block writer; RAM scratch."""
 
-    def __init__(self, kernel_b, ecc_for=None, fail_at=None):
-        sizes = {0: nand.BOOT_SIZE, 2: nand.ENV_SIZE, 3: slot.PARTITION['size'], 4: slot.PARTITION['size']}
+    def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b'):
+        sizes = {0: nand.BOOT_SIZE, 2: nand.ENV_SIZE, 3: SIZE, 4: SIZE}
+        self.slot = slot.PARTITIONS[letter]['mtd']
         self.mtd = {n: bytearray(bytes([n]) * (size // nand.PAGE * nand.RAW_PAGE)) for n, size in sizes.items()}
-        self.mtd[4] = bytearray(kernel_b)
+        self.mtd[self.slot] = bytearray(kernel)
         self.files, self.writes, self.ecc_for, self.fail_at, self.reads = {}, [], ecc_for or {}, fail_at, 0
 
     def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
@@ -63,7 +67,7 @@ class Controller:
             return say('mtd-block-write v1')
         if command.startswith('i=0; while pidof'):
             return say('done')
-        if command == 'cat /sys/class/mtd/mtd4/ecc_failures /sys/class/mtd/mtd4/corrected_bits':
+        if command == f'cat /sys/class/mtd/mtd{self.slot}/ecc_failures /sys/class/mtd/mtd{self.slot}/corrected_bits':
             self.reads += 1
             return say(f'0 {3 * (self.reads // 2)}')
         if command.startswith('busybox nanddump -n -o'):
@@ -71,7 +75,8 @@ class Controller:
             at = offset // nand.PAGE * nand.RAW_PAGE
             return bytes(self.mtd[number][at:at + size // nand.PAGE * nand.RAW_PAGE])
         if command.startswith('busybox nanddump --bb=padbad -l'):
-            return self.ecc_for.get(digest(bytes(self.mtd[4])), b'not readable')
+            assert words[-1] == f'/dev/mtd{self.slot}ro'
+            return self.ecc_for.get(digest(bytes(self.mtd[self.slot])), b'not readable')
         if command.startswith(('mkdir', 'chmod')):
             return b''
         if command.startswith('cat > '):
@@ -81,11 +86,11 @@ class Controller:
             return say(digest(self.files[words[1]]) + '  x')
         if command.startswith('/sbin/mtd-block-write /dev/mtd'):
             number, offset = int(words[1][8:]), int(words[2])
-            assert number == 4, 'only kernel_b is ever written'
+            assert number == self.slot, 'only the package\'s slot is ever written'
             if offset == self.fail_at:
                 raise ValueError('program failed')
             at = offset // nand.PAGE * nand.RAW_PAGE
-            self.mtd[4][at:at + slot.RAW_BLOCK] = self.files[words[3]]
+            self.mtd[self.slot][at:at + slot.RAW_BLOCK] = self.files[words[3]]
             self.writes.append(offset)
             return b''
         raise AssertionError(command)
@@ -93,8 +98,8 @@ class Controller:
 
 @pytest.fixture
 def controller(monkeypatch, store):
-    def make(kernel_b, **options):
-        made = Controller(kernel_b, **options)
+    def make(kernel, **options):
+        made = Controller(kernel, **options)
         monkeypatch.setattr(unit, 'run', made.run)
         monkeypatch.setattr(kexec, 'clean_runtime', lambda: [])
         return made
@@ -103,23 +108,39 @@ def controller(monkeypatch, store):
 
 STOCK = b'\x5a' * RAW
 FIT = with_blocks(STOCK, {0: 0x11, 1: 0x22, 2: 0x33, BLOCKS - 1: 0xff})
-ECC = b'\x11' * nand.ERASE + b'\x22' * nand.ERASE + b'\x33' * nand.ERASE + b'\xff' * (slot.PARTITION['size'] - 3 * nand.ERASE)
+ECC = b'\x11' * nand.ERASE + b'\x22' * nand.ERASE + b'\x33' * nand.ERASE + b'\xff' * (SIZE - 3 * nand.ERASE)
 
 
-def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, controller):
-    path = package(tmp_path / 'install', STOCK, FIT, ECC)
-    unit_ = controller(STOCK, ecc_for={digest(FIT): ECC})
-    before = {n: bytes(unit_.mtd[n]) for n in (0, 2, 3)}
-    result = slot.write(path, 'install', say=lambda line: None)
-    assert bytes(unit_.mtd[4]) == FIT and unit_.writes == [0, nand.ERASE, 2 * nand.ERASE, (BLOCKS - 1) * nand.ERASE]
-    assert result['complete'] and result['protected_unchanged'] and all(bytes(unit_.mtd[n]) == before[n] for n in (0, 2, 3))
+@pytest.mark.parametrize('letter', ['a', 'b'])
+def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, controller, letter):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC, letter=letter)
+    unit_ = controller(STOCK, ecc_for={digest(FIT): ECC}, letter=letter)
+    written, name = slot.PARTITIONS[letter]['mtd'], slot.PARTITIONS[letter]['name']
+    others = [n for n in (0, 2, 3, 4) if n != written]
+    before = {n: bytes(unit_.mtd[n]) for n in others}
+    result = slot.write(path, 'install', letter, say=lambda line: None)
+    assert bytes(unit_.mtd[written]) == FIT and unit_.writes == [0, nand.ERASE, 2 * nand.ERASE, (BLOCKS - 1) * nand.ERASE]
+    assert result['complete'] and result['protected_unchanged'] and all(bytes(unit_.mtd[n]) == before[n] for n in others)
+    assert result['partition'] == name and set(slot.plan(path)['protected']) == {'boot', 'env', 'kernel_a', 'kernel_b'} - {name}
     assert result['corrected_bits'] == 3
-    assert slot.plan(path)['written']
+    assert slot.plan(path, letter=letter)['written']
+    assert sorted(p.name for p in next((slot.store() / 'slots').iterdir()).iterdir()) == [
+        f'{name}-after.raw', f'{name}-before.raw', 'manifest.json', 'result.json']
+
+
+def test_a_package_for_the_other_slot_is_refused_before_the_controller_is_asked(tmp_path, controller):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC, letter='a')
+    unit_ = controller(STOCK, letter='a')
+    with pytest.raises(ValueError, match='the package is for kernel_a, not for slot b'):
+        slot.write(path, 'install', 'b', say=lambda line: None)
+    with pytest.raises(ValueError, match='the package is for kernel_a, not for slot b'):
+        slot.plan(path, letter='b')
+    assert unit_.writes == []
 
 
 def test_restore_is_the_same_writer_on_another_package(tmp_path, controller):
-    path = package(tmp_path / 'restore', FIT, STOCK, b'\x5a' * slot.PARTITION['size'], operation='restore')
-    unit_ = controller(FIT, ecc_for={digest(STOCK): b'\x5a' * slot.PARTITION['size']})
+    path = package(tmp_path / 'restore', FIT, STOCK, b'\x5a' * SIZE, operation='restore')
+    unit_ = controller(FIT, ecc_for={digest(STOCK): b'\x5a' * SIZE})
     slot.write(path, 'restore', say=lambda line: None)
     assert bytes(unit_.mtd[4]) == STOCK
     with pytest.raises(ValueError, match='a package for restore, not install'):
@@ -134,10 +155,12 @@ def test_a_package_whose_actions_are_not_the_differing_blocks_is_refused(tmp_pat
     with pytest.raises(ValueError, match='not exactly the blocks that differ'):
         slot.read(path, 'install')
     manifest = json.loads((package(tmp_path / 'other', STOCK, FIT, ECC) / 'manifest.json').read_text())
-    manifest['partition'] = dict(manifest['partition'], name='kernel_a', mtd=3, nand_offset=0x500000)
-    (tmp_path / 'other' / 'manifest.json').write_text(json.dumps(manifest))
-    with pytest.raises(ValueError, match='not for kernel_b'):
-        slot.read(tmp_path / 'other', 'install')
+    # kernel_b's name on kernel_a's place, and a slot with a bad block: neither is a slot as the controller has them
+    for change in (dict(mtd=3, nand_offset=0x500000), dict(bad_blocks=1), dict(name='rootfs', mtd=5, nand_offset=0x1900000)):
+        manifest['partition'] = dict(slot.PARTITIONS['b'], **change)
+        (tmp_path / 'other' / 'manifest.json').write_text(json.dumps(manifest))
+        with pytest.raises(ValueError, match='not for a kernel slot'):
+            slot.read(tmp_path / 'other', 'install')
 
 
 def test_a_slot_that_differs_outside_the_packages_blocks_is_refused(tmp_path, controller):

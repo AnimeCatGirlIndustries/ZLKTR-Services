@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Kernel slot B delivery on an already leased emulator; only SSH routing changes.
+"""Kernel slot delivery on an already leased emulator; only SSH routing changes.
 
     uv run tests/emulator/slot.py --port P --out RESULT.json plan|install|restore PACKAGE
 
-The same production verbs as `xs kernel plan|install|restore b PACKAGE`, against the QEMU recovery image.
+The same production verbs as `xs kernel plan|install|restore a|b PACKAGE`, against the QEMU recovery image;
+the slot is the one the package names.
 The secondary restart after an install is tests/emulator/bootloader.py's `restart`.
 """
 import argparse
