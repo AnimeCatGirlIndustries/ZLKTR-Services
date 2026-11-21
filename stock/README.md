@@ -22,6 +22,11 @@ uv run python -m stock.build \
   --authorized-keys images/authorized_keys --out build/stock-observe-NAME
 ```
 
+The build's containers read this directory as the host has it, through Docker's file sharing, and a
+container started within seconds of an edit here has seen a file cut short (a compile failed on a
+source that was whole on the host). After editing the recipe, wait before a build, or compare a file's
+hash inside a container with the host's.
+
 The compiler is GCC 4.9.4 from kernel.org, with a hash-pinned archived MPFR
 library. A host make escaping fix allows incremental builds. The vendor GPU
 code is unchanged; its newer-compiler `maybe-uninitialized` warnings stay
