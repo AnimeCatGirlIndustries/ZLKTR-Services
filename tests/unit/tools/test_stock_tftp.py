@@ -20,7 +20,7 @@ def elf(span=0x7dbf14):
 def kernel():
     data = bytearray(3367208)
     data[:28] = struct.pack('<7I', *([0xe1a00000] * 7))
-    struct.pack_into('<I', data, 36, slotimg.ZIMAGE_MAGIC)
+    struct.pack_into('<3I', data, 36, slotimg.ZIMAGE_MAGIC, 0, len(data))
     return bytes(data)
 
 

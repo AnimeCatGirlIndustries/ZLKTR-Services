@@ -19,7 +19,6 @@ uv run python -m stock.build \
   --vendor PATH/TO/linux-3.0.101 --backup PATH/TO/nand-backup \
   --dropbear PATH/TO/static-arm-dropbear --strace PATH/TO/static-arm-strace \
   --settings PATH/TO/settings.tar --environment PATH/TO/environment.txt \
-  --cpuinfo PATH/TO/stock-cpuinfo.txt \
   --authorized-keys images/authorized_keys --out build/stock-observe-NAME
 ```
 
@@ -69,9 +68,34 @@ Network logging starts only once the Ethernet driver is usable; silence before
 that point still needs a serial console. This diagnostic profile brings up
 Ethernet early and is not a baseline for application timing. SSH remains last.
 
-There is no kexec route into these images: the 3.0 kernel needs ATAGs and a patched board entry that
-`xs load` does not make. The files and trace are in RAM (`/run/observe/`,
-`/sys/kernel/debug/tracing/trace`); copy both off before a power cycle.
+The files and trace are in RAM (`/run/observe/`, `/sys/kernel/debug/tracing/trace`); copy both off
+before a power cycle.
+
+## The shim: the same kernel for loader B and kexec
+
+Stock loader A starts a 3.0 kernel with the board's number and a tag list; loader B and kexec hand over
+a device tree instead. The build also writes `zImage-shim`: the unmodified `zImage` behind `shim.bin`
+(`shim.S`, `shim.c`, built by `build_shim.sh` in the same container). The shim is entered in the
+zImage's place with the tree in `r2`, writes the list stock loader A would (CORE, REVISION, MEM,
+CMDLINE, INITRD2, at 0x10000100) and enters the zImage with `r1` = 3980.
+
+| Tag | From |
+|---|---|
+| REVISION | computed as stock loader A computes it: the silicon's identity words and the XZ's board revision |
+| MEM | `/memory` |
+| INITRD2 | `/chosen/linux,initrd-start` and `-end`, where the loader put the root |
+| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it), or the word `xzii.utility.mac=` (`xs load` carries it over a kexec) |
+
+Nothing of a unit is in the image: the address arrives at boot, and loader A passes no serial tag. A
+tree that does not say enough gives no list, and the shim stays where it is. After loader B the
+watchdog it starts before its jump resets the unit within a minute; after a kexec the watchdog runs
+only if the kernel before had it open (xzii's supervisor opens it), and otherwise the unit stays
+there until a power cycle. The shim has a zImage header of its own with the kernel's sizes, so `zImage-shim`
+is a zImage to `kexec` and to `xs package`. `build_shim.sh` links it at two addresses and requires the
+same bytes: loader B runs it at 0x12000000, kexec at 0x10008000.
+
+`xs package` and `xs load` do not take a stock image yet: they have no profile for one. Until they do,
+the multi-image through stock loader A is the one route to the controller.
 
 Tracing is ftrace/kprobes/usbmon, not modern eBPF. `xz_observe:xz_bus` records
 up to 512 bytes per event; original and captured lengths expose truncation:

@@ -11,10 +11,10 @@ from pathlib import Path
 import struct
 import zlib
 
-from stock import slotimg
+from stock import shim, slotimg
 from stock.identity import image_id
 from stock.package import archive_files, sha
-from stock.tftp import MIB, UBOOT_ADDRESS, board_entry
+from stock.tftp import MIB, UBOOT_ADDRESS
 
 # beyond the unpacked kernel: its zero-initialised data (the rebuilt kernel's is 157 kB), and the
 # moved decompressor's own data, heap and stack
@@ -42,7 +42,7 @@ def shipped(partition):
 
 
 def pack(kernel, unpacked, root):
-    board_entry(kernel)
+    shim.zimage_length(kernel)
     moved_end = slotimg.KERNEL_ADDRESS + unpacked + BSS_ALLOWANCE + len(kernel) + DECOMPRESSOR_ALLOWANCE
     root_address = (max(moved_end, slotimg.LOAD_ADDRESS + 76 + len(kernel)) + MIB - 1) // MIB * MIB
     kernel_length = root_address - slotimg.LOAD_ADDRESS - 76

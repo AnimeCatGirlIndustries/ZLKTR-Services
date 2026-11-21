@@ -12,15 +12,15 @@ from pathlib import Path
 import struct
 import zlib
 
-from stock import slotimg
-from stock.package import archive_files, board_entry, kernel_reservation, sha
+from stock import shim, slotimg
+from stock.package import archive_files, kernel_reservation, sha
 
 MIB = 1024 * 1024
 UBOOT_ADDRESS = 0x17800000
 
 
 def pack(kernel, root, elf):
-    board_entry(kernel)  # Validate the ordinary, unadapted ARM zImage header.
+    shim.zimage_length(kernel)  # the ordinary zImage: loader A supplies the board's number and the tags
     span, _ = kernel_reservation(elf)
     # The 3.0 decompressor relocates itself beyond the unpacked kernel. Cover
     # the complete ELF extent, compressed image, heap/stack and alignment.
