@@ -86,6 +86,13 @@ CMDLINE, INITRD2, at 0x10000100) and enters the zImage with `r1` = 3980.
 | INITRD2 | `/chosen/linux,initrd-start` and `-end`, where the loader put the root |
 | CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it), or the word `xzii.utility.mac=` (`xs load` carries it over a kexec) |
 
+Loader B starts the SoC's watchdog before it jumps and our kernel leaves it running at a kexec; it
+cannot be stopped, and the 3.0 driver services it only while its device is open. So the first thing
+every root's `/init` runs is `watchdog.sh`: on those two routes (the command line names its source,
+`xzii.source=`) it starts BusyBox's `watchdog` on the device; after stock loader A it does nothing, and
+the watchdog stays off. A root that hangs, or the factory's own shutdown, then ends in a reset back to
+stock loader A within a minute.
+
 Nothing of a unit is in the image: the address arrives at boot, and loader A passes no serial tag. A
 tree that does not say enough gives no list, and the shim stays where it is. After loader B the
 watchdog it starts before its jump resets the unit within a minute; after a kexec the watchdog runs

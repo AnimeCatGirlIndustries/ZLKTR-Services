@@ -74,3 +74,36 @@ def test_ssh_waits_for_both_application_script_and_capture(tmp_path, first):
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=5)
+
+
+@pytest.mark.parametrize('line, fed', [
+    ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init xzii.image=0123456789ab xzii.source=tftp', True),
+    ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init xzii.utility.mac=02:11:22:33:44:55 xzii.source=kexec', True),
+    ('xzii.source=tftp', True),
+    # stock loader A's line: its watchdog is off, and opening the device would start it
+    ('console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3', False),
+    ('console=ttymxc0,115200 notxzii.source=tftp', False),
+])
+def test_watchdog_is_fed_only_where_a_loader_left_it_running(tmp_path, line, fed):
+    commands = tmp_path / 'bin'
+    commands.mkdir()
+    log = tmp_path / 'log'
+    for name in ('mount', 'umount', 'mknod', 'watchdog'):
+        target = commands / name
+        target.write_text(f'#!/bin/sh\necho {name} "$@" >> {shlex.quote(str(log))}\n')
+        target.chmod(0o755)
+    cmdline = tmp_path / 'cmdline'
+    cmdline.write_text(line + '\n')
+    source = (Path(__file__).resolve().parents[3] / 'stock/watchdog.sh').read_text()
+    for old, new in [('export PATH=/usr/sbin:/usr/bin:/sbin:/bin\n', ''), ('/proc/cmdline', str(cmdline)),
+                     ('/dev/watchdog', str(tmp_path / 'watchdog-device'))]:
+        assert old in source
+        source = source.replace(old, new)
+    env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH'])
+    result = subprocess.run(['sh', '-c', source], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    device = tmp_path / 'watchdog-device'
+    expected = ['mount -t proc proc /proc', 'umount /proc']
+    if fed:
+        expected += [f'mknod {device} c 10 130', f'watchdog -T 60 -t 10 {device}']
+    assert log.read_text().splitlines() == expected

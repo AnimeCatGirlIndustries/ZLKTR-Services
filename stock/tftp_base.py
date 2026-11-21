@@ -33,6 +33,8 @@ def main():
     recipe = Path(__file__).parent
     if files.get('etc/rc.d/init.d/observe-early') != (recipe / 'early-base.sh').read_bytes():
         parser.error('root has a stale or missing early step')
+    if files.get('usr/sbin/observe-watchdog') != (recipe / 'watchdog.sh').read_bytes():
+        parser.error('root has a stale or missing watchdog step')
     rc = files['etc/rc.d/rc.conf'].decode()
     if 'observe-early' not in rc.split('cfg_services="')[1].split('"')[0]:
         parser.error('the early step is not in the list rcS runs')
