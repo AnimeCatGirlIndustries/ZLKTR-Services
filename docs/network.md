@@ -7,7 +7,7 @@ controller names an address.
 |---|---|---|
 | Router | Static | DHCP for every device. Its DHCP answer to the controller names this computer as the boot server and `xdj/boot.img` as the file, which the stock loader A fetches; loader B asks for `xdj/boot.itb` by name. Resolves the names of its DHCP clients: the controller is `xdj-xz`. |
 | This computer | Reserved on the router | Runs `xs serve`, the TFTP server (UDP 69), on its Wi-Fi. |
-| Relay | From the router | An OpenWrt router whose wired ports carry the network to the controller's Ethernet. Nothing of this project runs on it. |
+| Relay | From the router | An OpenWrt router whose wired ports carry the network to the controller's Ethernet; its own link to the router is wireless (a client interface beside its access points). So only the relay-to-controller hop is wired, and a timing measured from this computer crosses two wireless hops. Nothing of this project runs on it. |
 | Controller | By DHCP | At power-on its boot loader asks DHCP and fetches the file the answer names; the image it starts asks DHCP again for its own address. |
 
 ## Reaching the controller
