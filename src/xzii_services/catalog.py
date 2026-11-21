@@ -185,6 +185,17 @@ def select(name, unchecked=False):
     return boot, before
 
 
+def clear(boot):
+    """Serve nothing under a boot name from the next request: its loader's fetch then fails at once
+    (loader B then boots from its NAND slot). Returns the image selected before, or None."""
+    if boot not in LOADERS:
+        raise Refused(f'{boot} is not a name a boot loader asks for: {", ".join(LOADERS)}')
+    with _change() as catalog:
+        before = catalog['selected'].pop(boot, None)
+    journal.record('select cleared', boot=boot, before=before)
+    return before
+
+
 def selected(boot):
     """(name, path) of the image selected for a boot name, or None when there is none or its file is gone."""
     catalog = read()

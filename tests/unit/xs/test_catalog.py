@@ -116,3 +116,13 @@ def test_the_tftp_tree_is_what_the_server_gives(tmp_path, store):
     assert 'not empty' in xs('export-tftp', str(out)).stderr
     (store / 'images' / 'trial' / 'boot.img').write_bytes(b'tampered')
     assert 'not the file that was added' in xs('export-tftp', str(tmp_path / 'other')).stderr
+
+
+def test_a_boot_name_can_serve_nothing(tmp_path, store):
+    xs('image', 'add', 'trial', image(tmp_path, 'b.itb', FIT + b'a fit'), '--check', 'x')
+    xs('select', 'trial')
+    cleared = xs('select', '--clear', 'xdj/boot.itb')
+    assert cleared.returncode == 0 and 'was trial' in cleared.stdout and catalog.selected('xdj/boot.itb') is None
+    assert 'xdj/boot.itb: nothing' in xs('list').stdout
+    assert xs('image', 'remove', 'trial').returncode == 0          # no longer selected
+    assert 'not a name a boot loader asks for' in xs('select', '--clear', 'xdj/other').stderr

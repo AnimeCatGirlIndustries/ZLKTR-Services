@@ -127,6 +127,10 @@ def list_images(args):
 
 
 def select(args):
+    if args.clear:
+        before = catalog.clear(args.name)
+        print(f'{args.name}: nothing (was {before or "nothing"}); {catalog.LOADERS[args.name]} finds no file at its next boot')
+        return 0
     boot, before = catalog.select(args.name, unchecked=args.unchecked)
     print(f'{boot}: {args.name} (was {before or "nothing"}); {catalog.LOADERS[boot]} fetches it at its next boot')
     return 0
@@ -344,8 +348,9 @@ def parser():
     listed.set_defaults(action=list_images)
 
     chosen = groups.add_parser('select', help='the image the controller boots at its next power-on')
-    chosen.add_argument('name')
+    chosen.add_argument('name', help='an image; with --clear, a boot name (xdj/boot.img or xdj/boot.itb)')
     chosen.add_argument('--unchecked', action='store_true', help='select an image with no check recorded; the journal shows it')
+    chosen.add_argument('--clear', action='store_true', help='serve nothing under that boot name: its loader finds no file')
     chosen.set_defaults(action=select)
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
