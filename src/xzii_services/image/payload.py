@@ -10,6 +10,10 @@ import struct
 from . import fdt, uimage
 from .fdt import require
 
+# The word a stock 3.0 image's tree marks itself with (stock/carrier.dts). It has a value: a bare word
+# would be handed to the stock init as an argument.
+STOCK = 'xzii.profile=stock'
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -93,7 +97,8 @@ def inspect(data):
     words = boot_words(args)
     target = 'emulator' if any(b'virtio,mmio\0' in board.get(n, p) for n, p in board.props if p == 'compatible') else 'hardware'
     require(('emu' in words) == (target == 'emulator'), 'DTB and bootargs targets differ')
-    profile = 'diagnostic' if 'rdinit=/bin/sh' in words else 'recovery' if 'recovery' in words else 'utility' if 'dev' in words else 'release'
+    profile = ('stock' if STOCK in words else 'diagnostic' if 'rdinit=/bin/sh' in words else 'recovery' if 'recovery' in words
+               else 'utility' if 'dev' in words else 'release')
     ids = [w.partition('=')[2] for w in words if w.startswith('xzii.image=')]
     require(len(ids) == 1 and re.fullmatch('[0-9a-f]{12,64}', ids[0]), 'payload needs one xzii.image identity')
     return Payload(data, format_, parts, components, args, target, profile, ids[0])

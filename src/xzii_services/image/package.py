@@ -18,14 +18,16 @@ FIT_ADDRESS = 0x18000000
 
 
 def kernel_memory_size(path):
+    """From the kernel's first byte to _end. The first byte is the lower of _text and _stext: _text on
+    the modern kernels, _stext on the stock 3.0 one, whose _text follows its init sections."""
     symbols = {}
     for line in Path(path).read_text().splitlines():
         words = line.split()
-        if len(words) == 3 and words[2] in ('_text', '_end'):
+        if len(words) == 3 and words[2] in ('_text', '_stext', '_end'):
             require(words[2] not in symbols, 'duplicate kernel boundary symbol')
             symbols[words[2]] = int(words[0], 16)
-    require(set(symbols) == {'_text', '_end'}, 'System.map lacks _text/_end')
-    size = symbols['_end'] - symbols['_text']
+    require(set(symbols) == {'_text', '_stext', '_end'}, 'System.map lacks _text/_stext/_end')
+    size = symbols['_end'] - min(symbols['_text'], symbols['_stext'])
     require(0 < size <= 0x1ff8000, 'kernel including BSS exceeds its reservation')
     return size
 
@@ -38,7 +40,9 @@ def load_spec(path):
     require('bootargs' not in data, "the command line is the input tree's /chosen/bootargs, its one home: remove bootargs from the spec")
     require(set(data) == {'schema', 'format', 'profile', 'target', 'kernel_release', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
     require(data['schema'] == 2 and data['format'] in ('fit', 'legacy') and data['target'] in ('emulator', 'hardware'), 'unsupported package schema/format/target')
-    require(data['profile'] in ('recovery', 'utility', 'release', 'diagnostic'), 'unknown profile')
+    require(data['profile'] in ('recovery', 'utility', 'release', 'diagnostic', 'stock'), 'unknown profile')
+    # Stock loader A starts a stock kernel with tags, not a tree: its multi-image is stock/tftp.py's.
+    require(data['profile'] != 'stock' or data['format'] == 'fit', 'a stock image is packaged as a FIT; stock loader A takes the multi-image stock/tftp.py makes')
     require(isinstance(data['provenance'], str) and data['provenance'], 'describe input build provenance')
     require(isinstance(data['kernel_release'], str) and re.fullmatch('[A-Za-z0-9_.+-]+', data['kernel_release']), 'invalid kernel release')
     require(set(data['inputs']) == {'kernel', 'dtb', 'initrd', 'system_map'}, 'spec needs kernel, dtb, initrd and system_map')
@@ -68,6 +72,7 @@ def load_spec(path):
     require(('recovery' in words) == (data['profile'] == 'recovery'), "the tree's recovery word disagrees with the profile")
     require(('dev' in words) == (data['profile'] in ('utility', 'diagnostic')), "the tree's dev word disagrees with the profile")
     require(('rdinit=/bin/sh' in words) == (data['profile'] == 'diagnostic'), 'the diagnostic profile needs a tree with rdinit=/bin/sh')
+    require((payload.STOCK in words) == (data['profile'] == 'stock'), f"the tree's {payload.STOCK} word disagrees with the profile")
     if data['profile'] != 'diagnostic':
         require('rdinit=/init' in words, 'normal profiles need a tree with rdinit=/init')
     require(artifacts['initrd'].read_bytes().startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')

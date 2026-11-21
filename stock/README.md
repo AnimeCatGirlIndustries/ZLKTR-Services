@@ -101,8 +101,23 @@ there until a power cycle. The shim has a zImage header of its own with the kern
 is a zImage to `kexec` and to `xs package`. `build_shim.sh` links it at two addresses and requires the
 same bytes: loader B runs it at 0x12000000, kexec at 0x10008000.
 
-`xs package` and `xs load` do not take a stock image yet: they have no profile for one. Until they do,
-the multi-image through stock loader A is the one route to the controller.
+The tree such an image is packaged with is `carrier.dts`, compiled by the host's `dtc` into the build
+as `carrier.dtb`. It describes no board: it holds the command line (its one home: the line the stock
+kernel runs with from NAND on the unit, less `fec_mac=`, which the shim adds, and `mtdparts=`, which
+these kernels have no flash driver to read; and `xzii.profile=stock`), `/memory`, and the `ethernet0`
+alias with its node for loader B to write the address to.
+
+The build writes `package.toml`, the `xs package` spec for its files (profile `stock`, a FIT):
+
+```sh
+uv run xs package build/stock-observe-NAME/package.toml --out build/stock-observe-NAME-fit
+uv run xs load build/stock-observe-NAME-fit --plan
+```
+
+The FIT is for loader B over TFTP (never a NAND slot: the root alone is about 30 MB) and `xs load`
+unpacks it for kexec. Neither has started a 3.0 kernel yet, on the emulator or on the controller: until
+one has, the multi-image through stock loader A is the one proven route. `xs load` waits 180 s for an
+image to answer by name, and the observation root opens SSH only after its capture window.
 
 Tracing is ftrace/kprobes/usbmon, not modern eBPF. `xz_observe:xz_bus` records
 up to 512 bytes per event; original and captured lengths expose truncation:

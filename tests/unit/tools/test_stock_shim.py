@@ -15,14 +15,15 @@ import subprocess
 import pytest
 
 from stock import shim, slotimg
-from stock.package import kernel_memory
-from xzii_services.image import legacy
+from stock.package import carrier_tree, kernel_memory, package_spec
+from xzii_services.delivery import kexec
+from xzii_services.image import legacy, package, payload
 
 RECIPE = Path(shim.__file__).parent
 CORE, MEM, REVISION, CMDLINE, INITRD2 = 0x54410001, 0x54410002, 0x54410007, 0x54410009, 0x54420005
 NOT_A_TREE, NO_MEMORY, NO_COMMAND_LINE, BAD_ROOT_RANGE, COMMAND_LINE_TOO_LONG, NO_ROOM = range(1, 7)
 XZ = 0x63715  # what the stock kernel reports on a unit: DIGPROG 0x00630005, the XZ's board revision
-STOCK = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 xzii.profile=stock rdinit=/init'
+STOCK = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
 ADDRESS = bytes.fromhex('021122334455')  # a locally administered address, no unit's
 
 
@@ -313,3 +314,52 @@ def test_the_sources_agree_on_the_layout():
     assert f'-eq {shim.SIZE}' in (RECIPE / 'build_shim.sh').read_text()
     for at, what in [(slotimg.ZIMAGE_END_AT, 'its end'), (shim.LENGTH_WORD_AT, 'where the image holds'), (shim.BSS_AT, "the kernel's bss")]:
         assert f'.word\t0\t\t\t@ {at:#x}: {what}' in source
+
+
+def carrier_as_loader_b_leaves_it(tmp_path, line):
+    """The real carrier tree after what loader B does to it, done here by fdtput: the command line with
+    its source, the root's place, the Ethernet address on the node the alias names."""
+    blob, _ = carrier_tree()
+    path = tmp_path / 'carrier.dtb'
+    path.write_bytes(blob)
+    for arguments in (['-t', 's', str(path), '/chosen', 'bootargs', line],
+                      ['-t', 'x', str(path), '/chosen', 'linux,initrd-start', '1e000000'],
+                      ['-t', 'x', str(path), '/chosen', 'linux,initrd-end', '1fc5a000'],
+                      ['-t', 'bx', str(path), '/ethernet@2188000', 'local-mac-address', *ADDRESS.hex(' ').split()]):
+        subprocess.run(['fdtput', *arguments], check=True)
+    return path.read_bytes()
+
+
+def test_the_carrier_tree_through_the_shim(lib, tmp_path):
+    blob, _ = carrier_tree()
+    line = package.fdt.Tree(blob).string('/chosen', 'bootargs')
+    assert line == STOCK and 'fec_mac' not in line and 'mtdparts' not in line
+    # as packaged, with no loader's hand on it: no root, no address
+    assert tags(lib, blob) == expected(line, root=None)
+    # loader B
+    delivered = line + ' xzii.image=0123456789ab xzii.source=tftp'
+    assert tags(lib, carrier_as_loader_b_leaves_it(tmp_path, delivered)) == expected(delivered + ' fec_mac=02:11:22:33:44:55')
+    # kexec: xs load's line, the tree's address left zero
+    carried = kexec.command_line((line + ' xzii.image=0123456789ab').split(), 'console=ttymxc0,115200 dev xzii.utility.mac=02:aa:bb:33:44:55 rdinit=/init')
+    path = tmp_path / 'kexec.dtb'
+    path.write_bytes(blob)
+    subprocess.run(['fdtput', '-t', 's', str(path), '/chosen', 'bootargs', carried], check=True)
+    assert tags(lib, path.read_bytes()) == expected(carried + ' fec_mac=02:aa:bb:33:44:55', root=None)
+
+
+def test_a_stock_build_packages_as_a_stock_fit(tmp_path):
+    """The files a stock build leaves and the spec it writes, through `xs package`."""
+    kernel = shim.wrap(fake_shim(), fake_kernel(), 2 * shim.MIB + 0x26000)
+    files = {'zImage-shim': kernel, 'carrier.dtb': carrier_tree()[0], 'initramfs.cpio.gz': gzip.compress(b'root', mtime=0),
+             'System.map': f'80008000 T _stext\n800a9000 T _text\n{0x80008000 + 2 * shim.MIB + 0x26000:08x} B _end\n'.encode()}
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
+    spec = tmp_path / 'package.toml'
+    spec.write_text(package_spec('3.0.101-xz-observe', 'a test', {name: payload.digest(data) for name, data in files.items()}))
+    record = package.package(spec, tmp_path / 'out')
+    item, _ = payload.read(tmp_path / 'out')
+    assert (item.profile, item.format, item.target) == ('stock', 'fit', 'hardware')
+    assert item.parts['kernel'] == kernel and record['inputs']['kernel_release'] == '3.0.101-xz-observe'
+    assert item.bootargs.split()[-1] == 'xzii.image=' + item.image_id
+    with pytest.raises(ValueError, match='cannot be written'):
+        package_spec('3.0.101 observe', 'a test', {})

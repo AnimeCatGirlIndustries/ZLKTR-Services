@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/* The tree a stock 3.0 image is packaged with for loader B and kexec. It describes no board: the
+ * 3.0 kernel has its board file. It carries what the shim (shim.c) turns into the tags that kernel
+ * is started with, and what a loader fills in on the way:
+ *
+ *   /chosen/bootargs        the command line, this file its one home; packaging adds xzii.image=,
+ *                           delivery xzii.source=. The words are the line the stock kernel runs
+ *                           with from NAND on the unit, in its order, less two: fec_mac= (the shim
+ *                           adds the unit's) and mtdparts= (these kernels have no flash driver to
+ *                           read it, and its brackets are not words `xs package` takes). rootwait
+ *                           is the kernel's own word and is not handed to init
+ *   /chosen linux,initrd-*  where the loader put the root
+ *   /memory                 loader B rewrites it; kexec leaves it
+ *   ethernet0               the node loader B writes the unit's Ethernet address to
+ *
+ * Nothing of a unit is in it. The root compatible is what `xs package` knows the controller by.
+ */
+/dts-v1/;
+
+/ {
+	compatible = "pioneerdj,xdj-xz";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		bootargs = "console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init";
+	};
+
+	aliases {
+		ethernet0 = &fec;
+	};
+
+	/* named as U-Boot names the node it writes, so there is one */
+	memory {
+		device_type = "memory";
+		reg = <0x10000000 0x40000000>;
+	};
+
+	fec: ethernet@2188000 {
+		reg = <0x02188000 0x4000>;
+		local-mac-address = [00 00 00 00 00 00];
+	};
+};

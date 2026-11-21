@@ -38,18 +38,21 @@ The TOML spec is version 2. Unknown fields and ambiguous command lines fail:
 |---|---|
 | `schema = 2` | Input contract version |
 | `format` | `fit` for modern U-Boot; `legacy` for stock U-Boot's multi-image |
-| `profile` | `recovery`, `utility`, `release`, or `diagnostic` |
+| `profile` | `recovery`, `utility`, `release`, `diagnostic`, or `stock` (the vendor's 3.0 kernel behind its shim: [stock/README.md](../stock/README.md)) |
 | `target` | `hardware` or `emulator`; must agree with the DTB and `emu` word |
 | `kernel_release` | Expected Linux release; emulator acceptance checks it |
 | `provenance` | Producer revision, changes and build evidence |
-| `inputs.kernel`, `.dtb`, `.initrd`, `.system_map` | Each has `path` relative to the spec and an exact `sha256` |
+| `inputs.kernel`, `.dtb`, `.initrd`, `.system_map` | Each has `path` relative to the spec and an exact `sha256`. The map bounds the kernel from the lower of `_text` and `_stext` to `_end`, and that must be the memory the zImage's size table states |
 
 The command line has one home: the input tree's `/chosen/bootargs`, as the kernel project builds it.
 A spec that still names `bootargs` is refused. The tree's words must be literal, with `console` and
 `rdinit`, and no shell syntax, duplicate keys, image identity or delivery source.
 `recovery` requires the `recovery` word and `/init`; `utility` requires `dev` and
 `/init`; `release` uses `/init` without either word. `diagnostic` uses the utility
-root with `dev` and `rdinit=/bin/sh`. The emulator additionally requires `emu`.
+root with `dev` and `rdinit=/bin/sh`. `stock` requires `xzii.profile=stock` (a word with a value: a bare
+word would reach the stock init as an argument), `/init`, none of the supervisor's words, and the FIT
+format: stock loader A takes tags, not a tree, and its multi-image is `stock/tftp.py`'s. The emulator
+additionally requires `emu`.
 The supervisor reads these words from `/proc/cmdline`.
 
 Identity covers the input hashes (the tree's command line with them), format, target, profile and release.

@@ -6,6 +6,8 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
+import shutil
 import struct
 import subprocess
 
@@ -57,9 +59,31 @@ def kernel_memory(system_map):
     return size
 
 
+def carrier_tree(dtc='dtc'):
+    """carrier.dts compiled: (the blob, the dtc that made it). The tree a stock image is packaged with."""
+    tool = shutil.which(dtc)
+    if not tool:
+        raise SystemExit('the carrier tree needs dtc, as xs package does')
+    # its /memory has no unit address, as U-Boot names the node it rewrites
+    blob = subprocess.run([tool, '-I', 'dts', '-O', 'dtb', '-W', 'no-unit_address_vs_reg', str(Path(__file__).parent / 'carrier.dts')],
+                          capture_output=True, check=True).stdout
+    return blob, str(Path(tool).resolve())
+
+
+def package_spec(release, provenance, inputs):
+    """The `xs package` spec for a stock build's files: a FIT for loader B, and what `xs load` takes."""
+    if not re.fullmatch('[A-Za-z0-9_.+-]+', release) or '"' in provenance or '\n' in provenance:
+        raise ValueError('release or provenance cannot be written in a spec')
+    text = f'schema = 2\nformat = "fit"\nprofile = "stock"\ntarget = "hardware"\nkernel_release = "{release}"\nprovenance = "{provenance}"\n'
+    for role, name in (('kernel', 'zImage-shim'), ('dtb', 'carrier.dtb'), ('initrd', 'initramfs.cpio.gz'), ('system_map', 'System.map')):
+        text += f'\n[inputs.{role}]\npath = "{name}"\nsha256 = "{inputs[name]}"\n'
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, required=True)
+    parser.add_argument('--dtc', default='dtc')
     args = parser.parse_args()
     build = args.build
     kernel = (build / 'zImage').read_bytes()
@@ -74,6 +98,8 @@ def main():
     # For loader B and kexec, which hand over a device tree: the same zImage behind the shim.
     memory = kernel_memory((build / 'System.map').read_text())
     (build / 'zImage-shim').write_bytes(shim.wrap((build / 'shim.bin').read_bytes(), kernel, memory))
+    tree, dtc = carrier_tree(args.dtc)
+    (build / 'carrier.dtb').write_bytes(tree)
     manifest = {
         'profile': 'xz-stock-observe-v1', 'image': image_id(kernel, b'', root),
         'memory_base': 0x10000000, 'memory_bytes': 0x40000000,
@@ -83,9 +109,10 @@ def main():
         'compiler': (build / 'compiler.txt').read_text().splitlines()[0],
         'kernel_release': next((build / 'modules/lib/modules').iterdir()).name,
         'root_inputs': json.loads((build / 'root-inputs.json').read_text()),
+        'tools': {'dtc': {'path': dtc, 'sha256': sha(Path(dtc).read_bytes())}},
         'files': {}, 'recipe': {},
     }
-    for name in ('zImage', 'shim.bin', 'zImage-shim', 'initramfs.cpio.gz', 'kernel.config',
+    for name in ('zImage', 'shim.bin', 'zImage-shim', 'carrier.dtb', 'initramfs.cpio.gz', 'kernel.config',
                  'instrumentation.patch', 'build-compat.patch', 'Module.symvers', 'System.map', 'vmlinux'):
         data = (build / name).read_bytes()
         manifest['files'][name] = {'bytes': len(data), 'sha256': sha(data)}
@@ -93,6 +120,9 @@ def main():
         if path.is_file():
             manifest['recipe'][path.name] = sha(path.read_bytes())
     (build / 'stock-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (build / 'package.toml').write_text(package_spec(
+        manifest['kernel_release'], f"stock.build at {manifest['source_commit']}, root {(build / 'root-build-id').read_text().strip()}",
+        {name: record['sha256'] for name, record in manifest['files'].items()}))
     print(f'Stock observation image {manifest["image"]}: kernel {len(kernel)} B, root {len(root)} B')
 
 

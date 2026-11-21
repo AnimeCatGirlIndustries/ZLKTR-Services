@@ -9,12 +9,17 @@ from test_legacy import zimage
 from xzii_services.delivery import kexec
 from xzii_services.image import fdt, package, payload, uimage
 
+MODERN_MAP = b'c0008000 T _text\nc00081c0 T _stext\nc0110000 B _end\n'
+# the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
+STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
+STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
 
-def spec_at(path, format_='fit', args='console=ttymxc0,115200 recovery rdinit=/init'):
+
+def spec_at(path, format_='fit', args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP):
     source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "' + args + '"; }; };'
     dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
-    parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=b'c0008000 T _text\nc0110000 B _end\n')
-    text = f'schema = 2\nformat = "{format_}"\nprofile = "recovery"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
+    parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=system_map)
+    text = f'schema = 2\nformat = "{format_}"\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
     for name, data in parts.items():
         (path / (name + '.bin')).write_bytes(data)
         text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{payload.digest(data)}"\n'
@@ -105,11 +110,38 @@ def test_manifest_cannot_redirect_or_contradict_payload(tmp_path):
 
 def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path):
     path = tmp_path / 'System.map'
-    for text in ('c0008000 T _text\n', 'c0008000 T _text\nc0010000 T _text\nc0020000 B _end\n',
-                 'c0008000 T _text\nc3000000 B _end\n'):
+    for text in ('c0008000 T _text\n', 'c0008000 T _text\nc0020000 B _end\n', 'c0008000 T _stext\nc0020000 B _end\n',
+                 'c0008000 T _text\nc0008000 T _stext\nc0010000 T _text\nc0020000 B _end\n',
+                 'c0008000 T _text\nc0008000 T _stext\nc3000000 B _end\n'):
         path.write_text(text)
         with pytest.raises(ValueError):
             package.kernel_memory_size(path)
+    # the kernel's first byte is the lower of the two, whichever kernel it is
+    path.write_bytes(MODERN_MAP)
+    assert package.kernel_memory_size(path) == 0x108000
+    path.write_bytes(STOCK_MAP)
+    assert package.kernel_memory_size(path) == 0x108000
+
+
+def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path):
+    spec = spec_at(tmp_path, args=STOCK_ARGS, profile='stock', system_map=STOCK_MAP)
+    record = package.package(spec, tmp_path / 'package')
+    item, _ = payload.read(tmp_path / 'package')
+    assert item.profile == record['profile'] == 'stock' and item.format == 'fit' and item.target == 'hardware'
+    assert item.bootargs == STOCK_ARGS + ' xzii.image=' + item.image_id
+    # over a kexec the address is carried and the source named, as for any image
+    line = kexec.command_line(item.bootargs.split(), 'console=ttymxc0,115200 dev xzii.utility.mac=02:11:22:33:44:55 rdinit=/init')
+    assert line == item.bootargs + ' xzii.utility.mac=02:11:22:33:44:55 xzii.source=kexec'
+    for n, (args, profile, format_) in enumerate([
+            (STOCK_ARGS, 'recovery', 'fit'),                                      # the word without the profile
+            (STOCK_ARGS.replace(' xzii.profile=stock', ''), 'stock', 'fit'),      # the profile without the word
+            (STOCK_ARGS.replace('isolcpus=3', 'dev'), 'stock', 'fit'),            # a supervisor's word
+            (STOCK_ARGS.replace('rdinit=/init', 'rdinit=/bin/sh'), 'stock', 'fit'),
+            (STOCK_ARGS, 'stock', 'legacy')]):                                    # loader A takes tags, not a tree
+        bad = tmp_path / f'bad-{n}'
+        bad.mkdir()
+        with pytest.raises(ValueError):
+            package.load_spec(spec_at(bad, format_, args=args, profile=profile, system_map=STOCK_MAP))
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
@@ -158,7 +190,7 @@ def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatc
 
 def test_map_from_another_kernel_is_refused(tmp_path):
     spec = spec_at(tmp_path)
-    data = b'c0008000 T _text\nc0208000 B _end\n'
+    data = b'c0008000 T _text\nc00081c0 T _stext\nc0208000 B _end\n'
     old = payload.digest((tmp_path / 'system_map.bin').read_bytes())
     (tmp_path / 'system_map.bin').write_bytes(data)
     spec.write_text(spec.read_text().replace(old, payload.digest(data)))
