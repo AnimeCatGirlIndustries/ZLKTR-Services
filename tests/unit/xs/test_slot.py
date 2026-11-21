@@ -45,7 +45,7 @@ class Controller:
         sizes = {0: nand.BOOT_SIZE, 2: nand.ENV_SIZE, 3: slot.PARTITION['size'], 4: slot.PARTITION['size']}
         self.mtd = {n: bytearray(bytes([n]) * (size // nand.PAGE * nand.RAW_PAGE)) for n, size in sizes.items()}
         self.mtd[4] = bytearray(kernel_b)
-        self.files, self.writes, self.ecc_for, self.fail_at = {}, [], ecc_for or {}, fail_at
+        self.files, self.writes, self.ecc_for, self.fail_at, self.reads = {}, [], ecc_for or {}, fail_at, 0
 
     def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
         say = lambda text: (text + '\n').encode()  # noqa: E731
@@ -63,8 +63,9 @@ class Controller:
             return say('mtd-block-write v1')
         if command.startswith('i=0; while pidof'):
             return say('done')
-        if command == 'cat /sys/class/mtd/mtd0/ecc_failures':
-            return say('0')
+        if command == 'cat /sys/class/mtd/mtd4/ecc_failures /sys/class/mtd/mtd4/corrected_bits':
+            self.reads += 1
+            return say(f'0 {3 * (self.reads // 2)}')
         if command.startswith('busybox nanddump -n -o'):
             offset, size, number = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), int(words[-1][8])
             at = offset // nand.PAGE * nand.RAW_PAGE
@@ -112,6 +113,7 @@ def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, c
     result = slot.write(path, 'install', say=lambda line: None)
     assert bytes(unit_.mtd[4]) == FIT and unit_.writes == [0, nand.ERASE, 2 * nand.ERASE, (BLOCKS - 1) * nand.ERASE]
     assert result['complete'] and result['protected_unchanged'] and all(bytes(unit_.mtd[n]) == before[n] for n in (0, 2, 3))
+    assert result['corrected_bits'] == 3
     assert slot.plan(path)['written']
 
 

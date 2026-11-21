@@ -19,7 +19,7 @@ import time
 
 from xzii_services import unit
 from xzii_services.delivery import kexec
-from xzii_services.delivery.bootloader import CAPTURED, WRITER, WRITER_SECONDS, ecc_failures, geometry, raw, writer_done
+from xzii_services.delivery.bootloader import CAPTURED, WRITER, WRITER_SECONDS, geometry, raw, writer_done
 from xzii_services.image.fdt import require
 from xzii_services.image.nand import ERASE, PAGE, RAW_PAGE
 from xzii_services.image.payload import digest
@@ -74,6 +74,13 @@ def read(path, operation):
     differing = [offset for offset in range(0, PARTITION['size'], ERASE) if block(files['before'], offset) != block(files['after'], offset)]
     require(differing == offsets, 'the actions are not exactly the blocks that differ between before and after')
     return files, manifest
+
+
+def ecc_counts():
+    """(uncorrectable, corrected bits) of kernel_b's own reads: mtdcore keeps a count per partition."""
+    failures, corrected = unit.text(f"cat /sys/class/mtd/mtd{PARTITION['mtd']}/ecc_failures "
+                                    f"/sys/class/mtd/mtd{PARTITION['mtd']}/corrected_bits").split()
+    return int(failures), int(corrected)
 
 
 def protected():
@@ -144,9 +151,11 @@ def write(path, operation, say=print):
             unit.run(f"/sbin/{WRITER} /dev/mtd{PARTITION['mtd']} {offset} {STAGE}/block-{offset:x}.raw", timeout=WRITER_SECONDS)
             require(digest(raw(PARTITION['mtd'], ERASE, offset)) == step['after_sha256'], f'raw read-back differs at {offset:#x}')
             completed.append(offset)
-        failures = ecc_failures()
+        failures, corrected = ecc_counts()
         seen = unit.run(f"busybox nanddump --bb=padbad -l {PARTITION['size']} /dev/mtd{PARTITION['mtd']}ro", timeout=180)
-        require(seen == files['ecc'] and ecc_failures() == failures, 'kernel_b does not read back through ECC as the package says')
+        failures_after, corrected_after = ecc_counts()
+        result['corrected_bits'] = corrected_after - corrected       # a record: the stock copy's own cells, say
+        require(seen == files['ecc'] and failures_after == failures, 'kernel_b does not read back through ECC as the package says')
         say(f'kernel_b written: {len(completed)} erase blocks, read back raw and through ECC.')
     except BaseException as error:
         failure = error
@@ -157,12 +166,12 @@ def write(path, operation, say=print):
             after = raw(PARTITION['mtd'], PARTITION['size'])
             (saved / 'kernel_b-after.raw').write_bytes(after)
             held = protected()
-            result = dict(completed=completed, after_sha256=digest(after), complete=after == files['after'],
-                          protected_unchanged=held == review['protected'])
+            result |= dict(completed=completed, after_sha256=digest(after), complete=after == files['after'],
+                           protected_unchanged=held == review['protected'])
         except Exception as late:
             if failure is None:
                 raise
-            result = dict(completed=completed, readback_error=str(late))
+            result |= dict(completed=completed, readback_error=str(late))
         if failure is not None:
             result['error'] = str(failure)
         (saved / 'result.json').write_text(json.dumps(result, indent=2) + '\n')

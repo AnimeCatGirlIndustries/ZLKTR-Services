@@ -216,7 +216,8 @@ NAND-specific was decided when it was made. `xs` checks it against itself before
 Install and restore are the same writer. It runs from the recovery image, with kernel_b's geometry
 checked. kernel_b must equal the package's before, or, to resume, match it outside the package's blocks.
 Every block is staged and hashed first, then written with the bounded writer and read back raw. At the
-end the whole slot is read through ECC and compared with the package, with no new uncorrectable page.
+end the whole slot is read through ECC and compared with the package, with no new uncorrectable page in
+kernel_b's own count (mtdcore keeps one per partition); the corrected bits of that read are recorded.
 The boot partition, the environment and kernel_a are read before and after and must be identical; only
 mtd4 is ever written. The slot's before and after and each run's result, with any error that stopped
 it, are kept in `store/slots/`.
