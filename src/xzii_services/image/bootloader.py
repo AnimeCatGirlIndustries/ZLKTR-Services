@@ -1,156 +1,151 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""A device-bound XDJ-XZ loader-B update: one snapshot, one expected raw result.
+"""A nand-boot package: one loader copy of the boot partition, as declared bytes and ordered steps.
 
-The producer supplies BCH-encoded firmware pages after validating its ROM image.
-This module owns control-page changes, partition bounds and update ordering.
+The package is xz-uboot's (`xzboot boot-package`, schema 3): the boot partition's raw bytes before and
+after (mainline GPMI raw, data then OOB per page), the environment as snapshotted, the bytes the copy must
+read back through ECC afterwards, and the steps that take the partition from before to after, in the order
+they are written. Everything NAND-specific (BCH parity, the FCBs, the firmware's place) was decided when it
+was made. This module checks the package against itself; delivery/bootloader.py writes exactly it.
+
+The boot partition holds four FCB blocks, then loader copy 1 (what the ROM starts at power-on) and loader
+copy 2 (what it starts on a secondary restart, or when copy 1 has no header). A package is for one copy:
+its steps lie in that copy and the FCB blocks, and nowhere else. The order is what keeps a startable copy
+through an interrupted write, so it is checked here and not left to the producer alone:
+
+  copy 1   header-erase (the copy's first block, erased: the ROM then finds no copy 1 and starts copy 2;
+           no such step when that block is already erased), the copy's other blocks, the FCBs, and last
+           the header (the first block's content)
+  copy 2   the copy's blocks, then the FCBs
+
+The FCB blocks go one at a time, the first block last, so three of four are whole at any moment.
 """
 import json
 from pathlib import Path
-import struct
-import tomllib
 
 from .fdt import require
-from .nand import (
-    BOOT_SIZE,
-    COPY_SIZE,
-    COPY_STARTS,
-    ENV_SIZE,
-    ERASE,
-    FCB_PAGES,
-    PAGE,
-    RAW_PAGE,
-    check_fcb,
-    driver_view,
-    physical,
-    update_fcb,
-)
+from .nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, FCB_PAGES, PAGE, RAW_PAGE, check_fcb, physical
 from .payload import digest
 
 RAW_BLOCK = ERASE // PAGE * RAW_PAGE
 RAW_BOOT = BOOT_SIZE // PAGE * RAW_PAGE
-FILES = {'before': 'boot-before.raw', 'after': 'boot-after.raw', 'env': 'env-before.raw', 'firmware': 'firmware.raw'}
-
-
+ERASED = b'\xff' * RAW_BLOCK
+PARTITION = dict(name='boot', mtd=0, nand_offset=0, size=BOOT_SIZE, erasesize=ERASE, writesize=PAGE,
+                 oobsize=RAW_PAGE - PAGE, bad_blocks=0)
+FCB_BLOCKS = tuple(page * PAGE for page in FCB_PAGES)
 # Pages of each erase block that carry the factory bad-block marker: Linux and U-Boot read the marker
-# byte (physical byte PAGE of the page) and treat the block as bad unless it is 0xFF.
+# byte (the first OOB byte of the page as the driver gives it) and take the block as bad unless it is 0xFF.
 MARKER_PAGES = (0, 1)
 
 
-def data_pages(view):
-    """The data bytes of driver-view raw pages: what a read through ECC gives for them."""
-    require(len(view) % RAW_PAGE == 0, 'raw input is not complete pages')
-    return b''.join(view[off:off + PAGE] for off in range(0, len(view), RAW_PAGE))
+def block(data, offset):
+    """The raw bytes of the erase block at `offset` (in data bytes from the partition's start)."""
+    at = offset // PAGE * RAW_PAGE
+    return data[at:at + RAW_BLOCK]
 
 
-def firmware_pages(raw):
-    require(0 < len(raw) <= COPY_SIZE // PAGE * RAW_PAGE and len(raw) % RAW_PAGE == 0, 'firmware exceeds B or has a partial page')
-    pages_per_block = ERASE // PAGE
-    for page in range(0, len(raw) // RAW_PAGE):
-        if page % pages_per_block in MARKER_PAGES:
-            require(raw[page * RAW_PAGE + PAGE] == 0xff,
-                    f'firmware page {page} has a bad-block marker: its block would be taken as bad')
-    view = driver_view(raw)
-    data = data_pages(view)
-    require(len(data) >= 0x42c, 'firmware has no complete plugin IVT')
-    require(data[:0x400] == b'\xff' * 0x400, 'firmware lacks NAND prefix')
-    require(struct.unpack_from('<I', data, 0x400)[0] == 0x402000d1 and struct.unpack_from('<I', data, 0x428)[0] == 1, 'firmware lacks plugin IVT')
-    second = []
-    for off in range(0x42c, min(len(data) - 44, 0x4000), 4):
-        tag, entry, _, dcd, boot, own, csf, _ = struct.unpack_from('<8I', data, off)
-        if tag != 0x402000d1:
-            continue
-        start, size, plugin = struct.unpack_from('<3I', data, off + 32)
-        if plugin == 0 and own == start + off and boot == own + 32 and entry == 0x17800000 and not dcd and not csf:
-            second.append(size)
-    require(second == [len(data)], 'firmware second IVT/declared extent differs from raw pages')
-    return len(data) // PAGE
+def content(step, files):
+    """The raw block a step leaves at its offset."""
+    return ERASED if step['source'] == 'erased' else block(files['after'], step['offset'])
 
 
-def expected(before, firmware):
-    require(len(before) == RAW_BOOT, 'snapshot must contain the complete boot partition')
-    original = physical(before)
-    after = bytearray(original)
-    pages = firmware_pages(firmware)
-    counts = [check_fcb(original[p * RAW_PAGE:(p + 1) * RAW_PAGE]) for p in FCB_PAGES]
-    require(len(set(counts)) == 1 and all(0 < c * PAGE <= COPY_SIZE for c in counts[0]), 'snapshot FCB copies disagree')
-    for p in FCB_PAGES:
-        off = p * RAW_PAGE
-        after[off:off + RAW_PAGE] = update_fcb(original[off:off + RAW_PAGE], counts[0][0], pages)
-    start = COPY_STARTS[1] // PAGE * RAW_PAGE
-    after[start:start + COPY_SIZE // PAGE * RAW_PAGE] = firmware.ljust(COPY_SIZE // PAGE * RAW_PAGE, b'\xff')
-    return driver_view(after)
-
-
-def actions(before, after):
-    # B must be complete and verified before touching shared metadata. Keep FCB
-    # copy zero until last; any interrupted single-copy update leaves others.
-    offsets = list(range(COPY_STARTS[1], BOOT_SIZE, ERASE)) + [p * PAGE for p in reversed(FCB_PAGES)]
-    result = []
-    for offset in offsets:
-        at = offset // PAGE * RAW_PAGE
-        old, new = before[at:at + RAW_BLOCK], after[at:at + RAW_BLOCK]
-        if old != new:
-            result.append(dict(offset=offset, bytes=ERASE, metadata=offset < COPY_STARTS[0],
-                               before_sha256=digest(old), after_sha256=digest(new)))
+def states(files, steps):
+    """The partition before the first step and after each one: len(steps) + 1 images."""
+    image, result = bytearray(files['before']), [files['before']]
+    for step in steps:
+        at = step['offset'] // PAGE * RAW_PAGE
+        image[at:at + RAW_BLOCK] = content(step, files)
+        result.append(bytes(image))
     return result
 
 
-def load_spec(path):
-    path = Path(path).resolve()
-    spec = tomllib.loads(path.read_text())
-    require(set(spec) == {'schema', 'format', 'target', 'provenance', 'inputs'}, 'invalid bootloader spec fields')
-    require(spec['schema'] == 2 and spec['format'] == 'nand-loader' and spec['target'] in ('hardware', 'emulator'), 'invalid bootloader spec type/target')
-    require(isinstance(spec['provenance'], str) and spec['provenance'], 'bootloader provenance is required')
-    require(set(spec['inputs']) == {'boot_raw', 'env_raw', 'firmware_raw', 'writer', 'reboot'}, 'bootloader needs snapshots, firmware_raw and both recovery tools')
-    inputs, blobs = {}, {}
-    for name, entry in spec['inputs'].items():
-        require(set(entry) == {'path', 'sha256'}, 'invalid input record')
-        source = (path.parent / entry['path']).resolve()
-        data = source.read_bytes()
-        require(digest(data) == entry['sha256'], f'input hash differs: {name}')
-        inputs[name] = dict(path=str(source), bytes=len(data), sha256=digest(data))
-        blobs[name] = data
-    require(len(blobs['env_raw']) == ENV_SIZE // PAGE * RAW_PAGE, 'environment snapshot length differs')
-    after = expected(blobs['boot_raw'], blobs['firmware_raw'])
-    record = dict(kind='bootloader', format='nand-loader', target=spec['target'], platform='pioneerdj,xdj-xz',
-                  spec=str(path), spec_sha256=digest(path.read_bytes()), provenance=spec['provenance'], inputs=inputs,
-                  tools_sha256={name: inputs[name]['sha256'] for name in ('writer', 'reboot')},
-                  firmware_pages=firmware_pages(blobs['firmware_raw']), actions=actions(blobs['boot_raw'], after))
-    return dict(before=blobs['boot_raw'], after=after, env=blobs['env_raw'], firmware=blobs['firmware_raw']), record
+def check_order(copy, steps, blank):
+    """The steps' places, kinds and order. `blank`: copy 1's first block is already erased in the before file,
+    so the ROM already finds no copy 1 and there is no header-erase to do."""
+    start = COPY_STARTS[copy - 1]
+    kinds, offsets = [step['kind'] for step in steps], [step['offset'] for step in steps]
+    for step in steps:
+        offset, kind = step['offset'], step['kind']
+        require(isinstance(offset, int) and offset % ERASE == 0 and step.get('bytes') == ERASE, f'a step that is not one erase block: {offset}')
+        require(step.get('source') in ('after', 'erased') and (step['source'] == 'erased') == (kind == 'header-erase'),
+                f'only the header-erase step leaves an erased block: {offset:#x}')
+        if kind == 'fcb':
+            require(offset in FCB_BLOCKS, f'an fcb step outside the FCB blocks: {offset:#x}')
+        elif kind in ('header-erase', 'header'):
+            require(copy == 1 and offset == start, f'a {kind} step that is not copy 1\'s first block: {offset:#x}')
+        else:
+            require(kind == 'firmware' and start <= offset < start + COPY_SIZE and not (copy == 1 and offset == start),
+                    f'a step outside loader copy {copy} and the FCB blocks: {kind} at {offset:#x}')
+    body = steps
+    if copy == 1 and steps:
+        first = [] if blank else ['header-erase']
+        require(kinds[:len(first)] == first and kinds[-1] == 'header' and kinds.count('header-erase') == len(first) and kinds.count('header') == 1,
+                'copy 1 is written between one header-erase, first (none when its first block is already erased), and one header, last')
+        body = steps[len(first):-1]
+    require(len({step['offset'] for step in body}) == len(body), 'an offset repeats; only the header pair shares one')
+    firmware = [step['offset'] for step in body if step['kind'] == 'firmware']
+    control = [step['offset'] for step in body if step['kind'] == 'fcb']
+    require([step['kind'] for step in body] == ['firmware'] * len(firmware) + ['fcb'] * len(control),
+            'the FCB steps come after the copy\'s own blocks')
+    require(firmware == sorted(firmware) and control == sorted(control, reverse=True),
+            'the copy\'s blocks ascend and the FCB blocks descend, the first FCB block last')
+    return offsets
 
 
-def package(spec, out):
-    blobs, record = load_spec(spec)
-    out = Path(out).resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    for name, data in blobs.items():
-        (out / FILES[name]).write_bytes(data)
-    manifest = dict(schema=1, **record, files={name: dict(file=FILES[name], bytes=len(data), sha256=digest(data)) for name, data in blobs.items()},
-                    packager_sha256={p.name: digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')})
-    (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    read(out)
-    return manifest
-
-
-def read(path):
+def read(path, operation=None):
+    """(files, manifest) of a nand-boot package, checked against itself: its files are the ones it names,
+    its steps are in the order that keeps a startable copy, chain from the before file to the after file,
+    and touch exactly the blocks that differ, all of them in its copy and the FCBs."""
     path = Path(path).resolve()
     if path.is_dir():
         path /= 'manifest.json'
     manifest = json.loads(path.read_text())
-    require(manifest['schema'] == 1 and manifest['kind'] == 'bootloader' and manifest['format'] == 'nand-loader'
-            and manifest['platform'] == 'pioneerdj,xdj-xz' and manifest['target'] in ('hardware', 'emulator'), 'not an XZ loader update')
-    require(set(manifest['files']) == set(FILES), 'missing/extra loader files')
-    blobs = {}
-    for name, record in manifest['files'].items():
-        require(record['file'] == FILES[name], 'unexpected loader file path')
-        p = path.parent / record['file']
-        require(p.resolve().parent == path.parent, 'loader file outside package')
-        data = p.read_bytes()
-        require(len(data) == record['bytes'] and digest(data) == record['sha256'], f'loader bytes differ: {name}')
-        blobs[name] = data
-    require(blobs['after'] == expected(blobs['before'], blobs['firmware']), 'loader update modifies protected bytes or disagrees with firmware')
-    require(len(blobs['env']) == ENV_SIZE // PAGE * RAW_PAGE, 'invalid environment snapshot')
-    require(manifest['actions'] == actions(blobs['before'], blobs['after']), 'loader action list differs')
-    require(manifest['firmware_pages'] == firmware_pages(blobs['firmware']), 'loader page count differs')
-    require(manifest['tools_sha256'] == {name: manifest['inputs'][name]['sha256'] for name in ('writer', 'reboot')}, 'recovery tool fingerprints differ')
-    return blobs, manifest
+    require(manifest.get('schema') == 3 and manifest.get('kind') == 'nand-boot' and manifest.get('platform') == 'pioneerdj,xdj-xz',
+            'not an XDJ-XZ nand-boot package')
+    require(manifest.get('operation') in ('install', 'restore'), 'unknown operation')
+    require(operation is None or manifest['operation'] == operation, f'a package for {manifest["operation"]}, not {operation}')
+    require(manifest.get('target') in ('hardware', 'emulator'), 'unknown target')
+    copy = manifest.get('copy')
+    require(copy in (1, 2), 'the package names no loader copy')
+    require(manifest.get('partition') == PARTITION, f'the package is not for the boot partition as this controller has it: {manifest.get("partition")}')
+    files = {}
+    for name, size in (('before', RAW_BOOT), ('after', RAW_BOOT), ('env', ENV_SIZE // PAGE * RAW_PAGE), ('ecc', COPY_SIZE)):
+        record = manifest['files'][name]
+        found = (path.parent / record['file']).resolve()
+        require(found.parent == path.parent, f'{name} is outside the package')
+        data = found.read_bytes()
+        require(len(data) == size == record['bytes'] and digest(data) == record['sha256'], f'{name} is not the file the manifest names')
+        files[name] = data
+    require(manifest['snapshot'].get('boot_sha256') == digest(files['before']) and manifest['snapshot'].get('env_sha256') == digest(files['env']),
+            'the snapshot is not the before and environment files')
+    start = COPY_STARTS[copy - 1]
+    require(manifest.get('ecc') == dict(offset=start, bytes=COPY_SIZE, file=manifest['files']['ecc']['file']),
+            'the ECC read-back is not the whole of the package\'s copy')
+    steps = manifest['steps']
+    offsets = check_order(copy, steps, block(files['before'], start) == ERASED)
+    held = {}                               # what each offset holds as the steps go
+    for step in steps:
+        offset, after = step['offset'], content(step, files)
+        before = held.get(offset, block(files['before'], offset))
+        require(digest(before) == step['before_sha256'] and digest(after) == step['after_sha256'], f'step hashes differ from the files at {offset:#x}')
+        require(before != after, f'a step that changes nothing at {offset:#x}')
+        if step['kind'] in ('firmware', 'header'):
+            for page in MARKER_PAGES:
+                require(after[page * RAW_PAGE + PAGE] == 0xff, f'a bad-block marker at {offset:#x}: the block would be taken as bad')
+        held[offset] = after
+    require(all(data == block(files['after'], offset) for offset, data in held.items()), 'the steps do not end at the after file')
+    # Every block that differs has a step, and only the header pair may rewrite a block to what it held:
+    # a copy 1 whose first block does not change is still taken out of the ROM's sight while it is written.
+    differing = {offset for offset in range(0, BOOT_SIZE, ERASE) if block(files['before'], offset) != block(files['after'], offset)}
+    require(differing <= set(offsets) and set(offsets) - differing <= {start}, 'the steps are not exactly the blocks that differ between before and after')
+    # What the ROM will be told: the after file's four FCBs agree on both copies' lengths, and they are the declared ones.
+    after = physical(files['after'])
+    counts = {check_fcb(after[page * RAW_PAGE:(page + 1) * RAW_PAGE]) for page in FCB_PAGES}
+    require(len(counts) == 1, 'the after file\'s FCB copies disagree')
+    pages, other = manifest.get('firmware_pages'), manifest.get('other_copy', {})
+    require(isinstance(pages, int) and 0 < pages * PAGE <= COPY_SIZE and other.get('copy') == 3 - copy, 'the package does not declare both copies\' extents')
+    declared = (pages, other.get('pages')) if copy == 1 else (other.get('pages'), pages)
+    require(next(iter(counts)) == declared, f'the after file\'s FCBs give the copies {next(iter(counts))} pages, the package declares {declared}')
+    tools = manifest.get('tools_sha256', {})
+    require(set(tools) == {'writer', 'reboot'} and all(isinstance(value, str) and len(value) == 64 for value in tools.values()),
+            'the package does not bind the recovery tools')
+    return files, manifest

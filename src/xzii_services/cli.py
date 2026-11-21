@@ -222,7 +222,7 @@ def image_inspect(args):
     candidate = Path(args.file)
     if candidate.is_dir():
         candidate /= 'manifest.json'
-    if candidate.read_bytes().lstrip().startswith(b'{') and json.loads(candidate.read_text()).get('kind') == 'bootloader':
+    if candidate.read_bytes().lstrip().startswith(b'{') and json.loads(candidate.read_text()).get('kind') == 'nand-boot':
         _, record = loader_image.read(candidate)
         print(json.dumps(record, indent=2))
         return 0
@@ -236,10 +236,12 @@ def loader_action(args):
         result = bootloader.capture(args.out)
     elif args.verb == 'plan':
         result = bootloader.plan(args.package)
+    elif args.verb in ('install', 'restore'):
+        with lease.taken('unit', f'bootloader {args.verb} {args.package}'):
+            result = bootloader.write(args.package, args.verb)
     else:
         with lease.taken('unit', f'bootloader {args.verb}'):
-            options = {'mode': args.mode} if args.verb in ('arm', 'restart') else {}
-            result = getattr(bootloader, args.verb)(args.package, **options)
+            result = getattr(bootloader, args.verb)(args.package, mode=args.mode)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -343,7 +345,7 @@ def parser():
     inspected.add_argument('file')
     inspected.set_defaults(action=image_inspect)
 
-    packed = groups.add_parser('package', help='package Linux or a loader update from one hash-pinned TOML spec')
+    packed = groups.add_parser('package', help='package Linux from one hash-pinned TOML spec')
     packed.add_argument('spec')
     packed.add_argument('--out')
     packed.add_argument('--plan', action='store_true', help='validate inputs and print the resolved spec without packaging')
@@ -378,12 +380,15 @@ def parser():
     units.add_parser('status', help='what it is running').set_defaults(action=unit_status)
     units.add_parser('ssh', help='a shell or one command on it (after --)').set_defaults(action=unit_ssh)
 
-    loaders = groups.add_parser('bootloader', help='capture/install loader B and prepare its named warm restart').add_subparsers(dest='verb', required=True)
-    captured = loaders.add_parser('capture', help='read boot/environment twice into a new private directory')
+    loaders = groups.add_parser('bootloader', help='capture the NAND\'s boot regions, write one loader copy from an xz-uboot nand-boot package, prepare a named warm restart').add_subparsers(dest='verb', required=True)
+    captured = loaders.add_parser('capture', help='read boot, environment and both kernel slots twice into a new private directory')
     captured.add_argument('--out', required=True)
     captured.set_defaults(action=loader_action)
-    for name, description in (('plan', 'read-only installation admission'), ('install', 'bounded B/FCB erase, program and exact raw readback'),
-                              ('arm', 'verify installation and stage its restart script in RAM'), ('restart', 'verify installation and execute a named warm restart')):
+    for name, description in (('plan', 'read-only: where the boot partition is in the package\'s steps, from the recovery image'),
+                              ('install', 'write the package\'s loader copy and FCBs: one erase block per step, raw and ECC read-back'),
+                              ('restore', 'the same writer on a package that puts a captured copy back'),
+                              ('arm', 'verify the package is written and stage its restart script in RAM'),
+                              ('restart', 'verify the package is written and execute a named warm restart')):
         sub = loaders.add_parser(name, help=description)
         sub.add_argument('package')
         if name in ('arm', 'restart'):
