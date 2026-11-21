@@ -14,6 +14,11 @@
  * The address is the unit's and is in no package: loader B writes it to the node the ethernet0 alias
  * names, and `xs load` carries it over a kexec as xzii.utility.mac=.
  *
+ * One word more than loader A's line, when the SoC's watchdog is found running: xzii.watchdog=1.
+ * Loader B starts it before its jump and a kernel that had it open leaves it running at a kexec; it
+ * cannot be stopped, and the root has to service it (watchdog.sh). Loader A leaves it off, and its
+ * line never has the word.
+ *
  * No libc, no global data that needs relocating, byte reads only (the tree may sit at any address
  * and the processor may fault on an unaligned word). The same file is compiled for the host by
  * tests/unit/tools/test_stock_shim.py, which calls xz_tags and xz_revision.
@@ -273,15 +278,16 @@ u32 xz_revision(u32 digprog_sololite, u32 digprog)
 /* Write the tag list for the tree at `blob` (no longer than `limit` bytes) into `out`, which has
  * room for `room` words. Returns the words written, or the negative of why none can be trusted.
  */
-int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 *out, u32 room)
+int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 watchdog, u32 *out, u32 room)
 {
 	static const char digits[] = "0123456789abcdef";
 	static const char fec_mac[] = " fec_mac=";
+	static const char running[] = " xzii.watchdog=1";
 	struct tree t;
 	const u8 *reg, *args, *start, *end, *alias, *mac = 0;
 	const char *carried = 0;
 	u32 length, address_cells, size_cells, base, size, root = 0, root_end = 0;
-	u32 line, added = 0, words, i, n;
+	u32 line, added = 0, marked = watchdog ? sizeof(running) - 1 : 0, words, i, n;
 	u8 *text;
 
 	if (!open_tree(&t, blob, limit))
@@ -329,11 +335,11 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 *out, u32 room)
 		if (mac || carried)
 			added = sizeof(fec_mac) - 1 + 17;
 	}
-	if (line + added >= COMMAND_LINE)
+	if (line + added + marked >= COMMAND_LINE)
 		return -COMMAND_LINE_TOO_LONG;
 
 	/* the size U-Boot gives the command line's tag: header, text, NUL, and up to a word of slack */
-	words = (8 + line + added + 1 + 4) >> 2;
+	words = (8 + line + added + marked + 1 + 4) >> 2;
 	if (5 + 3 + 4 + words + (start ? 4 : 0) + 2 > room)
 		return -NO_ROOM;
 
@@ -347,10 +353,11 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 *out, u32 room)
 	text = (u8 *)&out[n];
 	for (i = 0; i < line; i++)
 		text[i] = args[i];
+	text += line;
 	if (added) {
 		for (i = 0; i < sizeof(fec_mac) - 1; i++)
-			text[line + i] = fec_mac[i];
-		text += line + sizeof(fec_mac) - 1;
+			text[i] = fec_mac[i];
+		text += sizeof(fec_mac) - 1;
 		for (i = 0; carried && i < 17; i++)
 			text[i] = carried[i];
 		for (i = 0; !carried && i < 6; i++) {
@@ -359,7 +366,10 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 *out, u32 room)
 			if (i < 5)
 				text[3 * i + 2] = ':';
 		}
+		text += 17;
 	}
+	for (i = 0; i < marked; i++)
+		text[i] = running[i];
 	n += words - 2;
 	if (start)
 		out[n++] = 4, out[n++] = TAG_INITRD2, out[n++] = root, out[n++] = root_end - root;
@@ -372,6 +382,7 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 *out, u32 room)
 #define TAGS		0x10000100u
 #define TAGS_END	0x10004000u
 #define ANATOP		0x020c8000u
+#define WDOG1_WCR	0x020bc000u	/* 16 bits; bit 2 is set while the watchdog runs, and cannot be cleared */
 
 /* Called by shim.S with the tree's address; 0 when the list is written. */
 u32 shim_main(const u8 *blob)
@@ -382,6 +393,7 @@ u32 shim_main(const u8 *blob)
 	/* a tree lying where the list goes would be overwritten while it is read */
 	if (be32(blob) != 0xd00dfeed || (at < TAGS_END && at + be32(blob + 4) > TAGS))
 		return 1;
-	return xz_tags(blob, 0x100000, revision, (u32 *)TAGS, (TAGS_END - TAGS) / 4) <= 0;
+	return xz_tags(blob, 0x100000, revision, *(volatile unsigned short *)WDOG1_WCR & 4,
+		       (u32 *)TAGS, (TAGS_END - TAGS) / 4) <= 0;
 }
 #endif

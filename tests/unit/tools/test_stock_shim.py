@@ -35,7 +35,7 @@ def lib(tmp_path_factory):
     subprocess.run([compiler, '-shared', '-fPIC', '-O1', '-Wall', '-Wextra', '-Werror',
                     '-o', str(library), str(RECIPE / 'shim.c')], check=True)
     loaded = ctypes.CDLL(str(library))
-    loaded.xz_tags.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
+    loaded.xz_tags.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
                                ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32]
     loaded.xz_tags.restype = ctypes.c_int
     loaded.xz_revision.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
@@ -99,9 +99,9 @@ def expected(line, root=(0x1e000000, 0x1fc5a000), revision=XZ, memory=(0x1000000
     return words + [0, 0]
 
 
-def tags(lib, blob, room=2048, revision=XZ, limit=None):
+def tags(lib, blob, room=2048, revision=XZ, limit=None, watchdog=0):
     out = (ctypes.c_uint32 * (room + 1))(*([0xdeadbeef] * (room + 1)))
-    count = lib.xz_tags(blob, len(blob) if limit is None else limit, revision, out, room)
+    count = lib.xz_tags(blob, len(blob) if limit is None else limit, revision, watchdog, out, room)
     assert out[room] == 0xdeadbeef
     if count > 0:
         assert all(word == 0xdeadbeef for word in out[count:]), 'written past the list'
@@ -148,6 +148,17 @@ def test_a_line_with_its_own_fec_mac_is_left_alone(lib):
 
 def test_leading_spaces_are_skipped_as_u_boot_skips_them(lib):
     assert tags(lib, tree(loader_b('  ' + STOCK, address=bytes(6)))) == expected(STOCK)
+
+
+def test_a_running_watchdog_is_told_on_the_command_line(lib):
+    line = STOCK + ' xzii.image=0123456789ab xzii.source=tftp'
+    assert tags(lib, tree(loader_b(line)), watchdog=4) == expected(line + ' fec_mac=02:11:22:33:44:55 xzii.watchdog=1')
+    assert tags(lib, tree(loader_b(line, address=bytes(6))), watchdog=1) == expected(line + ' xzii.watchdog=1')
+    assert tags(lib, tree(loader_b(line)), watchdog=0) == expected(line + ' fec_mac=02:11:22:33:44:55')
+    # the word counts against the kernel's limit: 16 characters
+    fits = STOCK + ' a=' + 'x' * (1023 - 16 - len(STOCK) - 3)
+    assert tags(lib, tree(loader_b(fits, address=bytes(6))), watchdog=4) == expected(fits + ' xzii.watchdog=1')
+    assert tags(lib, tree(loader_b(fits + 'x', address=bytes(6))), watchdog=4) == -COMMAND_LINE_TOO_LONG
 
 
 def test_no_root_no_initrd_tag(lib):

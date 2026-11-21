@@ -89,14 +89,16 @@ CMDLINE, INITRD2, at 0x10000100) and enters the zImage with `r1` = 3980.
 | REVISION | computed as stock loader A computes it: the silicon's identity words and the XZ's board revision |
 | MEM | `/memory` |
 | INITRD2 | `/chosen/linux,initrd-start` and `-end`, where the loader put the root |
-| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it), or the word `xzii.utility.mac=` (`xs load` carries it over a kexec) |
+| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it), or the word `xzii.utility.mac=` (`xs load` carries it over a kexec); and `xzii.watchdog=1` when the shim finds the SoC's watchdog running |
 
-Loader B starts the SoC's watchdog before it jumps and our kernel leaves it running at a kexec; it
-cannot be stopped, and the 3.0 driver services it only while its device is open. So the first thing
-every root's `/init` runs is `watchdog.sh`: on those two routes (the command line names its source,
-`xzii.source=`) it starts BusyBox's `watchdog` on the device; after stock loader A it does nothing, and
-the watchdog stays off. A root that hangs, or the factory's own shutdown, then ends in a reset back to
-stock loader A within a minute.
+Loader B starts the SoC's watchdog before it jumps, and a kernel of ours that had it open leaves it
+running at a kexec; it cannot be stopped, and the 3.0 driver services it only while its device is
+open. The shim reads the watchdog's control register and says what it finds on the command line
+(`xzii.watchdog=1`). The first thing every root's `/init` runs is `watchdog.sh`: on that word it starts
+BusyBox's `watchdog` on the device, and the build refuses a root without the applet. After stock
+loader A there is no shim and no word, whatever its line carries (its netboot line names a source
+too), so the step does nothing and the watchdog stays off. With the watchdog running, a root that
+hangs, or the factory's own shutdown, ends in a reset back to stock loader A within a minute.
 
 Nothing of a unit is in the image: the address arrives at boot, and loader A passes no serial tag. A
 tree that does not say enough gives no list, and the shim stays where it is. After loader B the
