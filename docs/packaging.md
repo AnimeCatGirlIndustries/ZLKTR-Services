@@ -131,7 +131,8 @@ xs bootloader arm build/loader-update
 xs bootloader restart build/loader-update
 ```
 
-`capture` reads the complete boot and environment twice and requires equality.
+`capture` reads the complete boot partition, the environment and both kernel slots (kernel_a,
+kernel_b) twice each, requires equality, and keeps each as a raw file with its SHA-256.
 `plan` is read-only. It requires a clean recovery runtime, exact geometry, no
 bad blocks in boot/environment, two intact FCB copies and the qualified tool
 hashes. Both bind the controller to the package's snapshot; a changed protected

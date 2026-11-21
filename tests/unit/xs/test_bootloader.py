@@ -125,7 +125,8 @@ class Unit:
             return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
         if command.startswith('for f in name'):
             number = command.split('/sys/class/mtd/mtd')[1][0]
-            name, size = ('boot', nand.BOOT_SIZE) if number == '0' else ('env', 0x100000)
+            name, size = {'0': ('boot', nand.BOOT_SIZE), '2': ('env', 0x100000),
+                          '3': ('kernel_a', 0xa00000), '4': ('kernel_b', 0xa00000)}[number]
             return say('\n'.join([name, 'nand', str(size), str(nand.ERASE), str(nand.PAGE), '64', '0', '0x400']))
         if command.startswith('awk'):
             return say('tmpfs')
@@ -146,7 +147,10 @@ class Unit:
             return say('0')
         if command.startswith('busybox nanddump -n -o'):
             offset, size, device = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), words[-1]
-            return self.raw_read(offset, size, self.boot if device == '/dev/mtd0ro' else self.env)
+            slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // nand.PAGE * nand.RAW_PAGE),
+                     '/dev/mtd4ro': b'\xb4' * (0xa00000 // nand.PAGE * nand.RAW_PAGE)}
+            source = self.boot if device == '/dev/mtd0ro' else self.env if device == '/dev/mtd2ro' else slots[device]
+            return self.raw_read(offset, size, source)
         if command.startswith('busybox nanddump --bb=padbad'):
             offset, size = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1])
             data = bootloader.data_pages(self.raw_read(offset, size, self.boot))
@@ -231,3 +235,14 @@ def test_firmware_with_a_bad_block_marker_is_refused(tmp_path):
     marked[nand.PAGE] = 0
     with pytest.raises(ValueError, match='bad-block marker'):
         bootloader.firmware_pages(bytes(marked))
+
+
+def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
+    path = fixture(tmp_path)
+    unit_, blobs = controller(path)
+    record = delivery.capture(tmp_path / 'capture')
+    names = sorted(p.name for p in (tmp_path / 'capture').iterdir())
+    assert names == ['boot.raw', 'capture.json', 'env.raw', 'kernel_a.raw', 'kernel_b.raw']
+    assert (tmp_path / 'capture' / 'boot.raw').read_bytes() == blobs['before']
+    assert set(record['geometry']) == {'boot', 'env', 'kernel_a', 'kernel_b'}
+    assert record['kernel_b_sha256'] == digest((tmp_path / 'capture' / 'kernel_b.raw').read_bytes())

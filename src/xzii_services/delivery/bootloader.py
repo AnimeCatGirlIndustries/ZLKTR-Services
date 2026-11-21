@@ -24,16 +24,22 @@ WRITER = 'mtd-block-write'
 WRITER_SECONDS = 120
 
 
-def geometry():
+# (MTD number, name, size) of what the installer touches, and of what a capture reads besides
+INSTALLED = ((0, 'boot', BOOT_SIZE), (2, 'env', ENV_SIZE))
+SLOT_SIZE = 0xa00000
+CAPTURED = INSTALLED + ((3, 'kernel_a', SLOT_SIZE), (4, 'kernel_b', SLOT_SIZE))
+
+
+def geometry(parts=INSTALLED):
     result = {}
-    for number, name, size in ((0, 'boot', BOOT_SIZE), (2, 'env', 0x100000)):
+    for number, name, size in parts:
         fields = 'name type size erasesize writesize oobsize bad_blocks flags'
         lines = unit.text(f'for f in {fields}; do cat /sys/class/mtd/mtd{number}/$f || exit; done').splitlines()
         require(len(lines) == len(fields.split()), 'MTD geometry is incomplete')
         values = dict(zip(fields.split(), lines, strict=True))
         require(values['name'] == name and values['type'] == 'nand', 'MTD device/name/type differs')
         for field, expected in dict(size=size, erasesize=ERASE, writesize=PAGE, oobsize=RAW_PAGE - PAGE, bad_blocks=0).items():
-            require(int(values[field]) == expected, f'mtd{number} {field} differs; this installer requires a good boot/env region')
+            require(int(values[field]) == expected, f'mtd{number} ({name}) {field} differs; a good region of the expected geometry is required')
         require(int(values['flags'], 16) & 0x400, 'MTD is not writable')
         result[name] = values
     return result
@@ -72,14 +78,17 @@ def writer_done(seconds=WRITER_SECONDS):
 def capture(out):
     out = Path(out)
     require(not out.exists(), 'capture directory already exists')
-    info = geometry()
-    boot, env = raw(0, BOOT_SIZE), raw(2, ENV_SIZE)
-    require(boot == raw(0, BOOT_SIZE) and env == raw(2, ENV_SIZE), 'repeated NAND reads differ')
+    info = geometry(CAPTURED)
+    reads = {}
+    for number, name, size in CAPTURED:
+        first = raw(number, size)
+        require(first == raw(number, size), f'repeated reads of {name} differ')
+        reads[name] = first
     out.mkdir(parents=True)
-    (out / 'boot.raw').write_bytes(boot)
-    (out / 'env.raw').write_bytes(env)
-    record = dict(geometry=info, layout='mainline GPMI raw data then OOB per page',
-                  boot_sha256=digest(boot), env_sha256=digest(env), repeated_reads_equal=True)
+    for name, data in reads.items():
+        (out / f'{name}.raw').write_bytes(data)
+    record = dict(geometry=info, layout='mainline GPMI raw data then OOB per page', repeated_reads_equal=True,
+                  **{f'{name}_sha256': digest(data) for name, data in reads.items()})
     (out / 'capture.json').write_text(json.dumps(record, indent=2) + '\n')
     return record
 
