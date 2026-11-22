@@ -39,17 +39,18 @@ No private client key or pre-existing SSH host key is embedded.
 
 The controller boots it as a FIT, from the network or by kexec: the shim and the package spec the
 build writes are below. `/etc/observe/build-id` identifies the root and is recorded in the build's
-manifest. If a selected stock image hangs, `xs select` another image first, then power-cycle: a hung
-Linux kernel cannot return to the loader by itself, and a selected image is fetched again at every
-power-on.
+manifest. A selected image is fetched again at every power-on, so when a stock image hangs, `xs select`
+another image first. Then, after the loader: a hang before the root's first line is reset by the watchdog
+within 60 s; a hang after it, with SSH still answering, ends with `killall watchdog`; with nothing
+answering, a power cycle. After a kexec from a kernel that never opened the watchdog, a power cycle is
+the only way out (the watchdog: the shim's section below).
 
 The root has one added step (`early.sh`), after the factory's filesystems step and before its own start
 of the application: the network as the factory's initramfs brings it up, key-only SSH, and the bus hooks'
 tracing with 64 MiB a core. The start is drained to the RAM disk as it is made, until 120 s of uptime
 (`/dev/shm/capture/start.trace.gz`, which `tools/stock_capture.py take --drained` reads); kernel events
 before the step are not captured. The application starts as the factory starts it and takes its address by
-DHCP; SSH answers before it. With the factory loading bar given as `/inputs/progressbar`, the bar on the
-panel is the first sign that the kernel reached user space.
+DHCP; SSH answers before it.
 
 For boot diagnosis, `netconsole.py` takes an explicit client address, the
 address and Ethernet address of the computer that collects the log, and updates a generated kernel `.config`. Run `oldconfig`
@@ -60,8 +61,8 @@ Network logging starts only once the Ethernet driver is usable; silence before
 that point still needs a serial console. This diagnostic profile brings up
 Ethernet early and is not a baseline for application timing.
 
-The files and trace are in RAM (`/run/observe/`, `/sys/kernel/debug/tracing/trace`); copy both off
-before a power cycle.
+The captures and notes are in RAM (`/dev/shm/capture/`, `/run/capture-cmdline`, `/run/capture-uname`,
+`/run/capture-ssh.log`, `/sys/kernel/debug/tracing/trace`); copy them off before a power cycle.
 
 ## The shim: the same kernel for loader B and kexec
 

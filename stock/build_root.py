@@ -86,15 +86,7 @@ install('/etc/rc.d/init.d/observe-early', (recipe / 'early.sh').read_bytes())
 # before anything else: the watchdog a modern loader or kexec left running (watchdog.sh)
 install('/usr/sbin/observe-watchdog', (recipe / 'watchdog.sh').read_bytes())
 # as the factory's built-in initramfs starts it: init, and so everything it starts, on core 0
-# The factory's loading bar (its built-in initramfs runs `progressbar 10000 &` before anything
-# else): with it, the bar on the panel is the first sign that the kernel reached user space.
-if Path('/inputs/progressbar').exists():
-    install('/usr/bin/progressbar', read('/inputs/progressbar'))
-# /dev is the root's own static directory until udev runs, and it has no framebuffer node (the
-# factory's built-in initramfs carries one): without it progressbar fails with "open :2".
-install('/init', b'#!/bin/sh\n/usr/sbin/observe-watchdog\n[ -e /dev/fb0 ] || mknod /dev/fb0 c 29 0\n'
-                 b'[ -x /usr/bin/progressbar ] && /usr/bin/progressbar 10000 &\n'
-                 b'exec /usr/bin/taskset 0x00000001 /sbin/init\n')
+install('/init', b'#!/bin/sh\n/usr/sbin/observe-watchdog\nexec /usr/bin/taskset 0x00000001 /sbin/init\n')
 # The factory app keeps its userspace/driver ABI and startup sequence. Only its
 # storage/update helpers are replaced: all content is already in this RAM root.
 install('/root/pdj/sd_update.sh', b'#!/bin/sh\nsd_update() { return 0; }\n')

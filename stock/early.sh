@@ -8,8 +8,8 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 mkdir -p /run /etc/dropbear /root/.ssh
 mount -t tmpfs -o size=16m,mode=0755 tmpfs /run
 hostname xdj-xz
-cat /proc/cmdline > /run/base-cmdline
-uname -a > /run/base-uname
+cat /proc/cmdline > /run/capture-cmdline
+uname -a > /run/capture-uname
 # A kernel built with the observation hooks (kernel.config): record the bus events from here, before
 # the application's first exchange. The buffer does not overwrite: a full one keeps the first
 # exchanges, and a capture over SSH empties it between steps. A kernel without them has no such directory.
@@ -33,7 +33,7 @@ if [ -d "$trace/events/xz_observe" ]; then
     echo 'cmd != 2147577862 && cmd != 1074819072' > "$trace/events/xz_observe/xz_config/filter"
     echo 1 > "$trace/tracing_on"
     echo 'early step: bus tracing on' > "$trace/trace_marker"
-    echo 'base: bus tracing on before the factory application' >/dev/console
+    echo 'capture: bus tracing on before the factory application' >/dev/console
     # The start, whole: the buses carry about 12,000 events a second, which fills any buffer the
     # RAM allows before the application has loaded. So the trace is drained as it is made, to the
     # RAM disk, by the fourth core (idle, and kept from the application by isolcpus), until
@@ -76,26 +76,26 @@ if [ -d "$trace/events/xz_observe" ]; then
         echo 0 > "$trace/events/xz_observe/xz_bus/filter"
         echo 0 > "$trace/events/xz_observe/xz_config/filter"
         touch $d/start.done
-        echo 'base: the start capture is on the RAM disk' >/dev/console
+        echo 'capture: the start capture is on the RAM disk' >/dev/console
     ) >/dev/null 2>&1 &
 fi
 ifconfig lo 127.0.0.1 up
 ifconfig eth0 up
 # the address: the factory program's own DHCP client on eth0
-dropbear -R -E -m -p 22 -P /run/dropbear.pid -D /root/.ssh -K 30 -T 3 2>/run/base-ssh.log
+dropbear -R -E -m -p 22 -P /run/dropbear.pid -D /root/.ssh -K 30 -T 3 2>/run/capture-ssh.log
 if [ "$(wc -l < /proc/mtd)" -ne 1 ]; then
     # a kernel with a flash device is the wrong profile: SSH stays, the application does not start.
     chmod -x /root/pdj/apl_start
-    echo 'base: physical MTD device present; application not started' >/dev/console
+    echo 'capture: physical MTD device present; application not started' >/dev/console
 fi
-echo 'base: SSH started before the factory application' >/dev/console
+echo 'capture: SSH started before the factory application' >/dev/console
 # what the network and the SSH server look like, on the console, for a boot nobody can log in to
 ( sleep 4
-  { echo 'base: state after 4 s'; ifconfig eth0 2>&1 | head -3
-    ps | grep '[d]ropbear'; cat /run/base-ssh.log 2>/dev/null | tail -5; cat /proc/sys/kernel/random/entropy_avail
+  { echo 'capture: state after 4 s'; ifconfig eth0 2>&1 | head -3
+    ps | grep '[d]ropbear'; cat /run/capture-ssh.log 2>/dev/null | tail -5; cat /proc/sys/kernel/random/entropy_avail
   } >/dev/console 2>&1
   sleep 50
-  { echo 'base: state after a minute'; ifconfig eth0 2>&1 | grep -E "inet|RX packets|TX packets"
-    ps | grep '[d]ropbear'; cat /run/base-ssh.log 2>/dev/null | tail -8; cat /proc/sys/kernel/random/entropy_avail
+  { echo 'capture: state after a minute'; ifconfig eth0 2>&1 | grep -E "inet|RX packets|TX packets"
+    ps | grep '[d]ropbear'; cat /run/capture-ssh.log 2>/dev/null | tail -8; cat /proc/sys/kernel/random/entropy_avail
     grep -E 'fec|eth' /proc/interrupts | head -3
   } >/dev/console 2>&1 ) &
