@@ -83,9 +83,8 @@ ifconfig lo 127.0.0.1 up
 ifconfig eth0 up
 # the address: the factory program's own DHCP client on eth0
 dropbear -R -E -m -p 22 -P /run/dropbear.pid -D /root/.ssh -K 30 -T 3 2>/run/base-ssh.log
-if [ "$(wc -l < /proc/mtd)" -ne 1 ] && [ ! -e /etc/observe/shipped-kernel ]; then
-    # a rebuilt kernel with a flash device is the wrong profile: SSH stays, the application does not start.
-    # The stock profile (the shipped kernel binary) has the driver and says so with this file
+if [ "$(wc -l < /proc/mtd)" -ne 1 ]; then
+    # a kernel with a flash device is the wrong profile: SSH stays, the application does not start.
     chmod -x /root/pdj/apl_start
     echo 'base: physical MTD device present; application not started' >/dev/console
 fi

@@ -17,11 +17,9 @@ import subprocess
 import tarfile
 import zlib
 
-# ROOT_PROFILE=base: SSH before the factory application, the factory's own start of it, no tracing gates.
-# ROOT_PROFILE=stock: the base profile's root for the SHIPPED kernel binary: the factory's own modules stay,
-# and the application starts although that kernel has the flash driver (nothing in this root mounts or attaches it).
-stock = os.environ.get('ROOT_PROFILE') == 'stock'
-base = stock or os.environ.get('ROOT_PROFILE') == 'base'
+# ROOT_PROFILE=base: the capture root: SSH and bus tracing before the factory application, the factory's own
+# start of it, no tracing gates.
+base = os.environ.get('ROOT_PROFILE') == 'base'
 root = Path('/work/observe-root')
 recipe = Path('/recipe')
 out = Path('/out')
@@ -55,9 +53,8 @@ def install(name, data, mode=0o755):
 
 if root.exists():
     raise SystemExit('root destination must be new')
-if not stock:
-    config = (out / 'kernel.config').read_text()
-    assert '# CONFIG_MTD_NAND_GPMI_NAND is not set' in config
+config = (out / 'kernel.config').read_text()
+assert '# CONFIG_MTD_NAND_GPMI_NAND is not set' in config
 cramfs = read('/backup/mtd5.data')
 size = struct.unpack_from('<I', cramfs, 4)[0]
 assert struct.unpack_from('<I', cramfs)[0] == 0x28cd3d45 and 76 < size <= len(cramfs)
@@ -70,17 +67,12 @@ unpack_nand_gzip('/backup/mtd9.data', root / 'root/gui')
 with tarfile.open(fileobj=io.BytesIO(read('/inputs/settings.tar'))) as archive:
     archive.extractall(root / 'root/settings')
 # Matching modules only. Never force-load the factory release's modules.
-if stock:
-    # the shipped kernel takes the factory's modules, as shipped
-    (out / 'kernel-release').write_text(''.join(sorted(p.name + '\n' for p in (root / 'lib/modules').iterdir())))
-    install('/etc/observe/shipped-kernel', b'the flash driver is expected\n', 0o644)
-else:
-    shutil.rmtree(root / 'lib/modules')
-    shutil.copytree(out / 'modules/lib/modules', root / 'lib/modules', symlinks=True)
-    for link in (root / 'lib/modules').glob('*/build'):
-        link.unlink(missing_ok=True)
-    for link in (root / 'lib/modules').glob('*/source'):
-        link.unlink(missing_ok=True)
+shutil.rmtree(root / 'lib/modules')
+shutil.copytree(out / 'modules/lib/modules', root / 'lib/modules', symlinks=True)
+for link in (root / 'lib/modules').glob('*/build'):
+    link.unlink(missing_ok=True)
+for link in (root / 'lib/modules').glob('*/source'):
+    link.unlink(missing_ok=True)
 install('/usr/sbin/dropbear', read('/inputs/dropbear'))
 install('/usr/bin/strace-observe', read('/inputs/strace'))
 install('/root/.ssh/authorized_keys', read('/inputs/authorized_keys'), 0o600)
