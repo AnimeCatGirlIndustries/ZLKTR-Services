@@ -71,6 +71,12 @@ def reads(offset, size, expected=None):
     return len(data) == size and ecc_failures() == failures and (expected is None or data == expected)
 
 
+def ecc_digest(number, size):
+    """SHA-256 of a whole partition read through ECC. A copy written by the factory has marginal cells whose
+    raw bits can differ from one read to the next; through ECC they read the same."""
+    return digest(unit.run(f'busybox nanddump --bb=padbad -l {size} /dev/mtd{number}ro', timeout=180))
+
+
 def writer_done(seconds=WRITER_SECONDS):
     """Wait until no block writer runs on the controller: a timed-out ssh leaves it running there."""
     done = unit.text(f'i=0; while pidof {WRITER} >/dev/null; do [ $i -ge {seconds} ] && echo running && exit; '
@@ -112,8 +118,9 @@ def position(current, files, steps):
 
 
 def protected():
-    """{name: sha256} of what a loader write must not change: the environment and both kernel slots."""
-    return {name: digest(raw(number, size)) for number, name, size in CAPTURED if name != 'boot'}
+    """{name: sha256} of what a loader write must not change: the environment and both kernel slots, read
+    through ECC (a factory copy's marginal cells can change raw bits between reads)."""
+    return {name: ecc_digest(number, size) for number, name, size in CAPTURED if name != 'boot'}
 
 
 def plan(path, operation=None):

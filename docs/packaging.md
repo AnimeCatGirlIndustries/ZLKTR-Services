@@ -181,7 +181,8 @@ the step's `before_sha256`, and the environment must be as it was when the run b
 - the block is read back raw and must hash to the step's `after_sha256`.
 
 At the end the whole copy is read through ECC against the package, the boot partition must equal the
-after file, and the environment and both kernel slots must be byte-identical to what they were. Private
+after file, and the environment and both kernel slots must be identical to what they were, read through
+ECC (a factory copy's marginal cells read differently raw from one read to the next). Private
 before/after captures and each run's result, with the error that stopped it, live in `store/bootloader/`.
 
 Retrying the **same package** finishes an interrupted write: steps already done are skipped, and the
@@ -241,12 +242,12 @@ checked. The slot must equal the package's before, or, to resume, match it outsi
 Every block is staged and hashed first, then written with the bounded writer and read back raw. At the
 end the whole slot is read through ECC and compared with the package, with no new uncorrectable page in
 the slot's own count (mtdcore keeps one per partition); the corrected bits of that read are recorded.
-The boot partition, the environment and the other slot are read before and after and must be identical;
-only the package's slot is ever written. The slot's before and after and each run's result, with any
+The boot partition (raw), the environment and the other slot (through ECC, for a factory copy's marginal
+cells) are read before and after and must be identical; only the package's slot is ever written. The
+slot's own second read, just before the first write, holds it to position, not to bytes: outside the
+package's blocks it must equal the package's before, and the blocks still to write must be the ones the
+preflight found. The slot's before and after and each run's result, with any
 error that stopped it, are kept in `store/slots/`.
 
-The stock loader A boots kernel_a at every power-on (`kernel_bank=A`) and never reads kernel_b. So a
-power cycle is unaffected by what kernel_b holds, and starts whatever kernel_a holds: from the first
-erased block of a kernel_a write until the package is complete, a power-on through loader A has no whole
-kernel there. The recovery image the writer runs from stays up in RAM, and the same package finishes the
-write.
+At power-on loader A tries `xdj/boot.itb` by TFTP, then kernel_b, then kernel_a. The recovery image the
+writer runs from stays up in RAM, and the same package finishes an interrupted write.

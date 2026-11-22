@@ -44,12 +44,13 @@ def with_blocks(base, changes):
 class Controller:
     """mtd0 (boot), mtd2 (env), mtd3 (kernel_a), mtd4 (kernel_b) as raw bytes; the block writer; RAM scratch."""
 
-    def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b'):
+    def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b', marginal=False):
         sizes = {0: nand.BOOT_SIZE, 2: nand.ENV_SIZE, 3: SIZE, 4: SIZE}
         self.slot = slot.PARTITIONS[letter]['mtd']
         self.mtd = {n: bytearray(bytes([n]) * (size // nand.PAGE * nand.RAW_PAGE)) for n, size in sizes.items()}
         self.mtd[self.slot] = bytearray(kernel)
         self.files, self.writes, self.ecc_for, self.fail_at, self.reads = {}, [], ecc_for or {}, fail_at, 0
+        self.marginal, self.raw_reads = marginal, 0       # the factory copy's marginal cells: block 0 reads differently each time
 
     def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
         say = lambda text: (text + '\n').encode()  # noqa: E731
@@ -73,9 +74,16 @@ class Controller:
         if command.startswith('busybox nanddump -n -o'):
             offset, size, number = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), int(words[-1][8])
             at = offset // nand.PAGE * nand.RAW_PAGE
-            return bytes(self.mtd[number][at:at + size // nand.PAGE * nand.RAW_PAGE])
+            data = bytearray(self.mtd[number][at:at + size // nand.PAGE * nand.RAW_PAGE])
+            if self.marginal and number == self.slot and offset == 0 and 0 not in self.writes:
+                self.raw_reads += 1
+                data[100] ^= self.raw_reads & 1           # one bit that reads differently from one read to the next
+            return bytes(data)
         if command.startswith('busybox nanddump --bb=padbad -l'):
-            assert words[-1] == f'/dev/mtd{self.slot}ro'
+            number = int(words[-1][8])
+            if number != self.slot:                       # a protected region, read through ECC: its data bytes
+                raw_part = bytes(self.mtd[number])
+                return b''.join(raw_part[o:o + nand.PAGE] for o in range(0, len(raw_part), nand.RAW_PAGE))
             return self.ecc_for.get(digest(bytes(self.mtd[self.slot])), b'not readable')
         if command.startswith(('mkdir', 'chmod')):
             return b''
@@ -188,3 +196,10 @@ def test_a_slot_that_does_not_read_back_through_ecc_is_an_error(tmp_path, contro
     controller(STOCK)
     with pytest.raises(ValueError, match='through ECC'):
         slot.write(path, 'install', say=lambda line: None)
+
+
+def test_a_factory_copys_marginal_cells_inside_the_packages_blocks_do_not_stop_it(tmp_path, controller):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    unit_ = controller(STOCK, ecc_for={digest(FIT): ECC}, marginal=True)
+    result = slot.write(path, 'install', say=lambda line: None)
+    assert unit_.raw_reads >= 2 and bytes(unit_.mtd[4]) == FIT and result['complete'] and result['protected_unchanged']

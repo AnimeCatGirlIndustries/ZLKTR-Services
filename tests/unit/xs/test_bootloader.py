@@ -181,6 +181,11 @@ class Unit:
             slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE), '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}
             source = self.boot if device == '/dev/mtd0ro' else self.env if device == '/dev/mtd2ro' else slots[device]
             return bytes(raw_at(source, offset, size))
+        if command.startswith('busybox nanddump --bb=padbad') and '-s' not in words:
+            # a whole partition through ECC (the regions a loader write must not change): its data bytes
+            raw_part = {'/dev/mtd2ro': self.env, '/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE),
+                        '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}[words[-1]]
+            return data_pages(bytes(raw_part))
         if command.startswith('busybox nanddump --bb=padbad'):
             offset, size = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1])
             if self.unreadable and offset < self.unreadable[1] and self.unreadable[0] < offset + size:

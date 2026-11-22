@@ -20,9 +20,18 @@ import time
 
 from xzii_services import unit
 from xzii_services.delivery import kexec
-from xzii_services.delivery.bootloader import CAPTURED, SLOT_SIZE, WRITER, WRITER_SECONDS, geometry, raw, writer_done
+from xzii_services.delivery.bootloader import (
+    CAPTURED,
+    SLOT_SIZE,
+    WRITER,
+    WRITER_SECONDS,
+    ecc_digest,
+    geometry,
+    raw,
+    writer_done,
+)
 from xzii_services.image.fdt import require
-from xzii_services.image.nand import ERASE, PAGE, RAW_PAGE
+from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.image.payload import digest
 from xzii_services.util import journal
 from xzii_services.util.store import store
@@ -88,8 +97,21 @@ def ecc_counts(part):
 
 
 def protected(part):
-    """{name: sha256} of the regions that must not change: everything a capture reads but the slot itself."""
-    return {name: digest(raw(number, size)) for number, name, size in CAPTURED if name != part['name']}
+    """{name: sha256} of the regions that must not change: everything a capture reads but the slot itself. The
+    boot partition raw; the environment and the other slot through ECC, since a factory copy's marginal cells
+    can change raw bits between reads."""
+    return {name: digest(raw(number, size)) if name == 'boot' else ecc_digest(number, size)
+            for number, name, size in CAPTURED if name != part['name']}
+
+
+def outside(current, files, manifest):
+    """Refused unless the slot equals the package's before in every block the package does not write: the one
+    rule for where it is. Inside the package's blocks anything goes; they are erased and rewritten, and a
+    factory copy's marginal cells read differently from one read to the next."""
+    steps, name = {step['offset'] for step in manifest['actions']}, manifest['partition']['name']
+    for offset in range(0, SLOT_SIZE, ERASE):
+        if offset not in steps:
+            require(block(current, offset) == block(files['before'], offset), f'{name} differs outside the package\'s blocks at {offset:#x}')
 
 
 def plan(path, operation=None, letter=None):
@@ -109,17 +131,12 @@ def plan(path, operation=None, letter=None):
     require(unit.text(f'/sbin/{WRITER} --version') == f'{WRITER} v1', 'the bounded raw MTD writer is required')
     writer_done()
     current = raw(part['mtd'], SLOT_SIZE)
-    if current == files['before']:
-        held = protected(part)
-        for other, sha in held.items():
-            want = manifest['snapshot'].get(f'{other}_sha256')
-            require(want is None or want == sha, f'{other} differs from the snapshot the package is bound to')
-    else:
-        steps = {step['offset'] for step in manifest['actions']}
-        for offset in range(0, SLOT_SIZE, ERASE):
-            if offset not in steps:
-                require(block(current, offset) == block(files['before'], offset), f'{name} differs outside the package\'s blocks at {offset:#x}')
-        held = protected(part)
+    outside(current, files, manifest)
+    held = protected(part)
+    # the package is bound to the controller by its boot partition, read raw (the regions read through ECC
+    # cannot be compared with a capture's raw hashes)
+    want = manifest['snapshot'].get('boot_sha256')
+    require(want is None or want == digest(raw(0, BOOT_SIZE)), 'boot differs from the snapshot the package is bound to')
     remaining = [step for step in manifest['actions'] if digest(block(current, step['offset'])) != step['after_sha256']]
     return dict(ready=True, partition=name, operation=operation, remaining=remaining, written=not remaining,
                 resumed=current != files['before'] and bool(remaining),
@@ -144,7 +161,9 @@ def write(path, operation, letter=None, say=print):
         except FileExistsError:
             n += 1
     current = raw(mtd, SLOT_SIZE)
-    require(digest(current) == review['before_sha256'], f'{name} changed after the preflight')
+    outside(current, files, manifest)
+    remaining = [step for step in manifest['actions'] if digest(block(current, step['offset'])) != step['after_sha256']]
+    require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
     (saved / f'{name}-before.raw').write_bytes(current)
     (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     unit.run(f'mkdir -p {STAGE} && chmod 700 {STAGE}')
