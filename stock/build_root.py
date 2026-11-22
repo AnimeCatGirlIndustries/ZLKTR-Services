@@ -17,9 +17,8 @@ import subprocess
 import tarfile
 import zlib
 
-# ROOT_PROFILE=base: the capture root: SSH and bus tracing before the factory application, the factory's own
-# start of it, no tracing gates.
-base = os.environ.get('ROOT_PROFILE') == 'base'
+# The capture root: SSH and bus tracing before the factory application (early.sh), the factory's own start
+# of it, no tracing gates.
 root = Path('/work/observe-root')
 recipe = Path('/recipe')
 out = Path('/out')
@@ -83,24 +82,19 @@ for name in ('/sbin/fw_printenv', '/usr/sbin/fw_printenv'):
     install(name, (recipe / 'fw_printenv.sh').read_bytes())
 for name in ('/sbin/fw_setenv', '/usr/sbin/fw_setenv', '/sbin/fw_initenv', '/usr/sbin/fw_initenv'):
     install(name, b'#!/bin/sh\necho "observe: environment writes disabled" >&2\nexit 1\n')
-install('/etc/rc.d/init.d/observe-early', (recipe / ('early-base.sh' if base else 'early.sh')).read_bytes())
-# before anything else in every profile: the watchdog a modern loader or kexec left running (watchdog.sh)
+install('/etc/rc.d/init.d/observe-early', (recipe / 'early.sh').read_bytes())
+# before anything else: the watchdog a modern loader or kexec left running (watchdog.sh)
 install('/usr/sbin/observe-watchdog', (recipe / 'watchdog.sh').read_bytes())
-if base:
-    # as the factory's built-in initramfs starts it: init, and so everything it starts, on core 0
-    # The factory's loading bar (its built-in initramfs runs `progressbar 10000 &` before anything
-    # else): with it, the bar on the panel is the first sign that the kernel reached user space.
-    if Path('/inputs/progressbar').exists():
-        install('/usr/bin/progressbar', read('/inputs/progressbar'))
-    # /dev is the root's own static directory until udev runs, and it has no framebuffer node (the
-    # factory's built-in initramfs carries one): without it progressbar fails with "open :2".
-    install('/init', b'#!/bin/sh\n/usr/sbin/observe-watchdog\n[ -e /dev/fb0 ] || mknod /dev/fb0 c 29 0\n'
-                     b'[ -x /usr/bin/progressbar ] && /usr/bin/progressbar 10000 &\n'
-                     b'exec /usr/bin/taskset 0x00000001 /sbin/init\n')
-else:
-    install('/usr/sbin/observe-start', (recipe / 'start.sh').read_bytes())
-    install('/usr/sbin/observe-ssh', (recipe / 'ssh.sh').read_bytes())
-    install('/init', b'#!/bin/sh\n/usr/sbin/observe-watchdog\nexec /sbin/init\n')
+# as the factory's built-in initramfs starts it: init, and so everything it starts, on core 0
+# The factory's loading bar (its built-in initramfs runs `progressbar 10000 &` before anything
+# else): with it, the bar on the panel is the first sign that the kernel reached user space.
+if Path('/inputs/progressbar').exists():
+    install('/usr/bin/progressbar', read('/inputs/progressbar'))
+# /dev is the root's own static directory until udev runs, and it has no framebuffer node (the
+# factory's built-in initramfs carries one): without it progressbar fails with "open :2".
+install('/init', b'#!/bin/sh\n/usr/sbin/observe-watchdog\n[ -e /dev/fb0 ] || mknod /dev/fb0 c 29 0\n'
+                 b'[ -x /usr/bin/progressbar ] && /usr/bin/progressbar 10000 &\n'
+                 b'exec /usr/bin/taskset 0x00000001 /sbin/init\n')
 # The factory app keeps its userspace/driver ABI and startup sequence. Only its
 # storage/update helpers are replaced: all content is already in this RAM root.
 install('/root/pdj/sd_update.sh', b'#!/bin/sh\nsd_update() { return 0; }\n')
@@ -127,8 +121,6 @@ conf.write_text(text)
 local = root / 'etc/rc.d/rc.local'
 text = local.read_text()
 assert text.count('/root/pdj/apl_start &') == 1
-if not base:
-    local.write_text(text.replace('/root/pdj/apl_start &', '/usr/sbin/observe-start &'))
 # watchdog.sh execs BusyBox's watchdog. A root without the applet would be reset a minute into every
 # start that left the watchdog running, which would look like a boot fault: refuse to build it.
 applets = [root / directory / 'watchdog' for directory in ('usr/sbin', 'usr/bin', 'sbin', 'bin')]
@@ -143,8 +135,7 @@ if b'\0watchdog\0' not in binary.read_bytes():
 # observation environment exposes no usable flash-write tool or NAND device.
 for path in ('/root/pdj/rbp', '/lib/libc.so.6', '/sbin/init'):
     subprocess.run(['file', str(root / path.lstrip('/'))], check=True)
-for path in ('/init', '/usr/sbin/observe-watchdog', '/etc/rc.d/init.d/observe-early', '/sbin/fw_printenv') + (
-        () if base else ('/usr/sbin/observe-start', '/usr/sbin/observe-ssh')):
+for path in ('/init', '/usr/sbin/observe-watchdog', '/etc/rc.d/init.d/observe-early', '/sbin/fw_printenv'):
     subprocess.run(['sh', '-n', str(root / path.lstrip('/'))], check=True)
 (out / 'root-inputs.json').write_text(json.dumps(inputs, indent=2) + '\n')
 identity = {'inputs': inputs,

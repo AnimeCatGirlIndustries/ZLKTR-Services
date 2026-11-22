@@ -43,13 +43,13 @@ manifest. If a selected stock image hangs, `xs select` another image first, then
 Linux kernel cannot return to the loader by itself, and a selected image is fetched again at every
 power-on.
 
-The factory loading bar is not included. SSH readiness and the build ID, then
-the application log, are the indicators for this image. The root enables
-tracing in early userspace with 16 MiB per CPU before the application starts;
-kernel events before that point are not captured.
-The application starts automatically and takes its address by DHCP. SSH remains disabled
-until both the factory `apl_start` script has returned and the 30-second capture
-window has frozen. SSH connection probes should wait until that point.
+The root has one added step (`early.sh`), after the factory's filesystems step and before its own start
+of the application: the network as the factory's initramfs brings it up, key-only SSH, and the bus hooks'
+tracing with 64 MiB a core. The start is drained to the RAM disk as it is made, until 120 s of uptime
+(`/dev/shm/capture/start.trace.gz`, which `tools/stock_capture.py take --drained` reads); kernel events
+before the step are not captured. The application starts as the factory starts it and takes its address by
+DHCP; SSH answers before it. With the factory loading bar given as `/inputs/progressbar`, the bar on the
+panel is the first sign that the kernel reached user space.
 
 For boot diagnosis, `netconsole.py` takes an explicit client address, the
 address and Ethernet address of the computer that collects the log, and updates a generated kernel `.config`. Run `oldconfig`
@@ -58,7 +58,7 @@ initcall logging, the vendor UART console and UDP netconsole on ports 6665 to
 6666, using `CONFIG_CMDLINE_EXTEND` to retain native U-Boot arguments. Capture UDP 6666 on that computer before power-on.
 Network logging starts only once the Ethernet driver is usable; silence before
 that point still needs a serial console. This diagnostic profile brings up
-Ethernet early and is not a baseline for application timing. SSH remains last.
+Ethernet early and is not a baseline for application timing.
 
 The files and trace are in RAM (`/run/observe/`, `/sys/kernel/debug/tracing/trace`); copy both off
 before a power cycle.
@@ -109,7 +109,7 @@ uv run xs load build/stock-observe-NAME-fit --plan
 
 The FIT is for loader B over TFTP (never a NAND slot: the root alone is about 30 MB) and `xs load`
 unpacks it for kexec. Neither has started a 3.0 kernel on the controller yet. `xs load` waits 180 s for an
-image to answer by name, and the observation root opens SSH only after its capture window.
+image to answer by name.
 
 Tracing is ftrace/kprobes/usbmon, not modern eBPF. `xz_observe:xz_bus` records
 up to 512 bytes per event; original and captured lengths expose truncation:

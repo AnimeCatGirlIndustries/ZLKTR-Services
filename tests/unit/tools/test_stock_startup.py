@@ -3,77 +3,8 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
-import time
 
 import pytest
-
-
-def wait_for(path):
-    deadline = time.monotonic() + 5
-    while not path.exists():
-        if time.monotonic() > deadline:
-            raise AssertionError(f'timed out waiting for {path}')
-        time.sleep(0.01)
-
-
-@pytest.mark.parametrize('first', ['application', 'capture'])
-def test_ssh_waits_for_both_application_script_and_capture(tmp_path, first):
-    """Exercise both completion orders; releasing just one must not enable SSH."""
-    run = tmp_path / 'run'
-    run.mkdir()
-    (run / 'trace-ready').touch()
-    trace = tmp_path / 'tracing'
-    trace.mkdir()
-    (trace / 'trace').write_text('early trace')
-    cpu = trace / 'per_cpu/cpu0'
-    cpu.mkdir(parents=True)
-    (cpu / 'stats').write_text('overrun: 0')
-    cmdline = tmp_path / 'cmdline'
-    cmdline.write_text('xzii.source=tftp')
-    commands = tmp_path / 'bin'
-    commands.mkdir()
-
-    def script(name, text):
-        target = commands / name
-        target.write_text('#!/bin/sh\nset -eu\n' + text)
-        target.chmod(0o755)
-        return target
-
-    for name, label in [('apl_start', 'application'), ('sleep', 'capture')]:
-        script(name, f'touch {shlex.quote(str(tmp_path / (label + ".waiting")))}\n'
-                     f'while [ ! -e {shlex.quote(str(tmp_path / (label + ".release")))} ]; do /bin/sleep 0.01; done\n')
-    script('dmesg', "printf 'kernel log\\n'\n")
-    script('observe-ssh', f'test -f {shlex.quote(str(run / "startup-complete"))}\n'
-                          f'test -f {shlex.quote(str(run / "frozen"))}\n'
-                          f'touch {shlex.quote(str(run / "ssh-started"))}\n')
-    source = (Path(__file__).resolve().parents[3] / 'stock/start.sh').read_text()
-    for old, new in [('/run/observe', run), ('/sys/kernel/debug/tracing', trace),
-                     ('/sys/kernel/debug/usb', tmp_path / 'absent-usb'),
-                     ('/proc/cmdline', cmdline), ('/root/pdj/apl_start', commands / 'apl_start'),
-                     ('/usr/sbin/observe-ssh', commands / 'observe-ssh')]:
-        source = source.replace(old, str(new))
-    launcher = tmp_path / 'start.sh'
-    launcher.write_text(source)
-    env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH'])
-    process = subprocess.Popen(['sh', str(launcher)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        for label in ('application', 'capture'):
-            wait_for(tmp_path / (label + '.waiting'))
-        assert not (run / 'ssh-started').exists()
-        (tmp_path / (first + '.release')).touch()
-        wait_for(run / ('startup-complete' if first == 'application' else 'frozen'))
-        assert not (run / 'ssh-started').exists()
-        second = 'capture' if first == 'application' else 'application'
-        (tmp_path / (second + '.release')).touch()
-        stdout, stderr = process.communicate(timeout=5)
-        assert process.returncode == 0, (stdout, stderr)
-        assert (run / 'ssh-started').exists()
-    finally:
-        for label in ('application', 'capture'):
-            (tmp_path / (label + '.release')).touch()
-        if process.poll() is None:
-            process.terminate()
-            process.wait(timeout=5)
 
 
 @pytest.mark.parametrize('line, fed', [
