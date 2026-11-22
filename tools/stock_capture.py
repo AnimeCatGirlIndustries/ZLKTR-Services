@@ -25,9 +25,15 @@ import subprocess
 import sys
 import time
 
-from tests.emulator.launch import ssh as emulated_ssh
 from xzii_services import unit
 from xzii_services.util.store import REPOSITORY
+
+
+def emulated_ssh(port):
+    """The ssh line to an emulated machine whose SSH port is forwarded to this computer."""
+    return ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'LogLevel=ERROR', '-o', 'StrictHostKeyChecking=no',
+            '-o', 'UserKnownHostsFile=/dev/null', '-p', str(port), 'root@127.0.0.1']
+
 
 MAC = re.compile(r'([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}')
 ADDRESS = re.compile(r'(xzii\.utility\.address|xzii\.utility\.mac|fec_mac)=\S+')

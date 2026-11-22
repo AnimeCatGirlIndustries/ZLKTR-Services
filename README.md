@@ -65,5 +65,6 @@ uv run pytest -q      # unit tests: seconds; no controller, no emulator
 uv run ruff check
 ```
 
-`tests/emulator/` holds the checks that run the emulator project's machine (`../xz-emu`) and a kernel from the kernel store, both named and checked, under the
-`emulator` lease; [docs/packaging.md](docs/packaging.md) says what each shows.
+`tests/emulator/` holds the production delivery paths (`xs load`, `xs bootloader`, `xs kernel`) run against an
+emulated machine that its caller, xz-uboot's suites, starts and holds under the `emulator` lease;
+[docs/packaging.md](docs/packaging.md) says what each shows.

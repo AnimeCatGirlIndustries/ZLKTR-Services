@@ -16,9 +16,9 @@ What works, what is next, and in what order.
 | Both loader copies are the modern U-Boot; at power-on: TFTP, then kernel_b, then kernel_a | xz-uboot's install record; [boot-settings.md](boot-settings.md) |
 | The environment partition (the unit's identity): read, saved, a saved block written back | `xs bootenv show`, `xs bootenv write --file` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
-| Nothing of another project is imported: the kernel comes from the kernel store (`xzk`), the emulator from xz-emu's build, the loaders from xz-uboot, the roots from `xzii`; each named, and refused unless its manifest says so | `pyproject.toml` |
+| Nothing of another project is imported: the kernels, roots and loader and slot packages arrive as built files with manifests, each refused unless its manifest says so; the emulated machine is started by xz-uboot's suites | `pyproject.toml` |
 | One holder at a time for the controller, the emulator, a kernel build | `xs lease` |
-| Kernel builds from the kernel project (`../xz-linux`, branch `xdj-xz/7.3`): one per set of inputs, in `/Volumes/PMD/build/kernel/<key>` with a manifest; the emulator checks take the kernel by key (`XZ_KERNEL`) | `xzk build/key/path/require` |
+| Kernel builds from the kernel project (`../xz-linux`, branch `xdj-xz/7.3`): one per set of inputs, in `/Volumes/PMD/build/kernel/<key>` with a manifest | `xzk build/key/path/require` |
 
 ## Next
 
