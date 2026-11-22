@@ -38,6 +38,12 @@ In order.
 The USB-drive payload (how SSH gets onto a stock unit), and serving the image from the controller's own
 storage.
 
+A controller locked by a venue or a rental (xzii's streaming plan): the program asks for a restart into
+recovery, recovery's tools write the locked settings and later set them back to our defaults. Here: the
+emulator proof of that restart and of the write and reset, any development command for setting or
+clearing a lock, and a review of the write order. The program's request is Runtime/Supervisor's and
+uboot's, the tools and the settings' record xzii's; the lock writes no boot environment.
+
 ## Settled
 
 | Question | Answer |
