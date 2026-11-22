@@ -1,15 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The command line a kexec load starts an image with, and the connection it uses."""
+import pytest
+
 from xzii_services.delivery import kexec
 
-RUNNING = ('isolcpus=3 xzii.image=old console=ttymxc0,115200 fec_mac=02:00:00:00:00:01 mtdparts=gpmi-nand:3M(boot) jtag=on isolcpus=3 '
-           'rdinit=/init ip=none xzii.other=1 xzii.utility.mac=02:00:00:00:00:01 xzii.source=tftp xzii.trial=abc')
 
-
-def test_only_identity_is_carried_into_the_targets_own_boot_policy():
+def test_nothing_of_the_running_line_crosses_and_the_address_is_told():
     own = ['console=ttymxc0,115200', 'recovery', 'rdinit=/init', 'xzii.image=new']
-    line = kexec.command_line(own, RUNNING).split()
-    assert line == own + ['xzii.utility.mac=02:00:00:00:00:01', 'xzii.source=kexec']
+    assert kexec.command_line(own, '02:00:00:00:00:01').split() == own + ['xzii.utility.mac=02:00:00:00:00:01', 'xzii.source=kexec']
+    assert kexec.command_line(own, None).split() == own + ['xzii.source=kexec']
+    named = own + ['xzii.utility.mac=02:00:00:00:00:09', 'xzii.source=tftp']
+    assert kexec.command_line(named, '02:00:00:00:00:01').split() == own + ['xzii.utility.mac=02:00:00:00:00:09', 'xzii.source=kexec']
+
+
+@pytest.mark.parametrize('read, told', [('02:AA:bb:00:00:01', '02:aa:bb:00:00:01'), ('', None), ('00:00:00:00:00:00', None),
+                                        ('not an address', None)])
+def test_the_address_is_the_running_interfaces(monkeypatch, read, told):
+    from xzii_services import unit
+    monkeypatch.setattr(unit, 'text', lambda command, **options: read)
+    assert kexec.address() == told
 
 
 def test_one_shared_connection_per_run_and_a_fresh_one_after_kexec(monkeypatch):

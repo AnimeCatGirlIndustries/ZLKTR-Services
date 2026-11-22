@@ -8,6 +8,7 @@ The image started this way gets no IP address on its command line, so it takes o
 then found by its name through the router.
 """
 import hashlib
+import re
 import time
 
 from xzii_services import unit
@@ -17,8 +18,10 @@ from xzii_services.util import journal
 
 STAGE = '/tmp/xs-load'
 IMAGE_WORD, SOURCE = 'xzii.image=', 'xzii.source=kexec'
-# Of our own words on the running command line, the one a new image keeps: the Ethernet address to use.
-KEPT = 'xzii.utility.mac='
+# The Ethernet address a new image is told: the one the running interface has, which the loader gave it.
+# The modern kernels take it from their tree; the stock 3.0 shim turns this word into fec_mac=.
+ADDRESS_WORD = 'xzii.utility.mac='
+ADDRESS = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
 START_SECONDS = 180
 
 
@@ -34,11 +37,18 @@ def key(word):
     return word.partition('=')[0]
 
 
-def command_line(tree_words, running):
-    """The target owns its policy; only the unit identity can survive a handoff."""
+def command_line(tree_words, address):
+    """The target owns its policy; nothing of the running line crosses. Delivery adds the unit's Ethernet
+    address (unless the tree names one) and the source."""
     own = {key(word) for word in tree_words}
-    carried = [word for word in running.split() if word.startswith(KEPT) and key(word) not in own]
-    return ' '.join([word for word in tree_words if key(word) != 'xzii.source'] + carried + [SOURCE])
+    told = [ADDRESS_WORD + address] if address and key(ADDRESS_WORD) not in own else []
+    return ' '.join([word for word in tree_words if key(word) != 'xzii.source'] + told + [SOURCE])
+
+
+def address():
+    """The running interface's Ethernet address, or None when it has none worth telling."""
+    found = unit.text('cat /sys/class/net/eth0/address 2>/dev/null || true').lower()
+    return found if ADDRESS.fullmatch(found) and found != '00:00:00:00:00:00' else None
 
 
 def clean_runtime():
@@ -60,7 +70,6 @@ def clean_runtime():
 def plan(image, *, stop_deck=False):
     """Read-only admission and controller preflight. No staging, kexec load or lease mutation."""
     item = payload.inspect(image)
-    running = unit.text('cat /proc/cmdline')
     before = unit.text('cat /proc/sys/kernel/random/boot_id')
     model = unit.text('cat /proc/device-tree/model').strip('\0')
     target = 'emulator' if '(QEMU xdj-xz)' in model else 'hardware'
@@ -77,7 +86,7 @@ def plan(image, *, stop_deck=False):
     need = (sum(len(part) for part in item.parts.values()) + 1023) // 1024 + 64
     if int(unit.text("df -k /tmp | awk 'NR == 2 {print $4}'")) < need:
         problems.append(f'RAM scratch needs {need} kB')
-    return dict(payload=item.record(), command_line=command_line(item.bootargs.split(), running),
+    return dict(payload=item.record(), command_line=command_line(item.bootargs.split(), address()),
                 boot_before=before, scratch_kib=need, ready=not problems, blockers=problems, quiesce=stop_plan)
 
 

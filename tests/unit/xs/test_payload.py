@@ -131,8 +131,8 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path):
     item, _ = payload.read(tmp_path / 'package')
     assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
     assert item.bootargs == STOCK_ARGS + ' xzii.image=' + item.image_id
-    # over a kexec the address is carried and the source named, as for any image
-    line = kexec.command_line(item.bootargs.split(), 'console=ttymxc0,115200 dev xzii.utility.mac=02:11:22:33:44:55 rdinit=/init')
+    # over a kexec the address is told and the source named, as for any image
+    line = kexec.command_line(item.bootargs.split(), '02:11:22:33:44:55')
     assert line == item.bootargs + ' xzii.utility.mac=02:11:22:33:44:55 xzii.source=kexec'
     for n, (args, profile) in enumerate([
             (STOCK_ARGS, 'recovery'),                                      # the word without the profile
@@ -151,6 +151,7 @@ def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
         values = {
             'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
             'readlink /proc/1/exe': '/sbin/supervisor',
+            'cat /sys/class/net/eth0/address 2>/dev/null || true': '02:00:00:00:00:01',
             'cat /sys/fs/cgroup/rt/cgroup.freeze 2>/dev/null || true': '0',
             'cat /proc/sys/kernel/random/boot_id': 'before',
             'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
@@ -187,6 +188,7 @@ def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatc
     result = kexec.plan(data)
     assert result['ready'] and not mutations
     assert 'dev' not in result['command_line'].split() and 'isolcpus=3' not in result['command_line']
+    assert 'xzii.utility.mac=02:00:00:00:00:01' in result['command_line'].split()
 
 
 def test_map_from_another_kernel_is_refused(tmp_path):

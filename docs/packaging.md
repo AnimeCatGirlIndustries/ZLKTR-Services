@@ -58,9 +58,10 @@ The supervisor reads these words from `/proc/cmdline`.
 Identity covers the input hashes (the tree's command line with them), target, profile and release.
 Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
 packaged DTB hashes. Changing boot policy changes identity and image bytes.
-Delivery adds `xzii.source`; kexec carries only `xzii.utility.mac` from the source
-runtime when the target does not specify it. Old isolation, development, init,
-UBI, partition and network arguments are never inherited implicitly.
+Delivery adds `xzii.source`. A kexec also tells the image the unit's Ethernet address as `xzii.utility.mac`,
+read from the running interface (the address the loader gave it), unless the tree names one; nothing of the
+running command line crosses, so old isolation, development, init, UBI, partition and network arguments are
+never inherited.
 
 Output is `boot.itb`, its source `boot.its`, `manifest.json`, and `boot.txt`. The JSON manifest has `schema = 1`, `kind = linux`,
 input provenance, component hashes, image hash/length, identity, policy, tool and

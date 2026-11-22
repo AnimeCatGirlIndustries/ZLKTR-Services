@@ -351,7 +351,7 @@ def test_the_carrier_tree_through_the_shim(lib, tmp_path):
     delivered = line + ' xzii.image=0123456789ab xzii.source=tftp'
     assert tags(lib, carrier_as_loader_b_leaves_it(tmp_path, delivered)) == expected(delivered + ' fec_mac=02:11:22:33:44:55')
     # kexec: xs load's line, the tree's address left zero
-    carried = kexec.command_line((line + ' xzii.image=0123456789ab').split(), 'console=ttymxc0,115200 dev xzii.utility.mac=02:aa:bb:33:44:55 rdinit=/init')
+    carried = kexec.command_line((line + ' xzii.image=0123456789ab').split(), '02:aa:bb:33:44:55')
     path = tmp_path / 'kexec.dtb'
     path.write_bytes(blob)
     subprocess.run(['fdtput', '-t', 's', str(path), '/chosen', 'bootargs', carried], check=True)
