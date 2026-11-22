@@ -40,7 +40,9 @@ def parity_13_8(byte):
                for i, row in enumerate(rows))
 
 
-def check_fcb(page):
+def check_fcb(page, redirect=False):
+    """(copy 1's pages, copy 2's pages) of a valid FCB. `redirect`: an FCB whose firmware-1 entry points at copy 2
+    (word 104 = 1024, both counts copy 2's), the state copy 1 is written in."""
     require(len(page) == RAW_PAGE, "FCB input is not one physical NAND page")
     fcb = page[12:524]
     require(fcb[4:8] == b"FCB ", "missing FCB: mainline raw dumps must be converted to physical order")
@@ -50,7 +52,9 @@ def check_fcb(page):
     require(page[524:1036] == bytes(map(parity_13_8, fcb)), "FCB Hamming mismatch")
     for offset, expected in {8: 0x01000000, 20: PAGE, 24: RAW_PAGE, 28: 64,
                              44: 4, 48: 512, 52: 512, 56: 4, 60: 10, 64: 3,
-                             104: 512, 108: 1024, 120: 256, 124: 1999,
+                             104: 1024 if redirect else 512, 108: 1024, 120: 256, 124: 1999,
                              128: 0, 132: PAGE}.items():
         require(word(offset) == expected, f"unsupported FCB field at {offset:#x}")
+    if redirect:
+        require(word(112) == word(116), "a redirected FCB gives the two copies different lengths")
     return word(112), word(116)

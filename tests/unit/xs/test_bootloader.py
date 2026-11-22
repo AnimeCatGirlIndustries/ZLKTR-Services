@@ -34,10 +34,11 @@ def driver(physical_pages):
     return bytes(out)
 
 
-def fcb_page(primary, secondary):
+def fcb_page(primary, secondary, first=512):
+    """An FCB page; `first` is copy 1's starting page (1024: redirected to copy 2)."""
     fcb = bytearray(512)
     fields = {4: 0x20424346, 8: 0x01000000, 20: 2048, 24: 2112, 28: 64, 44: 4, 48: 512, 52: 512, 56: 4, 60: 10, 64: 3,
-              104: 512, 108: 1024, 112: primary, 116: secondary, 120: 256, 124: 1999, 128: 0, 132: 2048}
+              104: first, 108: 1024, 112: primary, 116: secondary, 120: 256, 124: 1999, 128: 0, 132: 2048}
     for at, value in fields.items():
         struct.pack_into('<I', fcb, at, value)
     struct.pack_into('<I', fcb, 0, ~sum(fcb[4:]) & 0xffffffff)
@@ -79,32 +80,41 @@ def raw_at(data, offset, size):
 ENV = b'\xee' * (nand.ENV_SIZE // PAGE * RAW_PAGE)
 
 
-def package(directory, before, after, copy, operation='install', target='emulator', change=None):
+def redirected(before, pages):
+    """The before partition with its four FCBs pointing at copy 2 of `pages` pages."""
+    data = bytearray(before)
+    for page in nand.FCB_PAGES:
+        data[page * RAW_PAGE:(page + 1) * RAW_PAGE] = fcb_page(pages, pages, first=1024)
+    return bytes(data)
+
+
+def package(directory, before, after, copy, operation='install', target='emulator', change=None, redirect=None):
     """A nand-boot package as xzboot writes it, its steps computed from before and after in xzboot's order.
-    `change(manifest)` edits the manifest before it is written."""
+    `change(manifest)` edits the manifest before it is written; `redirect` replaces copy 1's redirect file."""
     directory.mkdir(parents=True, exist_ok=True)
     start = nand.COPY_STARTS[copy - 1]
+    counts = nand.check_fcb(nand.physical(after[:RAW_PAGE]))
     differs = [o for o in range(0, nand.BOOT_SIZE, ERASE) if bootloader.block(before, o) != bootloader.block(after, o)]
     own = [o for o in differs if o >= bootloader.FCB_BLOCKS[-1] + ERASE]
     control = sorted((o for o in differs if o in bootloader.FCB_BLOCKS), reverse=True)
-    plan = []
-    if copy == 1 and differs:
-        if bootloader.block(before, start) != bootloader.ERASED:
-            plan.append((start, 'header-erase', 'erased'))
-        plan += [(o, 'firmware', 'after') for o in own if o != start] + [(o, 'fcb', 'after') for o in control] + [(start, 'header', 'after')]
+    sources = {'after': after}
+    if copy == 1:
+        sources['redirect'] = redirect or redirected(before, counts[1])
+        plan = [(o, 'fcb-redirect', 'redirect') for o in FCBS] + [(o, 'firmware', 'after') for o in own] + [(o, 'fcb', 'after') for o in FCBS]
     else:
-        plan += [(o, 'firmware', 'after') for o in own] + [(o, 'fcb', 'after') for o in control]
+        plan = [(o, 'firmware', 'after') for o in own] + [(o, 'fcb', 'after') for o in control]
     held, steps = {}, []
     for offset, kind, source in plan:
         old = held.get(offset, bootloader.block(before, offset))
-        new = bootloader.ERASED if source == 'erased' else bootloader.block(after, offset)
+        new = bootloader.block(sources[source], offset)
         steps.append(dict(offset=offset, bytes=ERASE, kind=kind, source=source, before_sha256=digest(old), after_sha256=digest(new)))
         held[offset] = new
     ecc = data_pages(raw_at(after, start, nand.COPY_SIZE))
     files = {'before': ('boot-before.raw', before), 'after': ('boot-after.raw', after), 'env': ('env-before.raw', ENV), 'ecc': ('copy-ecc.bin', ecc)}
+    if copy == 1:
+        files['redirect'] = ('boot-redirect.raw', sources['redirect'])
     for name, data in files.values():
         (directory / name).write_bytes(data)
-    counts = nand.check_fcb(nand.physical(after[:RAW_PAGE]))
     manifest = dict(schema=3, kind='nand-boot', operation=operation, copy=copy, target=target, platform='pioneerdj,xdj-xz',
                     partition=dict(bootloader.PARTITION), snapshot=dict(boot_sha256=digest(before), env_sha256=digest(ENV)),
                     files={k: dict(file=n, bytes=len(d), sha256=digest(d)) for k, (n, d) in files.items()},
@@ -132,7 +142,7 @@ class Unit:
 
     def __init__(self, before, ecc_wrong=False, unreadable=None, fail_at=None, cut=False, env=ENV):
         self.boot, self.env = bytearray(before), env
-        self.files, self.writes, self.failures = {}, [], 0
+        self.files, self.writes, self.failures, self.states = {}, [], 0, []
         self.ecc_wrong, self.unreadable, self.fail_at, self.cut = ecc_wrong, unreadable, fail_at, cut
 
     def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
@@ -190,10 +200,10 @@ class Unit:
             at = offset // PAGE * RAW_PAGE
             if name == self.fail_at:
                 if self.cut:
-                    self.boot[at:at + RAW_BLOCK] = b'\x5c' * 100 + bootloader.ERASED[100:]
+                    self.boot[at:at + RAW_BLOCK] = b'\x5c' * 100 + b'\xff' * (RAW_BLOCK - 100)
                 raise ValueError('program failed')
-            # what the ROM would find in copy 1's first block while this block is written
-            self.writes.append((offset, bytes(self.boot[A // PAGE * RAW_PAGE:][:RAW_BLOCK]) == bootloader.ERASED))
+            self.states.append(bytes(self.boot))          # the partition as the ROM would find it while this block is written
+            self.writes.append(offset)
             self.boot[at:at + RAW_BLOCK] = self.files[name]
             return b''
         raise AssertionError(f'unexpected command: {command}')
@@ -216,27 +226,43 @@ def quiet(line):
     pass
 
 
+def startable(state, before, after):
+    """Whether every valid FCB in a partition points at a whole copy, as it was or as it will be. A torn FCB
+    fails its checksum and the ROM takes the next."""
+    moved = nand.physical(state)
+    for page in nand.FCB_PAGES:
+        raw = moved[page * RAW_PAGE:(page + 1) * RAW_PAGE]
+        for copy, redirect in ((1, False), (2, True)):
+            try:
+                nand.check_fcb(raw, redirect=redirect)
+            except ValueError:
+                continue
+            region = slice(nand.COPY_STARTS[copy - 1] // PAGE * RAW_PAGE, (nand.COPY_STARTS[copy - 1] + nand.COPY_SIZE) // PAGE * RAW_PAGE)
+            if state[region] not in (before[region], after[region]):
+                return False
+    return True
+
+
 def test_copy_2_is_written_whole_and_read_through_ecc_before_any_fcb(tmp_path, controller):
     path = package(tmp_path / 'b', STOCK, NEW_B, 2)
     unit = controller(STOCK)
     result = delivery.write(path, 'install', say=quiet)
-    assert [offset for offset, _ in unit.writes] == [B, B + 2 * ERASE, *FCBS]
+    assert unit.writes == [B, B + 2 * ERASE, *FCBS]
     assert bytes(unit.boot) == NEW_B and result['complete'] and result['protected_unchanged'] and result['env_unchanged']
     assert result['copy'] == 2 and result['completed'] == list(range(6))
-    assert not any(blank for _, blank in unit.writes), 'copy 1 keeps its header throughout'
+    assert all(startable(state, STOCK, NEW_B) for state in unit.states)
     review = delivery.plan(path)
     assert review['installed'] and review['steps'] == [] and set(review['protected']) == {'env', 'kernel_a', 'kernel_b'}
     saved = next((delivery.store() / 'bootloader').iterdir())
     assert sorted(p.name for p in saved.iterdir()) == ['boot-after.raw', 'boot-before.raw', 'env-before.raw', 'manifest.json', 'result.json']
 
 
-def test_copy_1_is_out_of_the_roms_sight_from_its_first_step_to_its_last(tmp_path, controller):
+def test_copy_1_is_written_while_every_fcb_points_at_copy_2(tmp_path, controller):
     path = package(tmp_path / 'a', STOCK, NEW_A, 1)
     unit = controller(STOCK)
     result = delivery.write(path, 'install', say=quiet)
-    assert [offset for offset, _ in unit.writes] == [A, A + ERASE, A + 3 * ERASE, *FCBS, A]
-    # the header block is erased while every other block of the copy and every FCB is written
-    assert [blank for _, blank in unit.writes] == [False] + [True] * 7
+    assert unit.writes == [*FCBS, A, A + ERASE, A + 3 * ERASE, *FCBS]
+    assert all(startable(state, STOCK, NEW_A) for state in unit.states)
     assert bytes(unit.boot) == NEW_A and result['complete'] and result['copy'] == 1
     assert delivery.plan(path, 'install')['installed']
 
@@ -246,21 +272,22 @@ def test_copy_1_keeps_its_header_when_copy_2_does_not_read(tmp_path, controller)
     unit = controller(STOCK, unreadable=(B, B + 128 * PAGE))
     with pytest.raises(ValueError, match='loader copy 2 does not read through ECC; copy 1 is left as it is'):
         delivery.write(path, 'install', say=quiet)
-    assert unit.writes == [] and bytes(unit.boot) == STOCK
+    assert unit.writes == [] and bytes(unit.boot) == STOCK      # no FCB was redirected to a copy that does not read
 
 
-@pytest.mark.parametrize('copy, after, written', [(2, NEW_B, [B, B + 2 * ERASE]), (1, NEW_A, [A, A + ERASE, A + 3 * ERASE])])
-def test_a_copy_that_does_not_read_through_ecc_changes_no_fcb(tmp_path, controller, copy, after, written):
+@pytest.mark.parametrize('copy, after, written', [(2, NEW_B, [B, B + 2 * ERASE]), (1, NEW_A, [*FCBS, A, A + ERASE, A + 3 * ERASE])])
+def test_a_copy_that_does_not_read_through_ecc_gets_no_fcb_pointing_at_it(tmp_path, controller, copy, after, written):
     path = package(tmp_path / 'p', STOCK, after, copy)
     unit = controller(STOCK, ecc_wrong=True)
     with pytest.raises(ValueError, match='no FCB is changed'):
         delivery.write(path, 'install', say=quiet)
-    assert [offset for offset, _ in unit.writes] == written
-    assert all(bootloader.block(bytes(unit.boot), o) == bootloader.block(STOCK, o) for o in FCBS)
+    assert unit.writes == written
+    held = redirected(STOCK, 128) if copy == 1 else STOCK      # copy 1's FCBs stay pointed at copy 2
+    assert all(bootloader.block(bytes(unit.boot), o) == bootloader.block(held, o) for o in FCBS)
 
 
 @pytest.mark.parametrize('cut', [False, True])
-@pytest.mark.parametrize('step', [0, 2, 5, 7])
+@pytest.mark.parametrize('step', [0, 3, 4, 6, 7, 10])     # redirects 0-3, copy 1's blocks 4-6, returns 7-10
 def test_a_stopped_write_keeps_its_error_and_the_same_package_finishes_it(tmp_path, controller, step, cut):
     path = package(tmp_path / 'a', STOCK, NEW_A, 1)
     unit = controller(STOCK, fail_at=f'/tmp/xs-loader/step-{step}.raw', cut=cut)
@@ -272,7 +299,8 @@ def test_a_stopped_write_keeps_its_error_and_the_same_package_finishes_it(tmp_pa
     review = delivery.plan(path)
     assert review['done'] == step and review['partial'] == cut and review['resumed'] == (step > 0 or cut)
     result = delivery.write(path, 'install', say=quiet)
-    assert bytes(unit.boot) == NEW_A and result['completed'] == list(range(step, 8))
+    assert bytes(unit.boot) == NEW_A and result['completed'] == list(range(step, 11))
+    assert all(startable(state, STOCK, NEW_A) for state in unit.states)
 
 
 def test_a_partition_at_none_of_the_steps_is_refused(tmp_path, controller):
@@ -313,26 +341,25 @@ def test_restore_is_the_same_writer_on_another_package(tmp_path, controller):
     path = package(tmp_path / 'r', NEW_A, STOCK, 1, operation='restore')
     unit = controller(NEW_A)
     delivery.write(path, 'restore', say=quiet)
-    assert bytes(unit.boot) == STOCK and [offset for offset, _ in unit.writes] == [A, A + ERASE, A + 3 * ERASE, *FCBS, A]
+    assert bytes(unit.boot) == STOCK and unit.writes == [*FCBS, A, A + ERASE, A + 3 * ERASE, *FCBS]
     with pytest.raises(ValueError, match='a package for restore, not install'):
         delivery.write(path, 'install', say=quiet)
 
 
-def test_a_copy_1_whose_first_block_is_already_erased_has_no_header_erase(tmp_path, controller):
-    headerless = bytearray(STOCK)
-    headerless[A // PAGE * RAW_PAGE:A // PAGE * RAW_PAGE + RAW_BLOCK] = bootloader.ERASED
-    path = package(tmp_path / 'a', bytes(headerless), NEW_A, 1)
-    _, manifest = bootloader.read(path)
-    assert [step['kind'] for step in manifest['steps']] == ['firmware', 'firmware', 'fcb', 'fcb', 'fcb', 'fcb', 'header']
-    unit = controller(bytes(headerless))
-    delivery.write(path, 'install', say=quiet)
-    assert bytes(unit.boot) == NEW_A and all(blank for _, blank in unit.writes)
-
-
-def test_a_copy_1_whose_first_block_does_not_change_is_still_erased_first(tmp_path):
+def test_a_copy_1_whose_fcbs_keep_their_counts_still_redirects_and_returns_them_all(tmp_path):
     late = boot({1: {0: 0xa0, 1: 0xc1, 2: 0xa2}, 2: {0: 0xb0, 1: 0xb1}}, (192, 128))
     _, manifest = bootloader.read(package(tmp_path / 'a', STOCK, late, 1))
-    assert [(step['offset'], step['kind']) for step in manifest['steps']] == [(A, 'header-erase'), (A + ERASE, 'firmware'), (A, 'header')]
+    assert [(step['offset'], step['kind']) for step in manifest['steps']] == \
+        [(o, 'fcb-redirect') for o in FCBS] + [(A + ERASE, 'firmware')] + [(o, 'fcb') for o in FCBS]
+
+
+def test_a_redirect_file_that_differs_outside_the_fcbs_or_points_elsewhere_is_refused(tmp_path):
+    other = bytearray(redirected(STOCK, 128))
+    other[(A + 2 * ERASE) // PAGE * RAW_PAGE] ^= 1
+    with pytest.raises(ValueError, match='differs from the before file outside the FCB blocks'):
+        bootloader.read(package(tmp_path / 'p', STOCK, NEW_A, 1, redirect=bytes(other)))
+    with pytest.raises(ValueError, match="does not give copy 2's 128 pages"):
+        bootloader.read(package(tmp_path / 'q', STOCK, NEW_A, 1, redirect=redirected(STOCK, 64)))
 
 
 def swap(i, j):
@@ -352,13 +379,14 @@ def drop(i):
     (2, NEW_B, lambda m: m['steps'][0].update(kind='fcb'), 'outside the FCB blocks'),
     (2, NEW_B, lambda m: m['steps'][0].update(before_sha256='0' * 64), 'step hashes differ'),
     (2, NEW_B, lambda m: m.update(firmware_pages=128), 'the package declares'),
-    (2, NEW_B, lambda m: m.update(copy=1), 'not the whole of the package'),
+    (2, NEW_B, lambda m: m.update(copy=1), 'a copy 1 package has a redirect file'),
     (2, NEW_B, lambda m: m['partition'].update(bad_blocks=1), 'not for the boot partition'),
     (2, NEW_B, lambda m: m['tools_sha256'].pop('reboot'), 'does not bind the recovery tools'),
-    (1, NEW_A, drop(0), 'between one header-erase, first'),                          # copy 1 rewritten in the ROM's sight
-    (1, NEW_A, swap(0, 1), 'between one header-erase, first'),
-    (1, NEW_A, swap(6, 7), 'between one header-erase, first'),                       # the header back before the last FCB
-    (1, NEW_A, lambda m: m['steps'][0].update(source='after'), 'only the header-erase step'),
+    (1, NEW_A, drop(0), 'between all four FCBs redirected'),                         # copy 1 written while an FCB points at it
+    (1, NEW_A, swap(0, 1), 'descending order'),
+    (1, NEW_A, swap(6, 7), 'between all four FCBs redirected'),                      # an FCB returned before copy 1 is whole
+    (1, NEW_A, lambda m: m['steps'][0].update(source='after'), 'from the wrong file'),
+    (2, NEW_B, lambda m: m['steps'].insert(0, dict(m['steps'][-1], kind='fcb-redirect', source='redirect')), 'FCB steps come after'),                  # copy 2 has no redirect
 ])
 def test_a_package_out_of_order_or_out_of_place_is_refused(tmp_path, copy, after, change, why):
     with pytest.raises(ValueError, match=why):

@@ -140,14 +140,19 @@ everything NAND-specific: BCH parity, the FCBs, the firmware's place. `xs` check
 itself before touching anything:
 - the partition is exactly boot (mtd0, 3 MiB, 128 KiB erase blocks, no bad blocks) and the copy is 1 or 2;
 - each file is the one the manifest names, and the snapshot is the before and environment files;
-- every step is one erase block: `fcb` in the four FCB blocks, `firmware` inside the package's copy,
-  `header-erase` and `header` at copy 1's first block; nothing in the other copy or anywhere else;
-- the order keeps a startable copy through an interruption. Copy 1: `header-erase` first (the first
-  block erased, so the ROM finds no copy 1 and starts copy 2; there is no such step when that block is
-  already erased), the copy's other blocks, the FCBs, and `header` last. Copy 2: the copy's blocks, then
-  the FCBs. The copy's blocks ascend; the FCB blocks go 3, 2, 1, 0, one at a time;
+- every step is one erase block: `fcb-redirect` and `fcb` in the four FCB blocks, `firmware` inside the
+  package's copy; nothing in the other copy or anywhere else;
+- the order keeps every valid FCB pointing at a complete copy through an interruption. Copy 1: all four
+  FCBs redirected to copy 2 first (`fcb-redirect`, from the package's redirect file), then the copy's
+  blocks, then all four FCBs returned to copy 1 with its new count (`fcb`). Copy 2: the copy's blocks,
+  then the FCBs. The copy's blocks ascend; the FCB blocks go 3, 2, 1, 0, one at a time, so a torn FCB
+  fails its checksum and the ROM takes the next;
+- copy 1's redirect file is the before file with only its four FCBs changed: each gives copy 1's
+  starting page as copy 2's (FCB word 104 = 1024) and copy 2's page count for both copies. Copy 2
+  packages have no redirect file;
 - each step's hashes chain from the before file to the after file, no step changes nothing, the steps
-  end at the after file, and every block that differs between the two files has a step;
+  end at the after file, and every block that differs between the two files has a step (copy 1 also
+  redirects and returns an FCB whose final bytes are its old ones);
 - the first two pages of every firmware block keep 0xFF in the bad-block marker byte; otherwise Linux
   and U-Boot would take the block as bad;
 - the after file's four FCBs agree, and the page counts they give the two copies are the ones the
@@ -165,15 +170,14 @@ reports the package written only when the copy also reads back through ECC as th
 Every block is uploaded and hashed before the first erase, named by its step since an offset can
 repeat. Before each step the partition is read whole and must be at that step, the block must hash to
 the step's `before_sha256`, and the environment must be as it was when the run began. Then:
-- before `header-erase`, the other copy is read through ECC over its declared extent with no new
-  uncorrectable page: from that step until `header`, it is the copy the ROM starts;
-- before the first `fcb`, what is written of this copy (all of copy 2; copy 1 but its first block) is
-  read through ECC and must be the package's bytes with no new uncorrectable page. Raw bytes alone
+- before the first `fcb-redirect`, the other copy is read through ECC over its declared extent with no
+  new uncorrectable page: from that step until the FCBs return, it is the copy the ROM starts;
+- before the first `fcb`, the whole copy is read through ECC and must be the package's bytes with no new
+  uncorrectable page. Raw bytes alone
   would pass a copy whose BCH parity is wrong, and the ROM, U-Boot and Linux all read a loader through ECC;
 - the recovery `mtd-block-write` helper checks bounds and bad-block status, performs one erase, programs
   the block's pages that are not blank, and stops on the first error. It never skips, relocates or marks
-  a block bad; general `nandwrite` may relocate after a program error even with `--noskipbad`. An
-  erased step is therefore one erase and no program;
+  a block bad; general `nandwrite` may relocate after a program error even with `--noskipbad`;
 - the block is read back raw and must hash to the step's `after_sha256`.
 
 At the end the whole copy is read through ECC against the package, the boot partition must equal the

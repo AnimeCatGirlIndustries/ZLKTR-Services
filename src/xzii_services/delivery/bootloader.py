@@ -172,7 +172,7 @@ def write(path, operation, say=print):
     unit.run(f'mkdir -p {STAGE} && chmod 700 {STAGE}')
     # Stage and hash every block before the first erase. No network dependency
     # is introduced between an erase and its program operation. An offset can
-    # repeat (copy 1's first block), so a staged block is named by its step.
+    # repeat (copy 1's FCBs: redirected, then returned), so a staged block is named by its step.
     first = review['done']
     for number, step in enumerate(steps[first:], first):
         name, data = f'{STAGE}/step-{number}.raw', image.content(step, files)
@@ -180,7 +180,7 @@ def write(path, operation, say=print):
         require(unit.text(f'sha256sum {name}').split()[0] == digest(data), 'block upload hash differs')
     journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
     images = image.states(files, steps)
-    completed, copy_checked, failure, result = [], False, None, {}
+    completed, copy_checked, other_checked, failure, result = [], False, False, None, {}
     try:
         for number, step in enumerate(steps[first:], first):
             offset, kind = step['offset'], step['kind']
@@ -192,18 +192,17 @@ def write(path, operation, say=print):
             require(partial or digest(image.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
             require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during the write')
             require(not kexec.clean_runtime(), 'storage/application state changed')
-            if kind == 'header-erase':
-                # From here until the header is back, the ROM starts the other copy: it has to be readable now.
+            if kind == 'fcb-redirect' and not other_checked:
+                # From the first redirect until the FCBs return, the ROM starts the other copy: it has to read now.
                 other = manifest['other_copy']
                 require(reads(COPY_STARTS[other['copy'] - 1], other['pages'] * PAGE),
                         f"loader copy {other['copy']} does not read through ECC; copy {copy} is left as it is")
+                other_checked = True
             if kind == 'fcb' and not copy_checked:
-                # What the FCBs are about to describe: this copy, all of it written but copy 1's header.
-                skip = ERASE if copy == 1 else 0
-                span = slice((start + skip) // PAGE * RAW_PAGE, (start + COPY_SIZE) // PAGE * RAW_PAGE)
+                # What the FCBs are about to describe: this copy, all of it.
+                span = slice(start // PAGE * RAW_PAGE, (start + COPY_SIZE) // PAGE * RAW_PAGE)
                 require(current[span] == files['after'][span], f'loader copy {copy} must be complete before the FCBs change')
-                require(reads(start + skip, COPY_SIZE - skip, files['ecc'][skip:]),
-                        f'loader copy {copy} does not read back through ECC as the package says; no FCB is changed')
+                require(reads(start, COPY_SIZE, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says; no FCB is changed')
                 copy_checked = True
             # The recovery helper stops at the first error. General nandwrite
             # can relocate after a program failure even with --noskipbad.
