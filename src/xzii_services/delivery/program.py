@@ -8,8 +8,10 @@ process is still called `deck`; the path is written beside /run/deck.path and re
 start never reads half of it; then the running program is asked to stop (SIGTERM) and the supervisor
 starts the new one. /tmp and /run are RAM: the next boot runs the image's own program again.
 
-Each restart counts in the supervisor's policy like any other exit: more than four in a minute and it
-gives the program up until the next boot. A change to the kernel or the root goes through `xs load`.
+The deck program ends with status 0 on SIGTERM, which the supervisor takes as a stop that was asked for:
+it starts the program again after 500 ms and does not count it in its policy. Only a program the signal
+kills outright (before it has blocked its signals at start) counts as a failure. A change to the kernel or
+the root goes through `xs load`.
 """
 import hashlib
 import struct
