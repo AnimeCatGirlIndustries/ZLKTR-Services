@@ -1,9 +1,10 @@
 # Payloads
 
-`xs package` is the single packager for built XDJ-XZ components. A Linux
+`xs package` is the single packager for built Linux images. A Linux
 payload is inspected, cataloged, served by TFTP and unpacked for kexec. xzii owns
-kernel/root builds; xz-uboot adds its loader-build and memory checks around this
-command. Neither consumer constructs its own image envelope.
+kernel/root builds; xz-uboot adds its memory checks around this command, and makes
+the loader and kernel-slot packages `xs` writes to NAND ([loader copies](#loader-copies),
+[kernel slots](#kernel-slots)). Neither consumer constructs its own image envelope.
 
 ```sh
 xs package spec.toml --plan
@@ -111,76 +112,93 @@ reconnect uses router DNS; emulator tests substitute only the SSH forward.
 No kexec stage installs a bootloader, changes bootenv, arms a ROM selector or writes
 NAND. TFTP selection is separate from a kexec load.
 
-# Loader B updates
+# Loader copies
 
-`format = "nand-loader"` uses the same `xs package SPEC --plan/--out DIR`
-interface, with a separate `kind = "bootloader"` manifest. It is a persistent
-NAND update, never a kexec or TFTP payload. `xs load` accepts Linux only.
-
-The spec contains exactly `schema = 2`, `format`, `target`, `provenance` and
-`inputs`. Each input has a path and SHA-256: `boot_raw` and `env_raw` are complete
-mainline GPMI raw captures, `firmware_raw` contains physical BCH-encoded pages,
-and `writer`/`reboot` pin the recovery executables. xz-uboot's `loader-package`
-validates the modern ROM/plugin build and supplies this spec; services owns
-FCB encoding, raw-layout conversion, protected regions and update order.
+A loader is a persistent NAND update, never a kexec or TFTP payload; `xs load` and `xs package` take
+Linux only. The boot partition (mtd0) holds four FCB blocks, loader copy 1 at 0x100000 (what the ROM
+starts at power-on: loader A) and loader copy 2 at 0x200000 (what it starts on a secondary restart, or
+when copy 1 has no header: loader B). One copy is written at a time, from a nand-boot package.
 
 ```sh
-xs bootloader capture --out unit/loader-snapshot
-# xz-uboot: xzboot loader-package --snapshot ... --out ... --target hardware
+xs bootloader capture --out unit/loader-snapshot   # boot, env, kernel_a, kernel_b, twice each
+# xz-uboot: xzboot boot-package --copy 1|2 --snapshot ... --out ... --target hardware [--restore CAPTURE]
 xs image inspect build/loader-update
 xs bootloader plan build/loader-update
-xs bootloader install build/loader-update
+xs bootloader install build/loader-update          # or: restore, for a package that puts a captured copy back
 xs bootloader arm build/loader-update
 xs bootloader restart build/loader-update
 ```
 
 `capture` reads the complete boot partition, the environment and both kernel slots (kernel_a,
-kernel_b) twice each, requires equality, and keeps each as a raw file with its SHA-256.
-`plan` is read-only. It requires a clean recovery runtime, exact geometry, no
-bad blocks in boot/environment, two intact FCB copies and the qualified tool
-hashes. Both bind the controller to the package's snapshot; a changed protected
-byte refuses the operation. Raw capture explicitly invokes BusyBox `nanddump`:
-its `-o` includes OOB, whereas mtd-utils uses that flag to omit OOB.
+kernel_b) twice each, requires equality, and keeps each as a raw file with its SHA-256. Raw capture
+explicitly invokes BusyBox `nanddump`: its `-o` includes OOB, whereas mtd-utils uses that flag to omit OOB.
 
-`install` changes only the declared erase blocks in loader B and shared FCB
-records inside mtd0. B is programmed and read back before FCB copies 3, 2, 1, 0
-are updated individually. It preserves A, DBBT, environment and kernel slots.
-Each complete erase-block image is uploaded and hashed before any erase. The
-recovery `mtd-block-write` helper checks bounds and bad-block status, performs
-one erase and raw page programs, and stops on the first error. It never skips,
-relocates or marks a block bad. General `nandwrite` is unsuitable here because
-its program-error recovery may relocate even with `--noskipbad`.
+A nand-boot package (schema 3, xz-uboot's) holds the boot partition's raw bytes before and after, the
+environment as snapshotted, the bytes the copy must read back through ECC afterwards, and the steps
+from before to after in the order they are written. xz-uboot validates the loader build and decides
+everything NAND-specific: BCH parity, the FCBs, the firmware's place. `xs` checks the package against
+itself before touching anything:
+- the partition is exactly boot (mtd0, 3 MiB, 128 KiB erase blocks, no bad blocks) and the copy is 1 or 2;
+- each file is the one the manifest names, and the snapshot is the before and environment files;
+- every step is one erase block: `fcb-redirect` and `fcb` in the four FCB blocks, `firmware` inside the
+  package's copy; nothing in the other copy or anywhere else;
+- the order keeps every valid FCB pointing at a complete copy through an interruption. Copy 1: all four
+  FCBs redirected to copy 2 first (`fcb-redirect`, from the package's redirect file), then the copy's
+  blocks, then all four FCBs returned to copy 1 with its new count (`fcb`). Copy 2: the copy's blocks,
+  then the FCBs. The copy's blocks ascend; the FCB blocks go 3, 2, 1, 0, one at a time, so a torn FCB
+  fails its checksum and the ROM takes the next;
+- copy 1's redirect file is the before file with only its four FCBs changed: each gives copy 1's
+  starting page as copy 2's (FCB word 104 = 1024) and copy 2's page count for both copies. Copy 2
+  packages have no redirect file;
+- each step's hashes chain from the before file to the after file, no step changes nothing, the steps
+  end at the after file, and every block that differs between the two files has a step (copy 1 also
+  redirects and returns an FCB whose final bytes are its old ones);
+- the first two pages of every firmware block keep 0xFF in the bad-block marker byte; otherwise Linux
+  and U-Boot would take the block as bad;
+- the after file's four FCBs agree, and the page counts they give the two copies are the ones the
+  package declares (`firmware_pages`, `other_copy.pages`). This is the one place `xs` reads NAND
+  format itself (`image/nand.py`): a second reading of what the ROM will be told;
+- it names the hashes of the recovery `mtd-block-write` and `recovery-reboot` it was qualified with.
 
-The package's firmware must leave 0xFF in the bad-block marker byte of the first
-two pages of every B block; otherwise Linux and U-Boot would take the block as bad.
+`plan` is read-only. It requires a clean recovery runtime, exact geometry with no bad blocks in boot,
+the environment and both kernel slots, and the package's tool hashes. It finds where the boot partition
+is in the package's steps: it must equal the image after some number of them, or differ from one only
+in the next step's block. A changed byte anywhere else refuses the operation. With no step left, `plan`
+reports the package written only when the copy also reads back through ECC as the package says.
 
-Every block gets raw readback. Before the first FCB copy changes, B is also read
-through ECC and must give the firmware's data with no new uncorrectable page:
-raw bytes alone would pass firmware whose BCH parity is wrong, and the ROM,
-U-Boot and Linux all read B through ECC. `plan` reports an installation as
-complete only when both reads match. The final whole boot partition must match
-the manifest, and the environment must not change while `install` runs. Private
-before/after captures and each run's result, with the error that stopped it,
-live in `store/bootloader/`.
+`install` and `restore` are the same writer on different packages; it writes the remaining steps.
+Every block is uploaded and hashed before the first erase, named by its step since an offset can
+repeat. Before each step the partition is read whole and must be at that step, the block must hash to
+the step's `before_sha256`, and the environment must be as it was when the run began. Then:
+- before the first `fcb-redirect`, the other copy is read through ECC over its declared extent with no
+  new uncorrectable page: from that step until the FCBs return, it is the copy the ROM starts;
+- before the first `fcb`, the whole copy is read through ECC and must be the package's bytes with no new
+  uncorrectable page. Raw bytes alone
+  would pass a copy whose BCH parity is wrong, and the ROM, U-Boot and Linux all read a loader through ECC;
+- the recovery `mtd-block-write` helper checks bounds and bad-block status, performs one erase, programs
+  the block's pages that are not blank, and stops on the first error. It never skips, relocates or marks
+  a block bad; general `nandwrite` may relocate after a program error even with `--noskipbad`;
+- the block is read back raw and must hash to the step's `after_sha256`.
 
-Retrying the **same package** can finish an interruption when the protected bytes
-of the boot partition still match and two old-or-new FCB blocks remain intact;
-already matching blocks are skipped. A fresh installation needs the environment
-as snapshotted; a resumed one does not, since the controller may have run its boot
-loader in between. A write whose SSH command times out may still be running on the
-controller, so nothing is read back or retried until the writer has exited. If the
-interruption leaves fewer than two intact FCB copies, no automatic path remains:
-the controller still boots A, and B is repaired from a new snapshot by hand. Writes
-persist immediately.
+At the end the whole copy is read through ECC against the package, the boot partition must equal the
+after file, and the environment and both kernel slots must be byte-identical to what they were. Private
+before/after captures and each run's result, with the error that stopped it, live in `store/bootloader/`.
 
-`arm` stages `/tmp/xs-loader/restart` in RAM after verifying the installation.
+Retrying the **same package** finishes an interrupted write: steps already done are skipped, and the
+block a cut left partial is written again. A fresh write needs the environment as snapshotted; a
+resumed or finished one does not, since the controller may have run its boot loader in between. A write
+whose SSH command times out may still be running on the controller, so nothing is read back or retried
+until the writer has exited. A partition that is at none of the package's steps has no automatic path:
+it is repaired from a new snapshot. Writes persist immediately.
+
+`arm` stages `/tmp/xs-loader/restart` in RAM after verifying that the package is written.
 It does not change the selector. `restart` revalidates and executes Linux
 RESTART2 with `secondary`; syscon-reboot-mode then sets only SRC_GPR10[30].
 Modern U-Boot consumes that bit early. `--mode normal` requests an ordinary
 restart after consumption; it does not independently clear a pending selector.
 `restart` reports `selector_changed` true for `secondary`, since the restart sets it.
-Power-on clears the volatile selection, but does not undo the installed B/FCBs.
-Installation, arming and restart are separate unit-leased operations.
+Power-on clears the volatile selection, but does not undo what was written.
+Writing, arming and restart are separate unit-leased operations.
 
 | Stage | Code |
 |---|---|
@@ -190,40 +208,45 @@ Installation, arming and restart are separate unit-leased operations.
 | Read-only load plan, RAM staging and kexec | `delivery/kexec.py` |
 | Disconnected-media application stop | `delivery/quiesce.py` |
 | FIT/legacy and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
-| Loader package, FCB and raw NAND layout | `image/bootloader.py`, `image/nand.py` |
-| Loader capture, plan, bounded installation, arming and restart | `delivery/bootloader.py` |
-| Production loader delivery through emulator SSH | `tests/emulator/bootloader.py` |
+| nand-boot package admission; the FCB read | `image/bootloader.py`, `image/nand.py` |
+| Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
+| Kernel slot plan and writer | `delivery/slot.py` |
+| Production loader and kernel-slot delivery through emulator SSH | `tests/emulator/bootloader.py`, `tests/emulator/slot.py` |
 
-Paths above are under `src/xzii_services/` except the test. The ROM/NAND/TFTP
+Paths above are under `src/xzii_services/` except the tests. The ROM/NAND/TFTP
 recovery test and unchanged-NAND cold-start proof live in sibling xz-uboot.
 
-# Kernel slot B
+# Kernel slots
 
 ```sh
 xs bootloader capture --out unit/slot-snapshot     # boot, env, kernel_a, kernel_b, twice each
 # xz-uboot: xzboot builds a nand-slot package (install: a FIT; restore: the stock copy) bound to that capture
-xs kernel plan b PACKAGE                           # read-only, from the recovery image
-xs kernel install b PACKAGE
-xs kernel restore b PACKAGE
+xs kernel plan a|b PACKAGE                         # read-only, from the recovery image
+xs kernel install a|b PACKAGE
+xs kernel restore a|b PACKAGE
 xs select --clear xdj/boot.itb                     # loader B then finds no file and boots slot B
 ```
 
-A nand-slot package (schema 3, xz-uboot's) holds kernel_b's raw bytes before and after, the bytes it
-must read back through ECC afterwards, and the erase blocks that differ, in write order. Everything
+A nand-slot package (schema 3, xz-uboot's) holds one kernel slot's raw bytes before and after, the bytes
+it must read back through ECC afterwards, and the erase blocks that differ, in write order. Everything
 NAND-specific was decided when it was made. `xs` checks it against itself before touching anything:
-- the partition is exactly kernel_b (mtd4, at 0xf00000, 10 MiB, 128 KiB erase blocks, no bad blocks);
+- the partition is exactly kernel_a (mtd3, at 0x500000) or kernel_b (mtd4, at 0xf00000), 10 MiB, 128 KiB
+  erase blocks, no bad blocks, and it is the slot named on the command line;
 - each file is the one the manifest names;
 - the actions ascend, are erase-aligned and lie inside the slot, and are exactly the blocks that differ;
 - the operation is the verb's.
 
-Install and restore are the same writer. It runs from the recovery image, with kernel_b's geometry
-checked. kernel_b must equal the package's before, or, to resume, match it outside the package's blocks.
+Install and restore are the same writer. It runs from the recovery image, with the slots' geometry
+checked. The slot must equal the package's before, or, to resume, match it outside the package's blocks.
 Every block is staged and hashed first, then written with the bounded writer and read back raw. At the
 end the whole slot is read through ECC and compared with the package, with no new uncorrectable page in
-kernel_b's own count (mtdcore keeps one per partition); the corrected bits of that read are recorded.
-The boot partition, the environment and kernel_a are read before and after and must be identical; only
-mtd4 is ever written. The slot's before and after and each run's result, with any error that stopped
-it, are kept in `store/slots/`.
+the slot's own count (mtdcore keeps one per partition); the corrected bits of that read are recorded.
+The boot partition, the environment and the other slot are read before and after and must be identical;
+only the package's slot is ever written. The slot's before and after and each run's result, with any
+error that stopped it, are kept in `store/slots/`.
 
-The stock loader A never reads kernel_b (it boots `kernel_bank=A`), so a power cycle is unaffected by
-what the slot holds.
+The stock loader A boots kernel_a at every power-on (`kernel_bank=A`) and never reads kernel_b. So a
+power cycle is unaffected by what kernel_b holds, and starts whatever kernel_a holds: from the first
+erased block of a kernel_a write until the package is complete, a power-on through loader A has no whole
+kernel there. The recovery image the writer runs from stays up in RAM, and the same package finishes the
+write.

@@ -1,121 +1,151 @@
 # SPDX-License-Identifier: GPL-3.0-only
+"""A loader copy from a nand-boot package, against a stand-in recovery controller.
+
+Synthetic raw data for admission and ordering; BCH and the ROM's own reading are covered by the XZ
+emulator, not claimed by these byte tests.
+"""
 import json
 import struct
 
 import pytest
 
 from xzii_services.delivery import bootloader as delivery
-from xzii_services.image import bootloader, nand, package
+from xzii_services.image import bootloader, nand
 from xzii_services.image.payload import digest
 
+ERASE, PAGE, RAW_PAGE, RAW_BLOCK = nand.ERASE, nand.PAGE, nand.RAW_PAGE, bootloader.RAW_BLOCK
+A, B = nand.COPY_STARTS
+WRITER, REBOOT = b'synthetic writer bytes', b'synthetic restart bytes'
 
-def fixture(tmp_path):
-    # Synthetic raw data for update admission; BCH/ROM execution is covered by
-    # the XZ emulator, not claimed by these byte-transformation tests.
+
+def driver(physical_pages):
+    """Physical NAND pages as mainline GPMI gives them raw: the inverse of nand.physical."""
+    out = bytearray()
+    for off in range(0, len(physical_pages), RAW_PAGE):
+        p = bytearray(physical_pages[off:off + RAW_PAGE])
+        p[0], p[PAGE] = p[PAGE], p[0]
+        data, parity = bytearray(), bytearray()
+        for i in range(4):
+            at = 10 + i * 525
+            data.extend(p[at:at + 512])
+            parity.extend(p[at + 512:at + 525])
+        out.extend(data + p[:10] + parity + p[-2:])
+    assert nand.physical(bytes(out)) == physical_pages
+    return bytes(out)
+
+
+def fcb_page(primary, secondary, first=512):
+    """An FCB page; `first` is copy 1's starting page (1024: redirected to copy 2)."""
     fcb = bytearray(512)
-    fields = {4: 0x20424346, 8: 0x01000000, 20: 2048, 24: 2112, 28: 64,
-              44: 4, 48: 512, 52: 512, 56: 4, 60: 10, 64: 3,
-              104: 512, 108: 1024, 112: 113, 116: 113, 120: 256,
-              124: 1999, 128: 0, 132: 2048}
+    fields = {4: 0x20424346, 8: 0x01000000, 20: 2048, 24: 2112, 28: 64, 44: 4, 48: 512, 52: 512, 56: 4, 60: 10, 64: 3,
+              104: first, 108: 1024, 112: primary, 116: secondary, 120: 256, 124: 1999, 128: 0, 132: 2048}
     for at, value in fields.items():
         struct.pack_into('<I', fcb, at, value)
     struct.pack_into('<I', fcb, 0, ~sum(fcb[4:]) & 0xffffffff)
-    page = bytearray(b'\xff' * nand.RAW_PAGE)
+    page = bytearray(b'\xff' * RAW_PAGE)
     page[12:524] = fcb
     page[524:1036] = bytes(map(nand.parity_13_8, fcb))
-    before = bytearray(b'\xff' * bootloader.RAW_BOOT)
-    for p in nand.FCB_PAGES:
-        before[p * nand.RAW_PAGE:(p + 1) * nand.RAW_PAGE] = page
-    a = nand.COPY_STARTS[0] // nand.PAGE * nand.RAW_PAGE
-    before[a:a + 100] = bytes(range(100))
-    before = nand.driver_view(before)
-    data = bytearray(b'\0' * 0x8000)
-    data[:0x400] = b'\xff' * 0x400
-    struct.pack_into('<I', data, 0x400, 0x402000d1)
-    struct.pack_into('<I', data, 0x428, 1)
-    off, start = 0x800, 0x177ff000
-    struct.pack_into('<11I', data, off, 0x402000d1, 0x17800000, 0, 0, start + off + 32, start + off, 0, 0, start, len(data), 0)
-    firmware = nand.physical(b''.join(data[at:at + nand.PAGE] + b'\xff' * 64 for at in range(0, len(data), nand.PAGE)))
-    inputs = dict(boot_raw=before, env_raw=b'\xff' * (nand.ENV_SIZE // nand.PAGE * nand.RAW_PAGE), firmware_raw=firmware,
-                  writer=b'synthetic writer bytes', reboot=b'synthetic restart bytes')
-    text = 'schema = 2\nformat = "nand-loader"\ntarget = "emulator"\nprovenance = "synthetic update admission fixture"\n'
-    for name, data in inputs.items():
-        (tmp_path / name).write_bytes(data)
-        text += f'\n[inputs.{name}]\npath = "{name}"\nsha256 = "{digest(data)}"\n'
-    spec = tmp_path / 'spec.toml'
-    spec.write_text(text)
-    package.package(spec, tmp_path / 'out')
-    return tmp_path / 'out'
+    return driver(bytes(page))
 
 
-def test_package_preserves_a_and_orders_metadata_last(tmp_path):
-    blobs, record = bootloader.read(fixture(tmp_path))
-    offsets = [x['offset'] for x in record['actions']]
-    assert offsets == [0x200000, 0x60000, 0x40000, 0x20000, 0]
-    a, b = (x // nand.PAGE * nand.RAW_PAGE for x in nand.COPY_STARTS)
-    assert blobs['before'][a:b] == blobs['after'][a:b]
-    physical = nand.physical(blobs['after'])
-    assert [nand.check_fcb(physical[p * nand.RAW_PAGE:(p + 1) * nand.RAW_PAGE]) for p in nand.FCB_PAGES] == [(113, 16)] * 4
+def filled(fill):
+    """One raw erase block of a byte, its two bad-block marker bytes left good."""
+    data = bytearray(bytes([fill]) * RAW_BLOCK)
+    for page in bootloader.MARKER_PAGES:
+        data[page * RAW_PAGE + PAGE] = 0xff
+    return bytes(data)
 
 
-def test_tampering_cannot_authorize_primary_changes(tmp_path):
-    path = fixture(tmp_path)
-    manifest = json.loads((path / 'manifest.json').read_text())
-    data = bytearray((path / 'boot-after.raw').read_bytes())
-    data[0x100000 // nand.PAGE * nand.RAW_PAGE] ^= 1
-    (path / 'boot-after.raw').write_bytes(data)
-    manifest['files']['after']['sha256'] = digest(data)
-    (path / 'manifest.json').write_text(json.dumps(manifest))
-    with pytest.raises(ValueError, match='protected bytes'):
-        bootloader.read(path)
+def boot(copies, pages):
+    """A raw boot partition: FCBs giving the copies `pages` each, and {copy: {block number: fill byte}}."""
+    data = bytearray(b'\xff' * bootloader.RAW_BOOT)
+    for page in nand.FCB_PAGES:
+        data[page * RAW_PAGE:(page + 1) * RAW_PAGE] = fcb_page(*pages)
+    for copy, blocks in copies.items():
+        for number, fill in blocks.items():
+            at = (nand.COPY_STARTS[copy - 1] + number * ERASE) // PAGE * RAW_PAGE
+            data[at:at + RAW_BLOCK] = filled(fill)
+    return bytes(data)
 
 
-def test_interrupted_changes_are_bounded_and_keep_control_redundancy(tmp_path):
-    blobs, record = bootloader.read(fixture(tmp_path))
-    current = bytearray(blobs['before'])
-    b = nand.COPY_STARTS[1] // nand.PAGE * nand.RAW_PAGE
-    current[b:b + 3000] = b'\x55' * 3000  # interrupted B program
-    assert delivery.state(current, blobs['env'], blobs, record) == record['actions']
-    current[2000] ^= 1  # interrupted one FCB block; the others remain valid
-    assert delivery.state(current, blobs['env'], blobs, record)
-    for p in nand.FCB_PAGES[1:3]:
-        current[p * nand.RAW_PAGE] ^= 1
-    with pytest.raises(ValueError, match='two intact FCB'):
-        delivery.state(current, blobs['env'], blobs, record)
-    with pytest.raises(ValueError, match='environment differs'):
-        delivery.state(blobs['before'], b'wrong', blobs, record)
+def data_pages(raw):
+    """What a read through ECC gives for raw pages, in this stand-in: their data bytes."""
+    return b''.join(raw[off:off + PAGE] for off in range(0, len(raw), RAW_PAGE))
 
 
-def test_any_protected_block_change_refuses_resume(tmp_path):
-    blobs, record = bootloader.read(fixture(tmp_path))
-    for offset in (0x80000, 0x100000, 0x180000, 0x280000):
-        current = bytearray(blobs['before'])
-        current[offset // nand.PAGE * nand.RAW_PAGE] ^= 1
-        with pytest.raises(ValueError, match='protected boot bytes'):
-            delivery.state(current, blobs['env'], blobs, record)
+def raw_at(data, offset, size):
+    return data[offset // PAGE * RAW_PAGE:(offset + size) // PAGE * RAW_PAGE]
 
 
-def test_driver_layout_matches_independent_roundtrip():
-    original = bytes((i * 17 + i // 256) % 256 for i in range(nand.RAW_PAGE * 3))
-    view = nand.driver_view(original)
-    assert view != original and nand.physical(view) == original
-    with pytest.raises(ValueError):
-        nand.physical(original[:-1])
+ENV = b'\xee' * (nand.ENV_SIZE // PAGE * RAW_PAGE)
+
+
+def redirected(before, pages):
+    """The before partition with its four FCBs pointing at copy 2 of `pages` pages."""
+    data = bytearray(before)
+    for page in nand.FCB_PAGES:
+        data[page * RAW_PAGE:(page + 1) * RAW_PAGE] = fcb_page(pages, pages, first=1024)
+    return bytes(data)
+
+
+def package(directory, before, after, copy, operation='install', target='emulator', change=None, redirect=None):
+    """A nand-boot package as xzboot writes it, its steps computed from before and after in xzboot's order.
+    `change(manifest)` edits the manifest before it is written; `redirect` replaces copy 1's redirect file."""
+    directory.mkdir(parents=True, exist_ok=True)
+    start = nand.COPY_STARTS[copy - 1]
+    counts = nand.check_fcb(nand.physical(after[:RAW_PAGE]))
+    differs = [o for o in range(0, nand.BOOT_SIZE, ERASE) if bootloader.block(before, o) != bootloader.block(after, o)]
+    own = [o for o in differs if o >= bootloader.FCB_BLOCKS[-1] + ERASE]
+    control = sorted((o for o in differs if o in bootloader.FCB_BLOCKS), reverse=True)
+    sources = {'after': after}
+    if copy == 1:
+        sources['redirect'] = redirect or redirected(before, counts[1])
+        plan = [(o, 'fcb-redirect', 'redirect') for o in FCBS] + [(o, 'firmware', 'after') for o in own] + [(o, 'fcb', 'after') for o in FCBS]
+    else:
+        plan = [(o, 'firmware', 'after') for o in own] + [(o, 'fcb', 'after') for o in control]
+    held, steps = {}, []
+    for offset, kind, source in plan:
+        old = held.get(offset, bootloader.block(before, offset))
+        new = bootloader.block(sources[source], offset)
+        steps.append(dict(offset=offset, bytes=ERASE, kind=kind, source=source, before_sha256=digest(old), after_sha256=digest(new)))
+        held[offset] = new
+    ecc = data_pages(raw_at(after, start, nand.COPY_SIZE))
+    files = {'before': ('boot-before.raw', before), 'after': ('boot-after.raw', after), 'env': ('env-before.raw', ENV), 'ecc': ('copy-ecc.bin', ecc)}
+    if copy == 1:
+        files['redirect'] = ('boot-redirect.raw', sources['redirect'])
+    for name, data in files.values():
+        (directory / name).write_bytes(data)
+    manifest = dict(schema=3, kind='nand-boot', operation=operation, copy=copy, target=target, platform='pioneerdj,xdj-xz',
+                    partition=dict(bootloader.PARTITION), snapshot=dict(boot_sha256=digest(before), env_sha256=digest(ENV)),
+                    files={k: dict(file=n, bytes=len(d), sha256=digest(d)) for k, (n, d) in files.items()},
+                    ecc=dict(offset=start, bytes=nand.COPY_SIZE, file='copy-ecc.bin'), steps=steps,
+                    firmware_pages=counts[copy - 1], tools_sha256=dict(writer=digest(WRITER), reboot=digest(REBOOT)),
+                    other_copy=dict(copy=3 - copy, pages=counts[2 - copy], corrected_bits=0, banner=True))
+    if change:
+        change(manifest)
+    (directory / 'manifest.json').write_text(json.dumps(manifest))
+    return directory
+
+
+# The stock loader in copy 1 (three blocks), loader B in copy 2 (two), and a new build of each.
+STOCK = boot({1: {0: 0xa0, 1: 0xa1, 2: 0xa2}, 2: {0: 0xb0, 1: 0xb1}}, (192, 128))
+NEW_A = boot({1: {0: 0xc0, 1: 0xc1, 2: 0xa2, 3: 0xc3}, 2: {0: 0xb0, 1: 0xb1}}, (256, 128))
+NEW_B = boot({1: {0: 0xa0, 1: 0xa1, 2: 0xa2}, 2: {0: 0xd0, 1: 0xb1, 2: 0xd2}}, (192, 192))
+FCBS = [0x60000, 0x40000, 0x20000, 0]
 
 
 class Unit:
-    """Stands for a recovery controller behind unit.run: mtd0 and mtd2 raw, the block writer, RAM scratch.
-    `ecc_wrong`: B reads back through ECC as other data (wrong parity). `fail_at`: the writer fails there."""
+    """Stands for a recovery controller behind unit.run: mtd0, mtd2 and the kernel slots raw, the block
+    writer, RAM scratch. `ecc_wrong`: reads through ECC give other data. `unreadable`: a (start, end) range
+    of mtd0 whose reads through ECC count an uncorrectable page. `fail_at`: the writer fails on that staged
+    file, `cut`: leaving the block neither what it was nor what it should be."""
 
-    def __init__(self, blobs, ecc_wrong=False, fail_at=None, env=None):
-        self.boot, self.env = bytearray(blobs['before']), env if env is not None else blobs['env']
-        self.files, self.writes, self.ecc_wrong, self.fail_at = {}, [], ecc_wrong, fail_at
+    def __init__(self, before, ecc_wrong=False, unreadable=None, fail_at=None, cut=False, env=ENV):
+        self.boot, self.env = bytearray(before), env
+        self.files, self.writes, self.failures, self.states = {}, [], 0, []
+        self.ecc_wrong, self.unreadable, self.fail_at, self.cut = ecc_wrong, unreadable, fail_at, cut
 
-    def raw_read(self, offset, size, source):
-        at = offset // nand.PAGE * nand.RAW_PAGE
-        return bytes(source[at:at + size // nand.PAGE * nand.RAW_PAGE])
-
-    def run(self, command, data=None, timeout=30, check=True, named=False):
+    def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
         def say(text):
             return (text + '\n').encode()
         words = command.split()
@@ -127,7 +157,7 @@ class Unit:
             number = command.split('/sys/class/mtd/mtd')[1][0]
             name, size = {'0': ('boot', nand.BOOT_SIZE), '2': ('env', 0x100000),
                           '3': ('kernel_a', 0xa00000), '4': ('kernel_b', 0xa00000)}[number]
-            return say('\n'.join([name, 'nand', str(size), str(nand.ERASE), str(nand.PAGE), '64', '0', '0x400']))
+            return say('\n'.join([name, 'nand', str(size), str(ERASE), str(PAGE), '64', '0', '0x400']))
         if command.startswith('awk'):
             return say('tmpfs')
         if command.startswith('df -k'):
@@ -135,27 +165,29 @@ class Unit:
         if command == '/sbin/mtd-block-write --version':
             return say('mtd-block-write v1')
         if command.startswith('sha256sum /sbin/'):
-            tool = words[1].rsplit('/', 1)[1]
-            return say(digest({'mtd-block-write': b'synthetic writer bytes', 'recovery-reboot': b'synthetic restart bytes'}[tool]) + '  x')
+            return say(digest({'mtd-block-write': WRITER, 'recovery-reboot': REBOOT}[words[1].rsplit('/', 1)[1]]) + '  x')
         if command.startswith('cat /sys/class/reboot-mode'):
             return say('normal secondary')
+        if command.startswith('test -x /sbin/recovery-reboot'):
+            return say('available')
         if command.startswith('i=0; while pidof'):
             return say('done')
         if command.startswith('cat /proc/sys/kernel/random/boot_id'):
             return say('boot-1')
         if command == 'cat /sys/class/mtd/mtd0/ecc_failures':
-            return say('0')
+            return say(str(self.failures))
         if command.startswith('busybox nanddump -n -o'):
             offset, size, device = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), words[-1]
-            slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // nand.PAGE * nand.RAW_PAGE),
-                     '/dev/mtd4ro': b'\xb4' * (0xa00000 // nand.PAGE * nand.RAW_PAGE)}
+            slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE), '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}
             source = self.boot if device == '/dev/mtd0ro' else self.env if device == '/dev/mtd2ro' else slots[device]
-            return self.raw_read(offset, size, source)
+            return bytes(raw_at(source, offset, size))
         if command.startswith('busybox nanddump --bb=padbad'):
             offset, size = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1])
-            data = bootloader.data_pages(self.raw_read(offset, size, self.boot))
+            if self.unreadable and offset < self.unreadable[1] and self.unreadable[0] < offset + size:
+                self.failures += 1
+            data = data_pages(raw_at(self.boot, offset, size))
             return data[:-1] + b'\0' if self.ecc_wrong else data
-        if command.startswith('mkdir') or command.startswith('chmod'):
+        if command.startswith(('mkdir', 'chmod')):
             return b''
         if command.startswith('cat > '):
             self.files[words[2]] = data
@@ -163,86 +195,223 @@ class Unit:
         if command.startswith('sha256sum /tmp/'):
             return say(digest(self.files[words[1]]) + '  x')
         if command.startswith('/sbin/mtd-block-write'):
+            assert words[1] == '/dev/mtd0', 'only the boot partition is ever written'
             offset, name = int(words[2]), words[3]
-            if offset == self.fail_at:
+            at = offset // PAGE * RAW_PAGE
+            if name == self.fail_at:
+                if self.cut:
+                    self.boot[at:at + RAW_BLOCK] = b'\x5c' * 100 + b'\xff' * (RAW_BLOCK - 100)
                 raise ValueError('program failed')
-            at = offset // nand.PAGE * nand.RAW_PAGE
-            self.boot[at:at + bootloader.RAW_BLOCK] = self.files[name]
+            self.states.append(bytes(self.boot))          # the partition as the ROM would find it while this block is written
             self.writes.append(offset)
+            self.boot[at:at + RAW_BLOCK] = self.files[name]
             return b''
         raise AssertionError(f'unexpected command: {command}')
 
 
 @pytest.fixture
-def controller(monkeypatch, tmp_path):
+def controller(monkeypatch, store):
     from xzii_services import unit as unit_module
     from xzii_services.delivery import kexec
 
-    def make(path, **options):
-        blobs, _ = bootloader.read(path)
-        made = Unit(blobs, **options)
+    def make(before, **options):
+        made = Unit(before, **options)
         monkeypatch.setattr(unit_module, 'run', made.run)
         monkeypatch.setattr(kexec, 'clean_runtime', lambda: [])
-        monkeypatch.setenv('XS_STORE', str(tmp_path / 'store'))
-        (tmp_path / 'store').mkdir(exist_ok=True)
-        return made, blobs
+        return made
     return make
 
 
-def test_install_writes_b_then_fcbs_and_verifies_everything(tmp_path, controller):
-    path = fixture(tmp_path)
-    unit_, blobs = controller(path)
-    result = delivery.install(path, say=lambda line: None)
-    assert result['installed'] and bytes(unit_.boot) == blobs['after']
-    assert unit_.writes == [0x200000, 0x60000, 0x40000, 0x20000, 0]
-    assert delivery.plan(path)['installed']
+def quiet(line):
+    pass
 
 
-def test_b_that_does_not_read_through_ecc_changes_no_fcb(tmp_path, controller):
-    path = fixture(tmp_path)
-    unit_, _ = controller(path, ecc_wrong=True)
-    with pytest.raises(ValueError, match='through ECC'):
-        delivery.install(path, say=lambda line: None)
-    assert unit_.writes == [0x200000]
+def startable(state, before, after):
+    """Whether every valid FCB in a partition points at a whole copy, as it was or as it will be. A torn FCB
+    fails its checksum and the ROM takes the next."""
+    moved = nand.physical(state)
+    for page in nand.FCB_PAGES:
+        raw = moved[page * RAW_PAGE:(page + 1) * RAW_PAGE]
+        for copy, redirect in ((1, False), (2, True)):
+            try:
+                nand.check_fcb(raw, redirect=redirect)
+            except ValueError:
+                continue
+            region = slice(nand.COPY_STARTS[copy - 1] // PAGE * RAW_PAGE, (nand.COPY_STARTS[copy - 1] + nand.COPY_SIZE) // PAGE * RAW_PAGE)
+            if state[region] not in (before[region], after[region]):
+                return False
+    return True
 
 
-def test_a_failed_write_keeps_its_own_error_and_a_retry_finishes(tmp_path, controller):
-    path = fixture(tmp_path)
-    unit_, blobs = controller(path, fail_at=0x40000)
+def test_copy_2_is_written_whole_and_read_through_ecc_before_any_fcb(tmp_path, controller):
+    path = package(tmp_path / 'b', STOCK, NEW_B, 2)
+    unit = controller(STOCK)
+    result = delivery.write(path, 'install', say=quiet)
+    assert unit.writes == [B, B + 2 * ERASE, *FCBS]
+    assert bytes(unit.boot) == NEW_B and result['complete'] and result['protected_unchanged'] and result['env_unchanged']
+    assert result['copy'] == 2 and result['completed'] == list(range(6))
+    assert all(startable(state, STOCK, NEW_B) for state in unit.states)
+    review = delivery.plan(path)
+    assert review['installed'] and review['steps'] == [] and set(review['protected']) == {'env', 'kernel_a', 'kernel_b'}
+    saved = next((delivery.store() / 'bootloader').iterdir())
+    assert sorted(p.name for p in saved.iterdir()) == ['boot-after.raw', 'boot-before.raw', 'env-before.raw', 'manifest.json', 'result.json']
+
+
+def test_copy_1_is_written_while_every_fcb_points_at_copy_2(tmp_path, controller):
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = controller(STOCK)
+    result = delivery.write(path, 'install', say=quiet)
+    assert unit.writes == [*FCBS, A, A + ERASE, A + 3 * ERASE, *FCBS]
+    assert all(startable(state, STOCK, NEW_A) for state in unit.states)
+    assert bytes(unit.boot) == NEW_A and result['complete'] and result['copy'] == 1
+    assert delivery.plan(path, 'install')['installed']
+
+
+def test_copy_1_keeps_its_header_when_copy_2_does_not_read(tmp_path, controller):
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = controller(STOCK, unreadable=(B, B + 128 * PAGE))
+    with pytest.raises(ValueError, match='loader copy 2 does not read through ECC; copy 1 is left as it is'):
+        delivery.write(path, 'install', say=quiet)
+    assert unit.writes == [] and bytes(unit.boot) == STOCK      # no FCB was redirected to a copy that does not read
+
+
+@pytest.mark.parametrize('copy, after, written', [(2, NEW_B, [B, B + 2 * ERASE]), (1, NEW_A, [*FCBS, A, A + ERASE, A + 3 * ERASE])])
+def test_a_copy_that_does_not_read_through_ecc_gets_no_fcb_pointing_at_it(tmp_path, controller, copy, after, written):
+    path = package(tmp_path / 'p', STOCK, after, copy)
+    unit = controller(STOCK, ecc_wrong=True)
+    with pytest.raises(ValueError, match='no FCB is changed'):
+        delivery.write(path, 'install', say=quiet)
+    assert unit.writes == written
+    held = redirected(STOCK, 128) if copy == 1 else STOCK      # copy 1's FCBs stay pointed at copy 2
+    assert all(bootloader.block(bytes(unit.boot), o) == bootloader.block(held, o) for o in FCBS)
+
+
+@pytest.mark.parametrize('cut', [False, True])
+@pytest.mark.parametrize('step', [0, 3, 4, 6, 7, 10])     # redirects 0-3, copy 1's blocks 4-6, returns 7-10
+def test_a_stopped_write_keeps_its_error_and_the_same_package_finishes_it(tmp_path, controller, step, cut):
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = controller(STOCK, fail_at=f'/tmp/xs-loader/step-{step}.raw', cut=cut)
     with pytest.raises(ValueError, match='program failed'):
-        delivery.install(path, say=lambda line: None)
-    saved = json.loads(next((tmp_path / 'store' / 'bootloader').glob('*/result.json')).read_text())
-    assert saved['error'] == 'program failed' and saved['completed'] == [0x200000, 0x60000] and not saved['complete']
-    unit_.fail_at = None
-    unit_.env = b'\0' * len(unit_.env)          # the boot loader ran in between: a resume does not care
-    delivery.install(path, say=lambda line: None)
-    assert bytes(unit_.boot) == blobs['after'] and unit_.writes[-3:] == [0x40000, 0x20000, 0]
+        delivery.write(path, 'install', say=quiet)
+    saved = json.loads(next((delivery.store() / 'bootloader').glob('*/result.json')).read_text())
+    assert saved['error'] == 'program failed' and saved['completed'] == list(range(step)) and not saved['complete']
+    unit.fail_at = None
+    review = delivery.plan(path)
+    assert review['done'] == step and review['partial'] == cut and review['resumed'] == (step > 0 or cut)
+    result = delivery.write(path, 'install', say=quiet)
+    assert bytes(unit.boot) == NEW_A and result['completed'] == list(range(step, 11))
+    assert all(startable(state, STOCK, NEW_A) for state in unit.states)
 
 
-def test_a_fresh_install_needs_the_snapshotted_environment(tmp_path, controller):
-    path = fixture(tmp_path)
-    unit_, _ = controller(path)
-    unit_.env = b'\0' * len(unit_.env)
-    with pytest.raises(ValueError, match='environment differs'):
-        delivery.install(path, say=lambda line: None)
-    assert unit_.writes == []
+def test_a_partition_at_none_of_the_steps_is_refused(tmp_path, controller):
+    path = package(tmp_path / 'b', STOCK, NEW_B, 2)
+    elsewhere = bytearray(STOCK)
+    elsewhere[(A + ERASE) // PAGE * RAW_PAGE] ^= 1                        # one bit of copy 1, which the package never touches
+    unit = controller(bytes(elsewhere))
+    with pytest.raises(ValueError, match="at none of the package's steps"):
+        delivery.write(path, 'install', say=quiet)
+    two = bytearray(STOCK)                                                # two of the package's blocks partial at once
+    for offset in (B, B + 2 * ERASE):
+        two[offset // PAGE * RAW_PAGE] ^= 1
+    unit = controller(bytes(two))
+    with pytest.raises(ValueError, match="at none of the package's steps"):
+        delivery.plan(path)
+    assert unit.writes == []
 
 
-def test_firmware_with_a_bad_block_marker_is_refused(tmp_path):
-    path = fixture(tmp_path)
-    blobs, _ = bootloader.read(path)
-    marked = bytearray(blobs['firmware'])
-    marked[nand.PAGE] = 0
+def test_a_fresh_write_needs_the_snapshotted_environment_and_a_finished_one_does_not(tmp_path, controller):
+    path = package(tmp_path / 'b', STOCK, NEW_B, 2)
+    unit = controller(STOCK, env=b'\x00' + ENV[1:])
+    with pytest.raises(ValueError, match='environment differs from the bound snapshot'):
+        delivery.write(path, 'install', say=quiet)
+    assert unit.writes == []
+    controller(NEW_B, env=b'\x00' + ENV[1:])
+    assert delivery.plan(path)['installed']
+    assert delivery.arm(path)['armed']
+
+
+def test_arming_needs_the_package_written(tmp_path, controller):
+    path = package(tmp_path / 'b', STOCK, NEW_B, 2)
+    controller(STOCK)
+    with pytest.raises(ValueError, match='must be written and fully verified before arming'):
+        delivery.arm(path)
+
+
+def test_restore_is_the_same_writer_on_another_package(tmp_path, controller):
+    path = package(tmp_path / 'r', NEW_A, STOCK, 1, operation='restore')
+    unit = controller(NEW_A)
+    delivery.write(path, 'restore', say=quiet)
+    assert bytes(unit.boot) == STOCK and unit.writes == [*FCBS, A, A + ERASE, A + 3 * ERASE, *FCBS]
+    with pytest.raises(ValueError, match='a package for restore, not install'):
+        delivery.write(path, 'install', say=quiet)
+
+
+def test_a_copy_1_whose_fcbs_keep_their_counts_still_redirects_and_returns_them_all(tmp_path):
+    late = boot({1: {0: 0xa0, 1: 0xc1, 2: 0xa2}, 2: {0: 0xb0, 1: 0xb1}}, (192, 128))
+    _, manifest = bootloader.read(package(tmp_path / 'a', STOCK, late, 1))
+    assert [(step['offset'], step['kind']) for step in manifest['steps']] == \
+        [(o, 'fcb-redirect') for o in FCBS] + [(A + ERASE, 'firmware')] + [(o, 'fcb') for o in FCBS]
+
+
+def test_a_redirect_file_that_differs_outside_the_fcbs_or_points_elsewhere_is_refused(tmp_path):
+    other = bytearray(redirected(STOCK, 128))
+    other[(A + 2 * ERASE) // PAGE * RAW_PAGE] ^= 1
+    with pytest.raises(ValueError, match='differs from the before file outside the FCB blocks'):
+        bootloader.read(package(tmp_path / 'p', STOCK, NEW_A, 1, redirect=bytes(other)))
+    with pytest.raises(ValueError, match="does not give copy 2's 128 pages"):
+        bootloader.read(package(tmp_path / 'q', STOCK, NEW_A, 1, redirect=redirected(STOCK, 64)))
+
+
+def swap(i, j):
+    def change(manifest):
+        manifest['steps'][i], manifest['steps'][j] = manifest['steps'][j], manifest['steps'][i]
+    return change
+
+
+def drop(i):
+    return lambda manifest: manifest['steps'].pop(i)
+
+
+@pytest.mark.parametrize('copy, after, change, why', [
+    (2, NEW_B, swap(1, 2), 'FCB steps come after'),                                  # an FCB before the copy is whole
+    (2, NEW_B, swap(2, 5), 'the first FCB block last'),
+    (2, NEW_B, drop(0), 'not exactly the blocks that differ'),
+    (2, NEW_B, lambda m: m['steps'][0].update(kind='fcb'), 'outside the FCB blocks'),
+    (2, NEW_B, lambda m: m['steps'][0].update(before_sha256='0' * 64), 'step hashes differ'),
+    (2, NEW_B, lambda m: m.update(firmware_pages=128), 'the package declares'),
+    (2, NEW_B, lambda m: m.update(copy=1), 'a copy 1 package has a redirect file'),
+    (2, NEW_B, lambda m: m['partition'].update(bad_blocks=1), 'not for the boot partition'),
+    (2, NEW_B, lambda m: m['tools_sha256'].pop('reboot'), 'does not bind the recovery tools'),
+    (1, NEW_A, drop(0), 'between all four FCBs redirected'),                         # copy 1 written while an FCB points at it
+    (1, NEW_A, swap(0, 1), 'descending order'),
+    (1, NEW_A, swap(6, 7), 'between all four FCBs redirected'),                      # an FCB returned before copy 1 is whole
+    (1, NEW_A, lambda m: m['steps'][0].update(source='after'), 'from the wrong file'),
+    (2, NEW_B, lambda m: m['steps'].insert(0, dict(m['steps'][-1], kind='fcb-redirect', source='redirect')), 'FCB steps come after'),                  # copy 2 has no redirect
+])
+def test_a_package_out_of_order_or_out_of_place_is_refused(tmp_path, copy, after, change, why):
+    with pytest.raises(ValueError, match=why):
+        bootloader.read(package(tmp_path / 'p', STOCK, after, copy, change=change))
+
+
+def test_a_package_that_changes_the_other_copy_is_refused(tmp_path):
+    both = boot({1: {0: 0xc0, 1: 0xa1, 2: 0xa2}, 2: {0: 0xd0, 1: 0xb1}}, (192, 128))
+    with pytest.raises(ValueError, match='outside loader copy 2 and the FCB blocks'):
+        bootloader.read(package(tmp_path / 'p', STOCK, both, 2))
+    with pytest.raises(ValueError, match='outside loader copy 1 and the FCB blocks'):
+        bootloader.read(package(tmp_path / 'q', STOCK, both, 1))
+
+
+def test_a_block_with_a_bad_block_marker_is_refused(tmp_path):
+    marked = bytearray(NEW_B)
+    marked[B // PAGE * RAW_PAGE + PAGE] = 0
     with pytest.raises(ValueError, match='bad-block marker'):
-        bootloader.firmware_pages(bytes(marked))
+        bootloader.read(package(tmp_path / 'p', STOCK, bytes(marked), 2))
 
 
 def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
-    path = fixture(tmp_path)
-    unit_, blobs = controller(path)
+    controller(STOCK)
     record = delivery.capture(tmp_path / 'capture')
     names = sorted(p.name for p in (tmp_path / 'capture').iterdir())
     assert names == ['boot.raw', 'capture.json', 'env.raw', 'kernel_a.raw', 'kernel_b.raw']
-    assert (tmp_path / 'capture' / 'boot.raw').read_bytes() == blobs['before']
     assert set(record['geometry']) == {'boot', 'env', 'kernel_a', 'kernel_b'}
     assert record['kernel_b_sha256'] == digest((tmp_path / 'capture' / 'kernel_b.raw').read_bytes())

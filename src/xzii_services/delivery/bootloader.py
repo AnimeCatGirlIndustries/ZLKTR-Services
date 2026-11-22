@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Bounded loader-B installation from recovery; capture, plan, write/readback, arm.
+"""One loader copy from a nand-boot package, from recovery; capture, plan, write/readback, arm.
 
-Only the boot MTD is writable here. B is verified, raw and through ECC, before redundant FCB blocks
-are updated one at a time. An interrupted update can resume from its saved package if every protected
-byte of the boot partition still matches and at least two FCB copies remain intact. A fresh update
-needs the environment as snapshotted; a resumed one only needs it unchanged while it runs.
+Only the boot MTD is written, and of it only the package's copy and the FCB blocks, one erase block per
+step in the package's order (image/bootloader.py checks that order). Each step's block must hold what the
+step says before it is written and is read back raw after. Before the step that takes copy 1 out of the
+ROM's sight, the other copy must read through ECC; before the first FCB changes, what is written of this
+copy must read through ECC as the package says. An interrupted write resumes from the same package when
+the partition is at one of its steps, with at most the next step's block partial. A fresh write needs the
+environment as snapshotted; a resumed one only needs it unchanged while it runs. The environment and both
+kernel slots are read before and after and must not change. Install and restore are the same operation on
+different packages.
 """
 import json
 from pathlib import Path
@@ -14,7 +19,7 @@ from xzii_services import unit
 from xzii_services.delivery import kexec
 from xzii_services.image import bootloader as image
 from xzii_services.image.fdt import require
-from xzii_services.image.nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, FCB_PAGES, PAGE, RAW_PAGE
+from xzii_services.image.nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.image.payload import digest
 from xzii_services.util import journal
 from xzii_services.util.store import store
@@ -57,15 +62,13 @@ def ecc_failures():
     return int(unit.text('cat /sys/class/mtd/mtd0/ecc_failures'))
 
 
-def b_readable(blobs):
-    """Whether loader B reads back through ECC as the firmware's data, with no uncorrectable page on the way.
-    A raw comparison alone would pass firmware whose BCH parity is wrong: the ROM, U-Boot and Linux all
-    read B through ECC."""
-    start = COPY_STARTS[1] // PAGE * RAW_PAGE
-    expected = image.data_pages(blobs['after'][start:start + COPY_SIZE // PAGE * RAW_PAGE])
+def reads(offset, size, expected=None):
+    """Whether `size` bytes of the boot partition at `offset` read through ECC with no uncorrectable page on
+    the way, and as `expected` when given. A raw comparison alone would pass a copy whose BCH parity is
+    wrong: the ROM, U-Boot and Linux all read a loader through ECC."""
     failures = ecc_failures()
-    data = unit.run(f'busybox nanddump --bb=padbad -s {COPY_STARTS[1]} -l {COPY_SIZE} /dev/mtd0ro', timeout=120)
-    return data == expected and ecc_failures() == failures
+    data = unit.run(f'busybox nanddump --bb=padbad -s {offset} -l {size} /dev/mtd0ro', timeout=120)
+    return len(data) == size and ecc_failures() == failures and (expected is None or data == expected)
 
 
 def writer_done(seconds=WRITER_SECONDS):
@@ -93,37 +96,37 @@ def capture(out):
     return record
 
 
-def intact_controls(current, blobs):
-    return [p for p in FCB_PAGES if any(current[p * RAW_PAGE:(p * RAW_PAGE) + image.RAW_BLOCK]
-                                      == blobs[name][p * RAW_PAGE:(p * RAW_PAGE) + image.RAW_BLOCK]
-                                      for name in ('before', 'after'))]
-
-
-def state(current, env, blobs, manifest):
-    """The actions still to do. A fresh update needs the environment as snapshotted; a resumed one does not,
-    since the controller may have run its boot loader in between."""
-    if current == blobs['before']:
-        require(env == blobs['env'], 'environment differs from the bound snapshot')
+def position(current, files, steps):
+    """(steps done, whether the next step's block is partial): where the partition is in the package's steps.
+    It must equal the image after some number of steps, or differ from one only in the next step's block."""
     require(len(current) == image.RAW_BOOT, 'boot raw length differs')
-    allowed = {step['offset'] for step in manifest['actions']}
-    for offset in range(0, BOOT_SIZE, ERASE):
-        if offset in allowed:
-            continue
-        at = offset // PAGE * RAW_PAGE
-        require(current[at:at + image.RAW_BLOCK] == blobs['before'][at:at + image.RAW_BLOCK], f'protected boot bytes differ at {offset:#x}')
-    require(len(intact_controls(current, blobs)) >= 2, 'fewer than two intact FCB copies; automatic continuation refused')
-    return [step for step in manifest['actions'] if digest(current[step['offset'] // PAGE * RAW_PAGE:step['offset'] // PAGE * RAW_PAGE + image.RAW_BLOCK]) != step['after_sha256']]
+    images = image.states(files, steps)
+    for done in range(len(steps), -1, -1):
+        if current == images[done]:
+            return done, False
+    for done, step in enumerate(steps):
+        at = step['offset'] // PAGE * RAW_PAGE
+        if current[:at] == images[done][:at] and current[at + image.RAW_BLOCK:] == images[done][at + image.RAW_BLOCK:]:
+            return done, True
+    raise ValueError('the boot partition is at none of the package\'s steps: bytes differ outside the next step\'s block')
 
 
-def plan(path):
-    blobs, manifest = image.read(path)
-    require('recovery' in unit.text('cat /proc/cmdline').split(), 'loader installation requires the recovery profile')
+def protected():
+    """{name: sha256} of what a loader write must not change: the environment and both kernel slots."""
+    return {name: digest(raw(number, size)) for number, name, size in CAPTURED if name != 'boot'}
+
+
+def plan(path, operation=None):
+    """Read-only admission on the controller: where the partition is in the package's steps, what is left."""
+    files, manifest = image.read(path, operation)
+    copy, steps = manifest['copy'], manifest['steps']
+    require('recovery' in unit.text('cat /proc/cmdline').split(), 'writing a loader requires the recovery profile')
     problems = kexec.clean_runtime()
     require(not problems, '; '.join(problems))
     model = unit.text('cat /proc/device-tree/model')
     target = 'emulator' if '(QEMU xdj-xz)' in model else 'hardware'
     require('XDJ-XZ' in model and target == manifest['target'], 'loader package targets another device type')
-    info = geometry()
+    info = geometry(CAPTURED)
     require(unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts") == 'tmpfs', 'scratch is not RAM')
     require(int(unit.text("df -k /tmp | awk 'NR == 2 {print $4}'")) >= 2048, 'insufficient scratch RAM')
     require(unit.text('/sbin/mtd-block-write --version') == 'mtd-block-write v1', 'bounded raw MTD writer is required')
@@ -132,19 +135,25 @@ def plan(path):
     require('secondary' in unit.text('cat /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes').split(), 'secondary reboot mode unavailable')
     writer_done()
     current, env = raw(0, BOOT_SIZE), raw(2, ENV_SIZE)
-    remaining = state(current, env, blobs, manifest)
+    done, partial = position(current, files, steps)
+    remaining = steps[done:]
+    if remaining and done == 0 and not partial:
+        require(env == files['env'], 'environment differs from the bound snapshot')
     if not remaining:
-        require(b_readable(blobs), 'loader B matches raw but does not read back through ECC as the firmware: its parity is wrong')
-    return dict(ready=True, installed=not remaining, resumed=current != blobs['before'] and bool(remaining),
-                actions=remaining, geometry=info, before_sha256=digest(current), after_sha256=digest(blobs['after']),
-                boot_before=unit.text('cat /proc/sys/kernel/random/boot_id'), selector_changed=False)
+        require(reads(COPY_STARTS[copy - 1], COPY_SIZE, files['ecc']),
+                f'loader copy {copy} matches raw but does not read back through ECC as the package says: its parity is wrong')
+    return dict(ready=True, copy=copy, operation=manifest['operation'], installed=not remaining, resumed=bool(remaining) and (done > 0 or partial),
+                done=done, partial=partial, steps=remaining, geometry=info, before_sha256=digest(current), after_sha256=digest(files['after']),
+                protected=protected(), boot_before=unit.text('cat /proc/sys/kernel/random/boot_id'), selector_changed=False)
 
 
-def install(path, say=print):
-    blobs, manifest = image.read(path)
-    review = plan(path)
+def write(path, operation, say=print):
+    """Write a nand-boot package's remaining steps. Returns the result, as saved in the store."""
+    files, manifest = image.read(path, operation)
+    copy, steps, start = manifest['copy'], manifest['steps'], COPY_STARTS[manifest['copy'] - 1]
+    review = plan(path, operation)
     if review['installed']:
-        say('Loader B and all FCB copies already match; nothing written.')
+        say(f'Loader copy {copy} and all FCB copies already match; nothing written.')
         return review
     # one directory per run, even for a retry within the same second
     stamp, n = time.strftime('%Y%m%d-%H%M%S'), 0
@@ -162,67 +171,75 @@ def install(path, say=print):
     (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     unit.run(f'mkdir -p {STAGE} && chmod 700 {STAGE}')
     # Stage and hash every block before the first erase. No network dependency
-    # is introduced between an erase and its program operation.
-    for step in review['actions']:
-        at = step['offset'] // PAGE * RAW_PAGE
-        name = f"{STAGE}/block-{step['offset']:x}.raw"
-        data = blobs['after'][at:at + image.RAW_BLOCK]
+    # is introduced between an erase and its program operation. An offset can
+    # repeat (copy 1's FCBs: redirected, then returned), so a staged block is named by its step.
+    first = review['done']
+    for number, step in enumerate(steps[first:], first):
+        name, data = f'{STAGE}/step-{number}.raw', image.content(step, files)
         unit.run(f'cat > {name}', data, timeout=60)
         require(unit.text(f'sha256sum {name}').split()[0] == digest(data), 'block upload hash differs')
-    journal.record('loader install', before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
-    completed, b_checked, failure = [], False, None
+    journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
+    images = image.states(files, steps)
+    completed, copy_checked, other_checked, failure, result = [], False, False, None, {}
     try:
-        for step in review['actions']:
+        for number, step in enumerate(steps[first:], first):
+            offset, kind = step['offset'], step['kind']
             geometry()
             current, env = raw(0, BOOT_SIZE), raw(2, ENV_SIZE)
-            require(env == env_start, 'environment changed during installation')
-            state(current, env, blobs, manifest)
-            require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during installation')
+            require(env == env_start, 'environment changed during the write')
+            done, partial = position(current, files, steps)
+            require(done == number and (not partial or (number == first and review['partial'])), f'the boot partition is not at step {number}')
+            require(partial or digest(image.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
+            require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during the write')
             require(not kexec.clean_runtime(), 'storage/application state changed')
-            offset = step['offset']
-            if step['metadata']:
-                b = COPY_STARTS[1] // PAGE * RAW_PAGE
-                require(current[b:] == blobs['after'][b:], 'B must be complete before FCB changes')
-                if not b_checked:
-                    require(b_readable(blobs), 'loader B does not read back through ECC as the firmware; no FCB is changed')
-                    b_checked = True
-                require(len([p for p in intact_controls(current, blobs) if p * PAGE != offset]) >= 1, 'would erase the last intact FCB')
-            name = f'{STAGE}/block-{offset:x}.raw'
+            if kind == 'fcb-redirect' and not other_checked:
+                # From the first redirect until the FCBs return, the ROM starts the other copy: it has to read now.
+                other = manifest['other_copy']
+                require(reads(COPY_STARTS[other['copy'] - 1], other['pages'] * PAGE),
+                        f"loader copy {other['copy']} does not read through ECC; copy {copy} is left as it is")
+                other_checked = True
+            if kind == 'fcb' and not copy_checked:
+                # What the FCBs are about to describe: this copy, all of it.
+                span = slice(start // PAGE * RAW_PAGE, (start + COPY_SIZE) // PAGE * RAW_PAGE)
+                require(current[span] == files['after'][span], f'loader copy {copy} must be complete before the FCBs change')
+                require(reads(start, COPY_SIZE, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says; no FCB is changed')
+                copy_checked = True
             # The recovery helper stops at the first error. General nandwrite
             # can relocate after a program failure even with --noskipbad.
-            unit.run(f'/sbin/{WRITER} /dev/mtd0 {offset} {name}', timeout=WRITER_SECONDS)
-            actual = raw(0, ERASE, offset)
-            require(digest(actual) == step['after_sha256'], f'raw readback differs at {offset:#x}')
-            completed.append(offset)
-            say(f'Verified {"FCB" if step["metadata"] else "loader B"} erase block {offset:#08x}.')
+            unit.run(f'/sbin/{WRITER} /dev/mtd0 {offset} {STAGE}/step-{number}.raw', timeout=WRITER_SECONDS)
+            require(digest(raw(0, ERASE, offset)) == step['after_sha256'], f'raw readback differs at {offset:#x}')
+            completed.append(number)
+            say(f'Verified step {number}: {kind} at {offset:#08x}.')
+        require(reads(start, COPY_SIZE, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says')
     except BaseException as error:
         failure = error
         raise
     finally:
-        # Read back what is there, but never let a failure of this read hide the one that stopped the install.
+        # Read back what is there, but never let a failure of this read hide the one that stopped the write.
         try:
             writer_done()
             after, env = raw(0, BOOT_SIZE), raw(2, ENV_SIZE)
             (saved / 'boot-after.raw').write_bytes(after)
-            result = dict(completed=completed, after_sha256=digest(after), env_unchanged=env == env_start, complete=after == blobs['after'])
+            result |= dict(completed=completed, after_sha256=digest(after), env_unchanged=env == env_start, complete=after == images[-1],
+                           protected_unchanged=protected() == review['protected'])
         except Exception as late:
             if failure is None:
                 raise
-            after, env, result = None, None, dict(completed=completed, readback_error=str(late))
+            result |= dict(completed=completed, readback_error=str(late))
         if failure is not None:
             result['error'] = str(failure)
         (saved / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
-    require(after == blobs['after'] and env == env_start, 'final NAND bytes differ')
-    say('Loader B and FCBs verified; loader A, remaining boot bytes and environment are byte-identical.')
-    journal.record('loader installed', after=digest(after), saved=str(saved))
-    return dict(installed=True, after_sha256=digest(after), saved=str(saved), selector_changed=False)
+    require(result['complete'] and result['protected_unchanged'], 'final NAND bytes differ: the boot partition, or a region that must not change')
+    say(f'Loader copy {copy} and FCBs verified; the other copy, the remaining boot bytes, the environment and both kernel slots are byte-identical.')
+    journal.record(f'loader {operation} written', copy=copy, after=result['after_sha256'], saved=str(saved))
+    return dict(installed=True, copy=copy, saved=str(saved), selector_changed=False, **result)
 
 
 def arm(path, *, mode='secondary'):
     """Stage a named restart in RAM. Linux applies its selector inside RESTART2."""
     review = plan(path)
     require(mode in ('normal', 'secondary'), 'unknown restart mode')
-    require(review['installed'], 'loader B must be installed and fully verified before arming')
+    require(review['installed'], 'the package\'s loader copy must be written and fully verified before arming')
     require(unit.text('test -x /sbin/recovery-reboot && echo available') == 'available', 'named restart tool absent')
     unit.run(f'mkdir -p {STAGE} && chmod 700 {STAGE}')
     script = f'#!/bin/sh\nset -eu\nexec /sbin/recovery-reboot {mode}\n'.encode()

@@ -6,7 +6,7 @@ one, is development: it hands over built files, and this project delivers them w
 ## The command
 
 ```sh
-uv run xs package SPEC --out DIR    # package Linux or a loader update from pinned inputs
+uv run xs package SPEC --out DIR    # package Linux from pinned inputs
 uv run xs image inspect DIR         # validate the payload and its manifest
 uv run xs load NAME --plan          # read-only controller preflight
 uv run xs list                       # every image, and which one the controller boots
@@ -39,7 +39,8 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, one selection per boot name. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
 | TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves each boot name's selected image (`xdj/boot.img` to loader A, `xdj/boot.itb` to loader B), read from the catalog at every request. |
 | kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
-| Loader B | `src/xzii_services/delivery/bootloader.py` | `xs bootloader`: snapshot-bound install/readback, RAM arming and a separate named restart. See [packaging](docs/packaging.md#loader-b-updates). |
+| Loader copies | `src/xzii_services/delivery/bootloader.py` | `xs bootloader`: capture, one loader copy written from an xz-uboot nand-boot package in its step order with read-back, RAM arming and a separate named restart. See [packaging](docs/packaging.md#loader-copies). |
+| Kernel slots | `src/xzii_services/delivery/slot.py` | `xs kernel`: kernel_a or kernel_b written from an xz-uboot nand-slot package, with read-back. See [packaging](docs/packaging.md#kernel-slots). |
 | Boot settings | `src/xzii_services/delivery/bootenv.py` | U-Boot's environment: read, the network boot, the write and the way back. |
 | Linux payloads | `src/xzii_services/image/` | One spec/manifest, FIT and legacy packaging, bounded admission and extraction. |
 | The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |

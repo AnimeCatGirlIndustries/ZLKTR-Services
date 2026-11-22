@@ -32,24 +32,6 @@ def physical(driver):
     return bytes(out)
 
 
-def driver_view(physical_pages):
-    """The raw bytes nandwrite --noecc --oob expects from mainline GPMI."""
-    require(len(physical_pages) % RAW_PAGE == 0, 'physical input is not complete pages')
-    out = bytearray()
-    for off in range(0, len(physical_pages), RAW_PAGE):
-        p = bytearray(physical_pages[off:off + RAW_PAGE])
-        p[0], p[PAGE] = p[PAGE], p[0]
-        data, parity = bytearray(), bytearray()
-        for i in range(4):
-            at = 10 + i * 525
-            data.extend(p[at:at + 512])
-            parity.extend(p[at + 512:at + 525])
-        out.extend(data + p[:10] + parity + p[-2:])
-    result = bytes(out)
-    require(physical(result) == physical_pages, 'raw layout round trip failed')
-    return result
-
-
 def parity_13_8(byte):
     """FCB's per-byte Hamming parity, as upstream cmd_nandbcb.c specifies."""
     rows = ((6, 5, 3, 2), (7, 5, 4, 2, 1), (7, 6, 5, 1, 0),
@@ -58,7 +40,9 @@ def parity_13_8(byte):
                for i, row in enumerate(rows))
 
 
-def check_fcb(page):
+def check_fcb(page, redirect=False):
+    """(copy 1's pages, copy 2's pages) of a valid FCB. `redirect`: an FCB whose firmware-1 entry points at copy 2
+    (word 104 = 1024, both counts copy 2's), the state copy 1 is written in."""
     require(len(page) == RAW_PAGE, "FCB input is not one physical NAND page")
     fcb = page[12:524]
     require(fcb[4:8] == b"FCB ", "missing FCB: mainline raw dumps must be converted to physical order")
@@ -68,23 +52,9 @@ def check_fcb(page):
     require(page[524:1036] == bytes(map(parity_13_8, fcb)), "FCB Hamming mismatch")
     for offset, expected in {8: 0x01000000, 20: PAGE, 24: RAW_PAGE, 28: 64,
                              44: 4, 48: 512, 52: 512, 56: 4, 60: 10, 64: 3,
-                             104: 512, 108: 1024, 120: 256, 124: 1999,
+                             104: 1024 if redirect else 512, 108: 1024, 120: 256, 124: 1999,
                              128: 0, 132: PAGE}.items():
         require(word(offset) == expected, f"unsupported FCB field at {offset:#x}")
+    if redirect:
+        require(word(112) == word(116), "a redirected FCB gives the two copies different lengths")
     return word(112), word(116)
-
-
-def update_fcb(page, firmware_pages, secondary_pages=None):
-    check_fcb(page)
-    counts = (firmware_pages, firmware_pages if secondary_pages is None else secondary_pages)
-    require(all(0 < count * PAGE <= COPY_SIZE for count in counts), "firmware exceeds copy span")
-    page = bytearray(page)
-    fcb = bytearray(page[12:524])
-    struct.pack_into("<2I", fcb, 112, *counts)
-    struct.pack_into("<I", fcb, 0, ~sum(fcb[4:]) & 0xffffffff)
-    page[12:524] = fcb
-    page[524:1036] = bytes(map(parity_13_8, fcb))
-    require(check_fcb(page) == counts, "FCB regeneration failed")
-    return bytes(page)
-
-

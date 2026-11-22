@@ -11,7 +11,7 @@ What works, what is next, and in what order.
 | The TFTP server: `xdj/boot.img` for loader A (legacy, the known-good image), `xdj/boot.itb` for loader B (FIT, the trial image); `xs select` routes by header | `xs serve`, `xs export-tftp DIR` |
 | Linux packaging and inspection | `xs package`, `xs image inspect`; [payload contract](packaging.md) |
 | Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
-| Snapshot-bound loader B installation: raw and ECC read-back, bad-block markers, resumable; qualified by xz-uboot's recovery suite on the emulator (loader-install, 24 loader-faults trials and both resumes) | `xs bootloader capture/plan/install/arm/restart`; [delivery contract](packaging.md#loader-b-updates) |
+| Either loader copy written from xz-uboot's nand-boot package (declared bytes, ordered steps): copy 1 out of the ROM's sight from its first step to its last, raw read-back per step, ECC read-back before the FCBs and at the end, resumable | `xs bootloader capture/plan/install/restore/arm/restart`; [delivery contract](packaging.md#loader-copies) |
 | Every NAND partition writable under an image built from `xzii` (its trees have no read-only partition) | the image as built |
 | Reading and changing the boot settings | `xs bootenv show/plan/write` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
@@ -26,12 +26,11 @@ In order.
 | # | What | Why |
 |---|---|---|
 | 1 | Every emulator check takes the controller's path through xz-uboot's `xzboot boot` on `xz-emu boot`: the boot ROM, the loaders in NAND (`--loaders stock|stock+b`), the environment block given (`--env`), and TFTP of the tree `xs export-tftp` writes (`--tftp`); `xzboot` reports what happened in result.json and the check here decides. `netboot.py` becomes `--env netboot` (and no server, no network, `--cold-starts 2` for the trial); `bootenv_write.py` becomes `--keep`, `xs bootenv write` over its SSH forward, then `--cold-starts 1` from the NAND it left; both old scripts go in that change | What passes on the emulator is then the image and the path the controller takes. Waits for QEMU built in xz-emu and xzboot moved onto it. |
-| 2 | Loaders from xz-uboot's package: `xs bootloader` reads `xzboot loader-package`'s schema-3 manifest and declared bytes (raw before/after, the ECC view of B, ordered actions), re-checks them against each other, and pins its tools to the recovery root's manifest; `image/nand.py`, the `nand-loader` format and the FCB code here go | One NAND/FCB implementation, xz-uboot's; the installer needs no NAND format knowledge. Gated on xz-uboot's emulator loader suite, in one step with xz-uboot. |
-| 3 | `xs check NAME`: an emulator boot recorded against the image's identity | `select` (what boots at power-on) then gates on a recorded result, not on free text. `load` needs no check: it is a trial a power cycle undoes. |
-| 4 | One legacy layout: the stock packers use `image/legacy.py`; `stock/slotimg.py` and the envelope in `stock/tftp.py` go; the size budget is the TFTP load's, not the NAND slot's | One way to make a legacy image. |
-| 5 | Loader A on the modern loader, after its gates: a cold start, DDR calibration, display and network from cold, ROM fallback from a broken A to B, USB serial-download recovery (xz-uboot) | A power-on always enters A; today the stock A and legacy TFTP are the proven recovery. |
-| 6 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
-| 7 | The stock system after an environment loss, on the emulator: what its startup does with the default environment (without `ubifs_formatted`), shown rather than read from its scripts | `xs bootenv write` already refuses to drop the eight variables a wipe loses; this shows the stock side. Needs the factory kernel booting on the emulator (it stalls today). |
+| 2 | `xs check NAME`: an emulator boot recorded against the image's identity | `select` (what boots at power-on) then gates on a recorded result, not on free text. `load` needs no check: it is a trial a power cycle undoes. |
+| 3 | One legacy layout: the stock packers use `image/legacy.py`; `stock/slotimg.py` and the envelope in `stock/tftp.py` go; the size budget is the TFTP load's, not the NAND slot's | One way to make a legacy image. |
+| 4 | Loader A on the modern loader, after its gates: a cold start, DDR calibration, display and network from cold, ROM fallback from a broken A to B, USB serial-download recovery (xz-uboot) | A power-on always enters A; today the stock A and legacy TFTP are the proven recovery. |
+| 5 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
+| 6 | The stock system after an environment loss, on the emulator: what its startup does with the default environment (without `ubifs_formatted`), shown rather than read from its scripts | `xs bootenv write` already refuses to drop the eight variables a wipe loses; this shows the stock side. Needs the factory kernel booting on the emulator (it stalls today). |
 
 ## Later
 
