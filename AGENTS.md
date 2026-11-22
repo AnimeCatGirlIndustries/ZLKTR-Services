@@ -13,7 +13,7 @@ built files and calls this project's one command, `xs`. [README.md](README.md) l
 | Python | uv only: `uv run`, `uv sync`, `uv add` | `pyproject.toml` |
 | The command | `xs`, installed as `.venv/bin/xs`; source in `src/xzii_services` | `uv run xs --help` |
 | The store | `store/` in the checkout (ignored) | `ls store` |
-| Caches | uv and zig: `/Volumes/PMD/.cache` (set in `~/.zshenv`); pytest: `.cache/` in the checkout | `uv cache dir` |
+| Caches | uv and zig: `/Volumes/PMD/.cache` (set in `~/.zshenv`); pytest: `.cache/` in the checkout, its temporary runs `/Volumes/PMD/.cache/pytest-tmp` (`tests/conftest.py`) | `uv cache dir` |
 | Tests | `uv run pytest -q` and `uv run ruff check` | run them |
 | The TFTP server | `xs serve` on UDP 69, in a Ghostty window outside zellij ([docs/network.md](docs/network.md#the-tftp-server)) | `lsof -nP -iUDP:69` |
 
