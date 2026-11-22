@@ -41,7 +41,7 @@ def main():
                 raise ValueError('recovery did not restart')
             if kexec.clean_runtime() or unit.text('pidof deck || true'):
                 raise ValueError('target recovery is not clean')
-            results.append(dict(format=image.format, sha256=payload.digest(image.data), image_id=image.image_id,
+            results.append(dict(sha256=payload.digest(image.data), image_id=image.image_id,
                                 boot_id_changed=True, clean_runtime=True, stopped_deck=stop_deck, command_line=command_line))
     args.out.write_text(json.dumps(dict(status='passed', transport='QEMU SSH forward; router DNS not tested', loads=results), indent=2) + '\n')
 
