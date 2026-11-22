@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Put the shim in front of the built kernel and pin the private image's inputs."""
 import argparse
-import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -74,7 +73,7 @@ def package_spec(release, provenance, inputs):
     """The `xs package` spec for a stock build's files: a FIT for loader B, and what `xs load` takes."""
     if not re.fullmatch('[A-Za-z0-9_.+-]+', release) or '"' in provenance or '\n' in provenance:
         raise ValueError('release or provenance cannot be written in a spec')
-    text = f'schema = 2\nformat = "fit"\nprofile = "stock"\ntarget = "hardware"\nkernel_release = "{release}"\nprovenance = "{provenance}"\n'
+    text = f'schema = 2\nprofile = "stock"\ntarget = "hardware"\nkernel_release = "{release}"\nprovenance = "{provenance}"\n'
     for role, name in (('kernel', 'zImage-shim'), ('dtb', 'carrier.dtb'), ('initrd', 'initramfs.cpio.gz'), ('system_map', 'System.map')):
         text += f'\n[inputs.{role}]\npath = "{name}"\nsha256 = "{inputs[name]}"\n'
     return text
@@ -128,31 +127,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
-
-def archive_files(compressed):
-    """{path: bytes} of a gzip newc cpio archive, read without extracting anything."""
-    raw = gzip.decompress(compressed)
-    files, at = {}, 0
-    while at + 110 <= len(raw):
-        header = raw[at:at + 110]
-        if header[:6] != b'070701':
-            raise ValueError('not a newc cpio archive')
-        fields = [int(header[i:i + 8], 16) for i in range(6, 110, 8)]
-        size, namesize = fields[6], fields[11]
-        end = at + 110 + namesize
-        if not namesize or end > len(raw) or raw[end - 1] != 0:
-            raise ValueError('truncated cpio name')
-        name = raw[at + 110:end - 1].decode()
-        if name == 'TRAILER!!!':
-            return files
-        if name.startswith('./'):
-            name = name[2:]
-        if name.startswith('/') or '..' in Path(name).parts or name in files:
-            raise ValueError('unsafe or duplicate cpio name')
-        at = (end + 3) & ~3
-        if at + size > len(raw):
-            raise ValueError('truncated cpio data')
-        files[name] = raw[at:at + size]
-        at = (at + size + 3) & ~3
-    raise ValueError('missing cpio trailer')

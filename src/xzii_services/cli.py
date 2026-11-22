@@ -12,10 +12,8 @@
     xs load NAME                         run an image from the catalog on the controller now, by kexec
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
-    xs bootenv show                      the boot loader's settings on the controller, and what they are
-    xs bootenv plan trial|netboot|stock  what a write would change, and why each setting is there
-    xs bootenv write trial|netboot|stock write them: saves what is there, erases, writes, reads back
-    xs bootenv write --file BLOCK        write a saved block back: the way out
+    xs bootenv show [--all]              the environment on the controller: the unit's identity in it
+    xs bootenv write --file BLOCK        write a saved block back: saves what is there, erases, writes, reads back
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
@@ -36,7 +34,7 @@ from xzii_services import catalog, lease, unit
 from xzii_services.delivery import bootenv, bootloader, kexec, program, slot
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
-from xzii_services.image import package, payload, uimage
+from xzii_services.image import package, payload
 from xzii_services.util import journal
 from xzii_services.util.redact import redact
 from xzii_services.util.store import store
@@ -139,7 +137,7 @@ def select(args):
 def export_tftp(args):
     manifest = catalog.export(args.directory)
     for boot, entry in manifest['names'].items():
-        print(f'{boot}: {entry["image"]} ({entry["format"]}, {entry["bytes"]} bytes)')
+        print(f'{boot}: {entry["image"]} ({entry["bytes"]} bytes)')
     return 0
 
 
@@ -150,7 +148,7 @@ def serve(args):
         journal.record('tftp transfer', **shown)
         print(json.dumps(shown, sort_keys=True), flush=True)
 
-    print(f'serving {" and ".join(catalog.LOADERS)} on port {args.port}', flush=True)
+    print(f'serving {catalog.BOOT} on port {args.port}', flush=True)
     # When this checkout's code changes, the server starts again as the same process (so macOS's Local
     # Network permission still applies), once nothing is being sent and only if the new code imports.
     source = Path(server.__file__).resolve().parents[2]
@@ -270,20 +268,11 @@ def unit_ssh(args):
     os.execvp(line[0], line)
 
 
-TARGETS = {'trial': bootenv.trial, 'netboot': bootenv.netboot, 'stock': bootenv.stock}
-
-
 def bootenv_show(args):
     values = bootenv.decode(bootenv.read())
-    kind = bootenv.state(values)
-    print(f'{len(values)} variables; this is: ' + {
-        'netboot': 'netboot (every power-on: the image from the network, by DHCP)',
-        'trial': 'trial (the next power-on tries the network once, then the factory boot is back)',
-        'trial spent': 'trial spent (a trial ran; the factory boot is back: write netboot to keep the network boot)',
-        'stock': 'stock (the factory\'s boot from NAND)',
-        'other': 'other (earlier settings of ours, or changed by hand)'}[kind])
+    print(f'{len(values)} variables')
     for name, value in values.items():
-        if args.all or name == 'bootcmd' or bootenv.ours(name):
+        if args.all or name in bootenv.KEPT:
             print(f'  {name}={redact(value)}')
     missing = [name for name in bootenv.KEPT if name not in values]
     print('  kept from the factory: ' + ('all of ' if not missing else '') + ', '.join(n for n in bootenv.KEPT if n in values)
@@ -291,29 +280,9 @@ def bootenv_show(args):
     return 0
 
 
-def bootenv_plan(args):
-    values = bootenv.decode(bootenv.read())
-    target = TARGETS[args.target](values)
-    reasons = {name: why for name, _, why in bootenv.NETBOOT}
-    if args.target == 'trial':
-        reasons |= {name: why for name, _, why in bootenv.TRIAL}
-    lines = bootenv.changes(values, target)
-    if not lines:
-        print(f'the controller already holds the {args.target} settings: nothing to change')
-    for sign, name, value in lines:
-        print(f'{sign} {name}' + ('' if sign == '-' else f'={redact(value)}'))
-        if sign != '-' and name in reasons:
-            print(f'      {reasons[name]}')
-    return 0
-
-
 def bootenv_write(args):
-    with lease.taken('unit', f'write the boot loader\'s settings ({args.file or args.target})'):
-        if args.file:
-            block = open(args.file, 'rb').read()
-        else:
-            block = bootenv.encode(TARGETS[args.target](bootenv.decode(bootenv.read())))
-        kept = bootenv.write(block)
+    with lease.taken('unit', f'write the environment ({args.file})'):
+        kept = bootenv.write(open(args.file, 'rb').read())
     print(f'the way back: xs bootenv write --file {kept}')
     return 0
 
@@ -341,7 +310,7 @@ def parser():
     removed.add_argument('name')
     removed.set_defaults(action=image_remove)
 
-    inspected = images.add_parser('inspect', help='validate a FIT, legacy image or package manifest')
+    inspected = images.add_parser('inspect', help='validate a FIT or package manifest')
     inspected.add_argument('file')
     inspected.set_defaults(action=image_inspect)
 
@@ -360,7 +329,7 @@ def parser():
     listed.set_defaults(action=list_images)
 
     chosen = groups.add_parser('select', help='the image the controller boots at its next power-on')
-    chosen.add_argument('name', help='an image; with --clear, a boot name (xdj/boot.img or xdj/boot.itb)')
+    chosen.add_argument('name', help='an image; with --clear, the boot name (xdj/boot.itb)')
     chosen.add_argument('--unchecked', action='store_true', help='select an image with no check recorded; the journal shows it')
     chosen.add_argument('--clear', action='store_true', help='serve nothing under that boot name: its loader finds no file')
     chosen.set_defaults(action=select)
@@ -399,20 +368,16 @@ def parser():
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),
                               ('install', 'write a FIT package into the slot'), ('restore', 'write the stock copy back into the slot')):
         sub = kernels.add_parser(name, help=description)
-        sub.add_argument('slot', choices=['a', 'b'], help='the slot the package must be for; stock loader A boots slot A at power-on')
+        sub.add_argument('slot', choices=['a', 'b'], help='the slot the package must be for')
         sub.add_argument('package')
         sub.set_defaults(action=kernel_slot)
 
-    envs = groups.add_parser('bootenv', help="the boot loader's settings").add_subparsers(dest='verb', required=True)
+    envs = groups.add_parser('bootenv', help="the environment partition: the unit's identity").add_subparsers(dest='verb', required=True)
     shown = envs.add_parser('show', help='what the controller holds')
-    shown.add_argument('--all', action='store_true', help='every variable, not only ours')
+    shown.add_argument('--all', action='store_true', help='every variable, not only the identity and the kept ones')
     shown.set_defaults(action=bootenv_show)
-    planned = envs.add_parser('plan', help='what a write would change, and why')
-    planned.add_argument('target', choices=sorted(TARGETS))
-    planned.set_defaults(action=bootenv_plan)
-    written = envs.add_parser('write', help='save what is there, erase, write, read back')
-    written.add_argument('target', nargs='?', choices=sorted(TARGETS))
-    written.add_argument('--file', help='a saved block to write back')
+    written = envs.add_parser('write', help='a saved block back: save what is there, erase, write, read back')
+    written.add_argument('--file', required=True, help='a saved block to write back')
     written.set_defaults(action=bootenv_write)
 
     exported = groups.add_parser('export-tftp', help='each boot name\'s selected image into a new directory, with a manifest')
@@ -465,7 +430,7 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, uimage.NotAnImage, lease.Held) as refusal:
+    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, lease.Held) as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return 1
     except unit.Unreachable as problem:

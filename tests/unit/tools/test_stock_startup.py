@@ -77,14 +77,13 @@ def test_ssh_waits_for_both_application_script_and_capture(tmp_path, first):
 
 
 @pytest.mark.parametrize('line, fed', [
-    # the shim found the watchdog running: after loader B, and after a kexec from a kernel that had it open
+    # the shim found the watchdog running: after the modern loader, and after a kexec from a kernel that had it open
     ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init xzii.image=0123456789ab xzii.source=tftp xzii.watchdog=1', True),
     ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init xzii.source=kexec fec_mac=02:11:22:33:44:55 xzii.watchdog=1', True),
     ('xzii.watchdog=1', True),
     # the shim found it off
     ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init xzii.source=kexec fec_mac=02:11:22:33:44:55', False),
-    # stock loader A: no shim. Its netboot line names a source too; the watchdog is off, and opening the device would start it
-    ('console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 rdinit=/init ip=none xzii.utility.mac=02:11:22:33:44:55 xzii.source=tftp', False),
+    # no word from the shim: the watchdog is off, and opening the device would start it
     ('console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0', False),
     ('console=ttymxc0,115200 xzii.watchdog=10', False),
     ('console=ttymxc0,115200 notxzii.watchdog=1', False),

@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The catalog: the images this machine can give the controller, and which one each boot loader boots.
+"""The catalog: the images this machine can give the controller, and which one the boot loader boots.
 
-An image is a directory, `images/NAME/` in the store, holding `boot.img`: the one file a boot loader
-fetches, a legacy U-Boot image or a FIT. The catalog is one file, `catalog.json`: an entry for each image
-(its length and SHA-256, when it was added and by whom, where it came from, the checks it is recorded to
-have passed) and, for each name a boot loader asks the server for, the image selected for it:
+An image is a directory, `images/NAME/` in the store, holding `boot.img`: the one file the boot loader
+fetches, a FIT. The catalog is one file, `catalog.json`: an entry for each image (its length and SHA-256,
+when it was added and by whom, where it came from, the checks it is recorded to have passed) and, for the
+name the boot loader asks the server for, the image selected for it:
 
-  xdj/boot.img   loader A, the stock U-Boot: a legacy image; the known-good image
-  xdj/boot.itb   loader B, the modern U-Boot: a FIT; the trial image
+  xdj/boot.itb   the modern U-Boot, either loader copy, at every power-on
 
-`select` puts an image under the name its own header calls for. Adding, removing and renaming an image is
+`select` puts a FIT under that name. Adding, removing and renaming an image is
 moving a file and editing that file; a selection is one edit. The TFTP server reads the catalog at each
 request, so nothing is restarted.
 
@@ -31,10 +30,10 @@ from xzii_services.util.store import store, who
 
 FILE = 'catalog.json'
 IMAGE = 'boot.img'
-# The name each kind of image is served under, and the boot loader that asks for it.
-BOOT_NAMES = {'legacy': 'xdj/boot.img', 'fit': 'xdj/boot.itb'}
-LOADERS = {'xdj/boot.img': 'loader A (stock U-Boot)', 'xdj/boot.itb': 'loader B (modern U-Boot)'}
-MAGIC = {b'\x27\x05\x19\x56': 'legacy', b'\xd0\x0d\xfe\xed': 'fit'}
+# The name the image is served under, and the boot loader that asks for it.
+BOOT = 'xdj/boot.itb'
+LOADERS = {BOOT: 'the modern U-Boot'}
+FIT = b'\xd0\x0d\xfe\xed'
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]*')
 
 
@@ -153,17 +152,16 @@ def check(name, what):
     journal.record('image check', image=name, what=what)
 
 
-def kind(path):
-    """'legacy' or 'fit' by the file's header, whatever it is called; None for anything else."""
+def is_fit(path):
+    """Whether a file starts as a FIT (a device tree), whatever it is called."""
     with open(path, 'rb') as file:
-        return MAGIC.get(file.read(4))
+        return file.read(4) == FIT
 
 
 def select(name, unchecked=False):
-    """Make an image the one served under the name its header calls for, from the next request.
-    Returns (that boot name, the image selected for it before).
+    """Make an image the one served as BOOT, from the next request. Returns (BOOT, the image selected before).
 
-    Refused when the file is not the one that was added, when it is neither a legacy image nor a FIT,
+    Refused when the file is not the one that was added, when it is not a FIT,
     and when no check is recorded for it unless `unchecked` says to go on, which the journal then shows.
     """
     with _change() as catalog:
@@ -173,12 +171,11 @@ def select(name, unchecked=False):
         wrong = problem(name, entry)
         if wrong:
             raise Refused(wrong)
-        found = kind(image_path(name))
-        if found is None:
-            raise Refused(f'{name} is neither a legacy U-Boot image nor a FIT: no boot loader asks for it')
+        if not is_fit(image_path(name)):
+            raise Refused(f'{name} is not a FIT: the boot loader takes nothing else')
         if not entry['checks'] and not unchecked:
             raise Refused(f'{name} has no check recorded: record one (xs image check), or select it with --unchecked')
-        boot = BOOT_NAMES[found]
+        boot = BOOT
         before = catalog['selected'].get(boot)
         catalog['selected'][boot] = name
     journal.record('select', image=name, boot=boot, sha256=entry['sha256'], before=before, unchecked=bool(unchecked and not entry['checks']))
@@ -186,8 +183,8 @@ def select(name, unchecked=False):
 
 
 def clear(boot):
-    """Serve nothing under a boot name from the next request: its loader's fetch then fails at once
-    (loader B then boots from its NAND slot). Returns the image selected before, or None."""
+    """Serve nothing under a boot name from the next request: the loader's fetch then fails at once
+    and it boots from its NAND slots. Returns the image selected before, or None."""
     if boot not in LOADERS:
         raise Refused(f'{boot} is not a name a boot loader asks for: {", ".join(LOADERS)}')
     with _change() as catalog:
@@ -209,7 +206,7 @@ def selected(boot):
 def export(directory):
     """Write each boot name's selected image into a new directory, as `xs serve` gives it, with
     manifest.json saying what each file is. Refused when an image's file is not the one that was added."""
-    from xzii_services.image import payload, uimage
+    from xzii_services.image import payload
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise Refused(f'{directory} is not empty')
@@ -225,12 +222,12 @@ def export(directory):
         data = image_path(name).read_bytes()
         try:
             image_id = payload.inspect(data).image_id
-        except (ValueError, uimage.NotAnImage):
-            image_id = None          # a stock image names no identity of ours
+        except ValueError:
+            image_id = None          # a FIT not made by xs package names no identity of ours
         target = directory / boot
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-        names[boot] = dict(image=name, loader=LOADERS[boot], format=kind(target), image_id=image_id,
+        names[boot] = dict(image=name, loader=LOADERS[boot], image_id=image_id,
                            bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     catalog_file = store() / FILE
     manifest = dict(schema=1, kind='tftp-tree', names=names,

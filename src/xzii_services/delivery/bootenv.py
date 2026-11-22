@@ -4,12 +4,11 @@
 The environment is one block of 128 KiB at the start of the `env` partition: a CRC-32 of the rest, then
 `name=value` strings each ended by a zero byte, the list ended by one more. There is one copy.
 
-What this module does with it:
+No loader saves to it: both loader copies are the modern U-Boot, which keeps no environment of its own.
+What is read from it is the unit's identity: loader B takes the Ethernet address, and the supervisor
+`ethaddr` and `serial_num`. So this module reads it, saves it, and writes a saved block back:
   read      the block off the controller, decoded
-  netboot   the settings that make the boot loader fetch its image from the network (NETBOOT below)
-  trial     the same, for one power-on only: that boot first puts the factory boot command back (TRIAL below)
-  stock     the settings with ours taken out: the factory's boot from NAND
-  write     erase the block, write the new one, read it back and compare
+  write     erase the block, write a saved one, read it back and compare
 
 The write runs on the controller under whatever Linux is running there, ours or the factory's, with its
 standard tools: `nanddump`, `flash_erase` and `nandwrite` (mtd-utils or BusyBox). A system without
@@ -35,40 +34,11 @@ PARTITION = 'env'
 # linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
 MTD_WRITEABLE = 0x400
 VARIABLE = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
-STOCK_BOOTCMD = 'run bootcmd_nand'
 # What the controller's environment holds and the boot loader's default environment does not: a wipe loses
 # them. ethaddr and serial_num are the unit's identity (the supervisor takes its address from them).
 # ubifs_formatted must stay the literal "true": the stock startup scripts format the settings and GUI
 # partitions when it is absent (/root/pdj/ubifs_funcs.sh, called from apl_start in NAND mode).
 KEPT = ('ethaddr', 'serial_num', 'release', 'rev_boot', 'rev_kernel', 'rev_rootfs', 'rev_apl', 'ubifs_formatted')
-
-# The whole of what we put in the boot loader: (name, value, why).
-NETBOOT = (
-    ('bootcmd', 'run netboot; run bootcmd_nand',
-     'At power-on try the network; whatever happens there, the factory\'s own boot from NAND follows.'),
-    ('netboot', 'run bootargs_base netboot_args netboot_fetch netboot_start',
-     '`run` stops at the first step that fails, so a failed fetch never reaches the start.'),
-    ('netboot_args', 'setenv bootargs ${bootargs} rdinit=/init ip=none xzii.utility.mac=${ethaddr} xzii.source=tftp',
-     'The image\'s command line: the factory\'s base words, the controller\'s Ethernet address for the image to use, '
-     'and no IP address, so the image asks DHCP for its own.'),
-    ('netboot_fetch', 'dhcp ${loadaddr}',
-     'Ask DHCP. The answer gives the controller its address, the server and the file\'s name; the file is fetched by TFTP.'),
-    ('netboot_start', 'bootm ${loadaddr}',
-     'Check the image\'s checksums and start it.'),
-    ('autoload', 'yes',
-     'Makes `dhcp` fetch the file the answer names.'),
-    ('netretry', 'no',
-     'A network attempt that fails ends, instead of starting again for ever.'),
-)
-# The trial: the network boot for one power-on. The boot loader itself puts the factory boot command
-# back and saves it before it tries, so whatever happens, every later power-on is the factory boot.
-# After a good trial, `write netboot` makes it permanent.
-TRIAL = (
-    ('bootcmd', 'run netboot_trial',
-     'At the next power-on, run the trial once.'),
-    ('netboot_trial', 'setenv bootcmd run bootcmd_nand; saveenv; run netboot; run bootcmd_nand',
-     'Put the factory boot command back and save it first; then try the network; if that fails, the factory boot now.'),
-)
 
 # For a system without flash_erase: put in the controller's RAM from Alpine's package (musl, so for our images).
 FLASH_ERASE_URL = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/armv7/mtd-utils-flash-2.2.1-r0.apk'
@@ -114,69 +84,6 @@ def encode(values):
     block = struct.pack('<I', zlib.crc32(data)) + data
     assert decode(block) == values
     return block
-
-
-def ours(name):
-    return name in {entry[0] for entry in NETBOOT + TRIAL if entry[0] != 'bootcmd'}
-
-
-def stock(values):
-    """The settings with everything of ours taken out and the factory's boot command."""
-    if 'bootcmd_nand' not in values:
-        raise Refused('the environment has no bootcmd_nand: it is not this controller\'s factory environment')
-    kept = {name: value for name, value in values.items() if not ours(name)}
-    return kept | {'bootcmd': STOCK_BOOTCMD}
-
-
-def netboot(values):
-    """The settings for booting from the network: the factory's, plus NETBOOT. Refused when a variable
-    NETBOOT reads is missing, since the boot loader would then fail in a way no check here shows."""
-    result = stock(values)
-    for name in ('bootargs_base', 'loadaddr', 'ethaddr'):
-        if not result.get(name):
-            raise Refused(f'the environment has no {name}, which the network boot reads')
-    for name, value, _ in NETBOOT:
-        result[name] = value
-    encode(result)
-    return result
-
-
-def trial(values):
-    """The network boot for the next power-on only: netboot, with the trial's boot command."""
-    result = netboot(values)
-    for name, value, _ in TRIAL:
-        result[name] = value
-    encode(result)
-    return result
-
-
-def state(values):
-    """What an environment is:
-      netboot      every power-on boots from the network
-      trial        the next power-on tries the network once
-      trial spent  a trial ran: the factory boot command is back, the rest of ours is still there
-      stock        nothing of ours: the factory boot
-      other        something else of ours, or changed by hand
-    """
-    try:
-        if values == netboot(values):
-            return 'netboot'
-        if values == trial(values):
-            return 'trial'
-        if values == trial(values) | {'bootcmd': STOCK_BOOTCMD}:
-            return 'trial spent'
-        if values == stock(values):
-            return 'stock'
-    except Refused:
-        pass
-    return 'other'
-
-
-def changes(before, after):
-    """[(sign, name, value)] from one environment to another: '-' removed, '+' added, '~' changed (the new value)."""
-    lines = [('-', name, before[name]) for name in before if name not in after]
-    lines += [('+' if name not in before else '~', name, value) for name, value in after.items() if before.get(name) != value]
-    return lines
 
 
 # --- on the controller ---

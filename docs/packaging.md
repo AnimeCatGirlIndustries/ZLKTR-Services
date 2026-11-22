@@ -21,7 +21,7 @@ controller and reports blockers; it uploads nothing and does not call kexec.
 `load` accepts a catalog name, boot file, package directory, `manifest.json`, or a
 package spec, which it packages into `store/trials/<image id>` first. A load is a
 kexec trial: nothing persistent changes and a power cycle returns the controller to
-its boot settings, so it needs no recorded check. That gate is `select`'s, for what
+what it boots at power-on, so it needs no recorded check. That gate is `select`'s, for what
 boots at power-on. A check is an operator's record, not a signature or an
 automatically inferred qualification.
 
@@ -33,12 +33,12 @@ the kexec. A change to the deck program alone will skip the kexec once the
 supervisor can restart the program from a development binary; until then it takes
 this same path, by design.
 
-The TOML spec is version 2. Unknown fields and ambiguous command lines fail:
+The TOML spec is version 2. Every package is a FIT; a spec that names `format` is refused, as are unknown
+fields and ambiguous command lines:
 
 | Field | Meaning |
 |---|---|
 | `schema = 2` | Input contract version |
-| `format` | `fit` for modern U-Boot; `legacy` for stock U-Boot's multi-image |
 | `profile` | `recovery`, `utility`, `release`, `diagnostic`, or `stock` (the vendor's 3.0 kernel behind its shim: [stock/README.md](../stock/README.md)) |
 | `target` | `hardware` or `emulator`; must agree with the DTB and `emu` word |
 | `kernel_release` | Expected Linux release; emulator acceptance checks it |
@@ -51,24 +51,22 @@ A spec that still names `bootargs` is refused. The tree's words must be literal,
 `recovery` requires the `recovery` word and `/init`; `utility` requires `dev` and
 `/init`; `release` uses `/init` without either word. `diagnostic` uses the utility
 root with `dev` and `rdinit=/bin/sh`. `stock` requires `xzii.profile=stock` (a word with a value: a bare
-word would reach the stock init as an argument), `/init`, none of the supervisor's words, and the FIT
-format: stock loader A takes tags, not a tree, and its multi-image is `stock/tftp.py`'s. The emulator
+word would reach the stock init as an argument), `/init`, and none of the supervisor's words. The emulator
 additionally requires `emu`.
 The supervisor reads these words from `/proc/cmdline`.
 
-Identity covers the input hashes (the tree's command line with them), format, target, profile and release.
+Identity covers the input hashes (the tree's command line with them), target, profile and release.
 Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
 packaged DTB hashes. Changing boot policy changes identity and image bytes.
 Delivery adds `xzii.source`; kexec carries only `xzii.utility.mac` from the source
 runtime when the target does not specify it. Old isolation, development, init,
 UBI, partition and network arguments are never inherited implicitly.
 
-Output is `boot.itb` (FIT) or `boot.img` (legacy), `manifest.json`, and `boot.txt`;
-FIT also includes `boot.its`. The JSON manifest has `schema = 1`, `kind = linux`,
+Output is `boot.itb`, its source `boot.its`, `manifest.json`, and `boot.txt`. The JSON manifest has `schema = 1`, `kind = linux`,
 input provenance, component hashes, image hash/length, identity, policy, tool and
 packager hashes. Its referenced image must be inside the package directory.
 Reading a manifest rechecks the image and compares its claims with its contents.
-A renamed image remains recognizable from its header, never its filename.
+A renamed image remains recognizable from its contents, never its filename.
 
 FIT contains inline ARM/Linux zImage, gzip initramfs and DTB components with
 SHA-256 hashes. The default configuration selects all three; external data,
@@ -78,10 +76,7 @@ FIT loads at 0x18000000, with components at 0x12000000 (kernel), 0x13000000 (DTB
 and 0x14000000 (initramfs). System.map bounds decompressed kernel plus BSS below
 0x12000000. FIT is generated twice and compared byte for byte.
 
-Legacy uses the stock 0x10800000 load and 7 MiB read contract. It appends the DTB
-to zImage and pads the kernel component so the initramfs survives decompression
-and self-relocation. Oversized or overlapping layouts fail; there is no automatic
-switch of format or silent truncation. Both formats can be unpacked for kexec.
+Oversized or overlapping layouts fail; nothing is truncated. A FIT is unpacked for kexec.
 `--mkimage`, `--dtc` and `--fdtput` select host tools; `--epoch` supplies the fixed
 image timestamp (default zero). Tool hashes are recorded.
 
@@ -203,12 +198,12 @@ Writing, arming and restart are separate unit-leased operations.
 
 | Stage | Code |
 |---|---|
-| Spec, identity, DTB fixup, FIT/legacy packaging | `image/package.py`, `image/legacy.py` |
-| Bounded FDT, FIT hash and legacy CRC admission | `image/fdt.py`, `image/payload.py`, `image/uimage.py` |
+| Spec, identity, DTB fixup, FIT packaging; the zImage header | `image/package.py`, `image/zimage.py` |
+| Bounded FDT and FIT hash admission | `image/fdt.py`, `image/payload.py` |
 | Catalog/selection, TFTP | `catalog.py`, `delivery/tftp/server.py` |
 | Read-only load plan, RAM staging and kexec | `delivery/kexec.py` |
 | Disconnected-media application stop | `delivery/quiesce.py` |
-| FIT/legacy and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
+| FIT and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
 | nand-boot package admission; the FCB read | `image/bootloader.py`, `image/nand.py` |
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
 | Kernel slot plan and writer | `delivery/slot.py` |

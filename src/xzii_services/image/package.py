@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import tomllib
 
-from . import fdt, legacy, payload
+from . import fdt, payload, zimage
 from .fdt import require
 
 ADDRESSES = dict(kernel=0x12000000, dtb=0x13000000, initrd=0x14000000)
@@ -36,11 +36,10 @@ def load_spec(path):
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
     require('bootargs' not in data, "the command line is the input tree's /chosen/bootargs, its one home: remove bootargs from the spec")
-    require(set(data) == {'schema', 'format', 'profile', 'target', 'kernel_release', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
-    require(data['schema'] == 2 and data['format'] in ('fit', 'legacy') and data['target'] in ('emulator', 'hardware'), 'unsupported package schema/format/target')
+    require('format' not in data, 'every package is a FIT: remove format from the spec')
+    require(set(data) == {'schema', 'profile', 'target', 'kernel_release', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
+    require(data['schema'] == 2 and data['target'] in ('emulator', 'hardware'), 'unsupported package schema/target')
     require(data['profile'] in ('recovery', 'utility', 'release', 'diagnostic', 'stock'), 'unknown profile')
-    # Stock loader A starts a stock kernel with tags, not a tree: its multi-image is stock/tftp.py's.
-    require(data['profile'] != 'stock' or data['format'] == 'fit', 'a stock image is packaged as a FIT; stock loader A takes the multi-image stock/tftp.py makes')
     require(isinstance(data['provenance'], str) and data['provenance'], 'describe input build provenance')
     require(isinstance(data['kernel_release'], str) and re.fullmatch('[A-Za-z0-9_.+-]+', data['kernel_release']), 'invalid kernel release')
     require(set(data['inputs']) == {'kernel', 'dtb', 'initrd', 'system_map'}, 'spec needs kernel, dtb, initrd and system_map')
@@ -75,15 +74,15 @@ def load_spec(path):
         require('rdinit=/init' in words, 'normal profiles need a tree with rdinit=/init')
     require(artifacts['initrd'].read_bytes().startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
     # Identity covers content AND boot policy; it is computed before inserting itself in the DTB.
-    identity = {key: data[key] for key in ('format', 'profile', 'target', 'kernel_release')} | {'bootargs': bootargs}
+    identity = {key: data[key] for key in ('profile', 'target', 'kernel_release')} | {'bootargs': bootargs}
     identity['inputs'] = {key: value['sha256'] for key, value in records.items()}
     image_id = payload.digest(json.dumps(identity, sort_keys=True).encode())[:12]
     memory = kernel_memory_size(artifacts['system_map'])
-    unpacked, bss, _ = legacy.zimage_sizes(kernel)
+    unpacked, bss, _ = zimage.sizes(kernel)
     require(unpacked + bss == memory, 'System.map does not match the zImage memory size')
     args = bootargs + ' xzii.image=' + image_id
     return artifacts, dict(spec=str(path), spec_sha256=payload.digest(path.read_bytes()), target=data['target'],
-                          format=data['format'], profile=data['profile'], image_id=image_id, bootargs=args,
+                          profile=data['profile'], image_id=image_id, bootargs=args,
                           kernel_release=data['kernel_release'], provenance=data['provenance'],
                           kernel_memory_bytes=memory, artifacts=records)
 
@@ -117,34 +116,28 @@ def package(spec, out, *, mkimage='mkimage', dtc='dtc', fdtput='fdtput', epoch=0
             require(payload.digest(contents) == inputs['artifacts'][name]['sha256'], f'input changed: {name}')
             (stage / f'{name}.bin').write_bytes(contents)
         subprocess.run([tools['fdtput'], '-t', 's', str(stage / 'dtb.bin'), '/chosen', 'bootargs', inputs['bootargs']], check=True, capture_output=True)
-        if inputs['format'] == 'fit':
-            (stage / 'boot.its').write_text(fit_source(inputs['target']))
-            for name in ('boot.itb', 'repeat.itb'):
-                subprocess.run([tools['mkimage'], '-f', 'boot.its', name], cwd=stage, env=env, check=True, capture_output=True)
-            require((stage / 'boot.itb').read_bytes() == (stage / 'repeat.itb').read_bytes(), 'FIT generation is not reproducible')
-            filename, address, command = 'boot.itb', FIT_ADDRESS, f'bootm {FIT_ADDRESS:x}#conf-xz'
-        else:
-            layout = legacy.pack(*( (stage / f'{n}.bin').read_bytes() for n in ('kernel', 'dtb', 'initrd')))
-            (stage / 'boot.img').write_bytes(layout.image)
-            filename, address, command = 'boot.img', legacy.LOAD_ADDRESS, f'bootm {legacy.LOAD_ADDRESS:x}'
+        (stage / 'boot.its').write_text(fit_source(inputs['target']))
+        for name in ('boot.itb', 'repeat.itb'):
+            subprocess.run([tools['mkimage'], '-f', 'boot.its', name], cwd=stage, env=env, check=True, capture_output=True)
+        require((stage / 'boot.itb').read_bytes() == (stage / 'repeat.itb').read_bytes(), 'FIT generation is not reproducible')
+        filename, address, command = 'boot.itb', FIT_ADDRESS, f'bootm {FIT_ADDRESS:x}#conf-xz'
         admitted = payload.inspect((stage / filename).read_bytes())
         # Diagnostic uses the utility kernel/root but explicitly selects its shell.
         require(admitted.profile == inputs['profile'], 'profile and payload differ')
-        if inputs['format'] == 'fit':
-            for name, part in admitted.parts.items():
-                limit = {'kernel': 0x13000000, 'dtb': 0x13100000, 'initrd': 0x16000000}[name]
-                require(ADDRESSES[name] + len(part) <= limit, f'{name} exceeds its load reservation')
-            require(address + len(admitted.data) <= 0x20000000, 'FIT exceeds load reservation')
+        for name, part in admitted.parts.items():
+            limit = {'kernel': 0x13000000, 'dtb': 0x13100000, 'initrd': 0x16000000}[name]
+            require(ADDRESSES[name] + len(part) <= limit, f'{name} exceeds its load reservation')
+        require(address + len(admitted.data) <= 0x20000000, 'FIT exceeds load reservation')
         manifest = dict(schema=1, **admitted.record(), inputs=inputs, source_date_epoch=epoch,
                         tools_sha256={name: payload.digest(Path(path).read_bytes()) for name, path in tools.items()},
                         packager_sha256={p.name: payload.digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')},
                         reproducible=True, boot_command=command,
                         image=dict(file=filename, bytes=len(admitted.data), sha256=payload.digest(admitted.data),
-                                   load=address, configuration='conf-xz' if inputs['format'] == 'fit' else None,
+                                   load=address, configuration='conf-xz',
                                    components=admitted.components))
         (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         (stage / 'boot.txt').write_text(f"setenv verify yes\nsetenv bootargs {inputs['bootargs']}\n{command}\n")
-        files = [filename, 'manifest.json', 'boot.txt'] + (['boot.its'] if inputs['format'] == 'fit' else [])
+        files = [filename, 'manifest.json', 'boot.txt', 'boot.its']
         for name in files:
             (stage / name).replace(out / name)
     return manifest

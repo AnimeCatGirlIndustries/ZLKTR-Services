@@ -14,10 +14,10 @@ import subprocess
 
 import pytest
 
-from stock import shim, slotimg
+from stock import shim
 from stock.package import carrier_tree, kernel_memory, package_spec
 from xzii_services.delivery import kexec
-from xzii_services.image import legacy, package, payload
+from xzii_services.image import package, payload, zimage
 
 RECIPE = Path(shim.__file__).parent
 CORE, MEM, REVISION, CMDLINE, INITRD2 = 0x54410001, 0x54410002, 0x54410007, 0x54410009, 0x54420005
@@ -262,9 +262,9 @@ def test_a_damaged_structure_gives_no_list(lib):
 def fake_shim():
     """The header build_shim.sh's image begins with (shim.S), the words `wrap` writes still zero."""
     image = bytearray(shim.SIZE)
-    struct.pack_into('<I', image, slotimg.ZIMAGE_MAGIC_AT, slotimg.ZIMAGE_MAGIC)
-    struct.pack_into('<3I', image, 0x30, 0x04030201, slotimg.ZIMAGE_TABLE_MARK, shim.TABLE)
-    struct.pack_into('<7I', image, shim.TABLE, 6, slotimg.ZIMAGE_TABLE_MAGIC, 0, 0, 0x8000, 0x10000, 0)
+    struct.pack_into('<I', image, zimage.MAGIC_AT, zimage.MAGIC)
+    struct.pack_into('<3I', image, 0x30, 0x04030201, zimage.TABLE_MARK, shim.TABLE)
+    struct.pack_into('<7I', image, shim.TABLE, 6, zimage.TABLE_MAGIC, 0, 0, 0x8000, 0x10000, 0)
     return bytes(image)
 
 
@@ -272,7 +272,7 @@ def fake_kernel(unpacked=2 * shim.MIB, padding=8):
     packed = gzip.compress(bytes(unpacked), mtime=0)
     image = bytearray(0x40) + packed + bytes(padding)
     image += bytes(-len(image) % 4)
-    struct.pack_into('<3I', image, slotimg.ZIMAGE_MAGIC_AT, slotimg.ZIMAGE_MAGIC, 0, len(image))
+    struct.pack_into('<3I', image, zimage.MAGIC_AT, zimage.MAGIC, 0, len(image))
     return bytes(image)
 
 
@@ -282,7 +282,7 @@ def test_wrap_is_a_zimage_to_the_packager_and_keeps_the_kernel_whole():
     assert image[shim.SIZE:] == kernel
     assert shim.zimage_length(image) == len(image)
     # the table xs package and kexec read: unpacked length, bss, the unpacker's heap
-    assert legacy.zimage_sizes(image) == (2 * shim.MIB, 0x26000, 0x10000)
+    assert zimage.sizes(image) == (2 * shim.MIB, 0x26000, 0x10000)
     at = struct.unpack_from('<I', image, shim.LENGTH_WORD_AT)[0]
     assert image[at:at + 4] == struct.pack('<I', 2 * shim.MIB)
     assert image[:shim.SIZE] != fake_shim() and len(image) % 4 == 0
@@ -301,7 +301,7 @@ def test_wrap_refusals():
     with pytest.raises(ValueError, match='less than its unpacked length'):
         shim.wrap(fake_shim(), kernel, 2 * shim.MIB - 1)
     moved = bytearray(fake_shim())
-    struct.pack_into('<I', moved, slotimg.ZIMAGE_TABLE_AT, shim.TABLE + 4)
+    struct.pack_into('<I', moved, zimage.TABLE_AT, shim.TABLE + 4)
     with pytest.raises(ValueError, match='size table'):
         shim.wrap(bytes(moved), kernel, memory)
 
@@ -323,7 +323,7 @@ def test_the_sources_agree_on_the_layout():
     assert f'#define SHIM_SIZE\t{shim.SIZE:#x}' in source
     assert '. = 0x2000;' in (RECIPE / 'shim.lds').read_text()
     assert f'-eq {shim.SIZE}' in (RECIPE / 'build_shim.sh').read_text()
-    for at, what in [(slotimg.ZIMAGE_END_AT, 'its end'), (shim.LENGTH_WORD_AT, 'where the image holds'), (shim.BSS_AT, "the kernel's bss")]:
+    for at, what in [(zimage.END_AT, 'its end'), (shim.LENGTH_WORD_AT, 'where the image holds'), (shim.BSS_AT, "the kernel's bss")]:
         assert f'.word\t0\t\t\t@ {at:#x}: {what}' in source
 
 
@@ -369,7 +369,7 @@ def test_a_stock_build_packages_as_a_stock_fit(tmp_path):
     spec.write_text(package_spec('3.0.101-xz-observe', 'a test', {name: payload.digest(data) for name, data in files.items()}))
     record = package.package(spec, tmp_path / 'out')
     item, _ = payload.read(tmp_path / 'out')
-    assert (item.profile, item.format, item.target) == ('stock', 'fit', 'hardware')
+    assert (item.profile, item.target) == ('stock', 'hardware')
     assert item.parts['kernel'] == kernel and record['inputs']['kernel_release'] == '3.0.101-xz-observe'
     assert item.bootargs.split()[-1] == 'xzii.image=' + item.image_id
     with pytest.raises(ValueError, match='cannot be written'):

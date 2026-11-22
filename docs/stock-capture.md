@@ -8,8 +8,9 @@ only to the unit's RAM.
 
 The unit running the **capture image**: the vendor's 3.0 kernel rebuilt with tracing and
 four hooks, with a root in RAM that starts SSH and the tracing before the stock program.
-The image is built from `stock/` (`tftp_base.py --tracing`), put in the catalog
-with `xs image add` and selected with `xs select`; the controller boots it at its next power-on.
+The image is built from `stock/` and packaged as a FIT from the `package.toml` the build writes
+([stock/README.md](../stock/README.md)); `xs load` starts it now, or `xs image add` and `xs select` give it
+to the loader at the next power-on.
 
 | Hook | Records |
 |---|---|

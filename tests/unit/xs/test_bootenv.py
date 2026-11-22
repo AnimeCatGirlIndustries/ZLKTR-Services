@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The boot loader's settings: the block's form, what netboot and stock make of an environment, and the write's steps."""
+"""The environment partition: the block's form, and the steps of writing a saved block back."""
 import hashlib
-import re
 
 import pytest
 
@@ -11,7 +10,7 @@ from xzii_services.delivery import bootenv
 FACTORY = {'bootdelay': '0', 'bootcmd': 'run bootcmd_nand', 'bootcmd_nand': 'run bootargs_base bootargs_nand; bootm',
            'bootargs_base': 'setenv bootargs console=ttymxc0,115200 fec_mac=${ethaddr}', 'loadaddr': '0x10800000',
            'ethaddr': '02:00:00:00:00:01', 'serverip': '192.0.2.9', 'serial_num': 'TEST0001', 'ubifs_formatted': 'true'}
-# settings changed by hand: another boot command
+# what the partition holds now: one setting different from the saved FACTORY block
 EARLIER = FACTORY | {'bootcmd': 'run bootcmd_net'}
 
 
@@ -26,60 +25,6 @@ def test_a_block_round_trips_and_is_checked():
         bootenv.encode({'bad name': 'x'})
     with pytest.raises(ValueError, match='does not fit'):
         bootenv.encode({'big': 'x' * bootenv.SIZE})
-
-
-def test_netboot_is_the_factory_settings_plus_ours_and_holds_no_address():
-    made = bootenv.netboot(EARLIER)
-    ours = {name: value for name, value, _ in bootenv.NETBOOT}
-    assert made == FACTORY | ours
-    # nothing of ours names an address or a file: the network's answer does
-    assert not any(re.search(r'(\d{1,3}\.){3}\d{1,3}|\.img', value) for value in ours.values())
-    # every variable a step reads exists, and every step `run` names exists
-    for value in ours.values():
-        for name in re.findall(r'\$\{(\w+)\}', value):
-            assert name in made or name == 'bootargs', name
-    for name in made['netboot'].split()[1:]:
-        assert name in made
-    assert made['bootcmd'].endswith('; run bootcmd_nand')
-    # from the factory's own environment it is the same, and making it twice changes nothing
-    assert bootenv.netboot(FACTORY) == made and bootenv.netboot(made) == made
-
-
-def test_stock_takes_everything_of_ours_out():
-    assert bootenv.stock(EARLIER) == FACTORY
-    assert bootenv.stock(bootenv.netboot(EARLIER)) == FACTORY
-    with pytest.raises(bootenv.Refused):
-        bootenv.stock({'bootcmd': 'x'})
-    with pytest.raises(bootenv.Refused, match='ethaddr'):
-        bootenv.netboot({k: v for k, v in FACTORY.items() if k != 'ethaddr'})
-
-
-def test_the_trial_reverts_itself_before_it_tries():
-    made = bootenv.trial(EARLIER)
-    assert made['bootcmd'] == 'run netboot_trial'
-    steps = [step.strip() for step in made['netboot_trial'].split(';')]
-    # the factory boot command is put back and saved before the network is touched, and is what follows a failure
-    assert steps == ['setenv bootcmd run bootcmd_nand', 'saveenv', 'run netboot', 'run bootcmd_nand']
-    assert {k: v for k, v in made.items() if k not in ('bootcmd', 'netboot_trial')} == {k: v for k, v in bootenv.netboot(EARLIER).items() if k != 'bootcmd'}
-    # what the boot loader leaves after the trial; netboot from there is the permanent setting
-    spent = made | {'bootcmd': 'run bootcmd_nand'}
-    assert bootenv.state(spent) == 'trial spent'
-    assert 'netboot_trial' not in bootenv.netboot(spent) and bootenv.stock(spent) == FACTORY
-
-
-def test_state_names_what_an_environment_is():
-    assert bootenv.state(FACTORY) == 'stock'
-    assert bootenv.state(bootenv.netboot(FACTORY)) == 'netboot'
-    assert bootenv.state(bootenv.trial(FACTORY)) == 'trial'
-    assert bootenv.state(EARLIER) == 'other'
-    assert bootenv.state(bootenv.netboot(FACTORY) | {'netretry': 'yes'}) == 'other'
-
-
-def test_changes_lists_what_goes_what_comes_and_what_differs():
-    lines = bootenv.changes(EARLIER, bootenv.netboot(EARLIER))
-    assert ('+', 'netboot_fetch', 'dhcp ${loadaddr}') in lines and not any(sign == '-' for sign, _, _ in lines)
-    assert ('~', 'bootcmd', 'run netboot; run bootcmd_nand') in lines
-    assert not any(name == 'bootdelay' for _, name, _ in lines)
 
 
 class Controller:
@@ -138,7 +83,7 @@ def controller(monkeypatch):
 
 def test_write_saves_erases_writes_and_reads_back(controller, store):
     unit_ = controller(EARLIER)
-    new = bootenv.encode(bootenv.netboot(EARLIER))
+    new = bootenv.encode(FACTORY)
     said = []
     kept = bootenv.write(new, say=said.append)
     assert bytes(unit_.flash) == new and kept.read_bytes() == bootenv.encode(EARLIER)
@@ -151,22 +96,22 @@ def test_write_saves_erases_writes_and_reads_back(controller, store):
 
 
 def test_writing_what_is_already_there_touches_nothing(controller):
-    unit_ = controller(bootenv.netboot(FACTORY))
-    bootenv.write(bootenv.encode(bootenv.netboot(FACTORY)), say=lambda text: None)
+    unit_ = controller(FACTORY)
+    bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
     assert '/tmp/xs-flash_erase' not in unit_.commands and 'nandwrite' not in unit_.commands
 
 
 def test_a_read_back_that_differs_stops_with_the_saved_block_named(controller):
     controller(EARLIER, corrupt=True)
     with pytest.raises(bootenv.Refused, match='Do not power the controller off') as stopped:
-        bootenv.write(bootenv.encode(bootenv.netboot(EARLIER)), say=lambda text: None)
+        bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
     assert 'xs bootenv write --file' in str(stopped.value)
 
 
 def test_a_kernel_that_keeps_the_partition_read_only_is_refused_before_anything_is_saved_or_sent(controller, store):
     unit_ = controller(EARLIER, writable=False)
     with pytest.raises(bootenv.Refused, match='read-only'):
-        bootenv.write(bootenv.encode(bootenv.netboot(EARLIER)), say=lambda text: None)
+        bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
     assert 'upload' not in unit_.commands and not (store / 'bootenv').exists()
     # reading is still possible
     assert bootenv.decode(bootenv.read()) == EARLIER
@@ -184,7 +129,7 @@ def test_a_partition_with_a_bad_block_or_no_nand_is_refused(monkeypatch):
 
 def test_the_factory_system_writes_with_its_own_tools(controller, store):
     unit_ = controller(EARLIER, factory=True)
-    new = bootenv.encode(bootenv.netboot(EARLIER))
+    new = bootenv.encode(FACTORY)
     said = []
     bootenv.write(new, say=said.append)
     assert bytes(unit_.flash) == new and '/usr/bin/flash_erase' in said[1]
@@ -194,14 +139,14 @@ def test_the_factory_system_writes_with_its_own_tools(controller, store):
 
 def test_a_write_never_drops_what_a_wipe_cannot_bring_back(controller, store):
     unit_ = controller(EARLIER)
-    without = {name: value for name, value in bootenv.netboot(EARLIER).items() if name != 'ubifs_formatted'}
+    without = {name: value for name, value in FACTORY.items() if name != 'ubifs_formatted'}
     with pytest.raises(bootenv.Refused, match='ubifs_formatted.*formats its settings'):
         bootenv.write(bootenv.encode(without), say=lambda line: None)
     assert bootenv.decode(bytes(unit_.flash)) == EARLIER
-    other = bootenv.netboot(EARLIER) | {'serial_num': 'ANOTHER'}
+    other = FACTORY | {'serial_num': 'ANOTHER'}
     with pytest.raises(bootenv.Refused, match='serial_num'):
         bootenv.write(bootenv.encode(other), say=lambda line: None)
-    bootenv.write(bootenv.encode(bootenv.netboot(EARLIER)), say=lambda line: None)      # keeps them all
+    bootenv.write(bootenv.encode(FACTORY), say=lambda line: None)      # keeps them all
     assert bootenv.decode(bytes(unit_.flash))['ubifs_formatted'] == 'true'
 
 

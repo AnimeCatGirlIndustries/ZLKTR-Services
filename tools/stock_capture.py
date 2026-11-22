@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 
-from tests.emulator.machine import ssh as emulated_ssh
+from tests.emulator.launch import ssh as emulated_ssh
 from xzii_services import unit
 from xzii_services.util.store import REPOSITORY
 

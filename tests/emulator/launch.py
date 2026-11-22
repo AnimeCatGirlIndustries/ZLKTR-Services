@@ -180,3 +180,9 @@ def stock_uboot(uboot, console, payloads=(), halted=False, gdb=None, qmp=None, n
                   entry=UBOOT_ENTRY, halted=halted, gdb=gdb, qmp=qmp,
                   nand_image=Path(nand_image).resolve() if nand_image else None, nand_fault=nand_fault,
                   serial=f"file:{Path(console).resolve()}")
+
+
+def ssh(port):
+    """The ssh line to an emulated machine whose SSH port is forwarded to this computer."""
+    return ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'LogLevel=ERROR', '-o', 'StrictHostKeyChecking=no',
+            '-o', 'UserKnownHostsFile=/dev/null', '-p', str(port), 'root@127.0.0.1']

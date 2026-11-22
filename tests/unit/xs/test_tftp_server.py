@@ -47,22 +47,21 @@ def recorded(records, name, seconds=3):
     raise AssertionError(f'no record of {name}')
 
 
-BOOT, TRIAL = 'xdj/boot.img', 'xdj/boot.itb'
-LEGACY, FIT = b'\x27\x05\x19\x56', b'\xd0\x0d\xfe\xed'
-EVEN = LEGACY + b'x' * 1020
+BOOT = 'xdj/boot.itb'
+FIT = b'\xd0\x0d\xfe\xed'
+EVEN = FIT + b'x' * 1020
 
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setattr(serve, 'RETRY_SECONDS', 0.2)
-    payload = LEGACY + bytes(range(256)) * 300            # 76,804 bytes: 151 blocks of 512
+    payload = FIT + bytes(range(256)) * 300            # 76,804 bytes: 151 blocks of 512
     (tmp_path / 'first.img').write_bytes(payload)
     (tmp_path / 'even.img').write_bytes(EVEN)             # a whole number of blocks: ends with an empty one
     (tmp_path / 'trial.itb').write_bytes(FIT + b'a fit')
     for name in ('first', 'even', 'trial'):
         catalog.add(name, next(tmp_path.glob(name + '.*')), checks=['a test'])
     catalog.select('first')
-    catalog.select('trial')
     records, stop = [], threading.Event()
     port = serve.serve(serve.selection(), '127.0.0.1', 0, records.append, stop)
     yield port, payload, records
@@ -98,9 +97,9 @@ def test_a_selection_takes_effect_at_the_next_request(server):
     assert fetch(port, '/' + BOOT) == EVEN
 
 
-def test_each_loader_gets_the_image_selected_for_its_name(server):
+def test_a_named_image_is_served_without_being_selected(server):
     port, payload, _ = server
-    assert fetch(port, BOOT) == payload and fetch(port, TRIAL) == FIT + b'a fit'
+    assert fetch(port, BOOT) == payload and fetch(port, 'images/trial') == FIT + b'a fit'
 
 
 def test_only_the_boot_names_and_named_images_are_served(server, store):
@@ -125,7 +124,7 @@ def test_nothing_selected_serves_nothing(tmp_path):
 
 
 def test_only_read_requests_in_octet_mode():
-    assert serve.parse_request(b'\0\1xdj/boot.img\0octet\0') == ('xdj/boot.img', {})
+    assert serve.parse_request(b'\0\1xdj/boot.itb\0octet\0') == ('xdj/boot.itb', {})
     assert serve.parse_request(b'\0\1a\0OCTET\0blksize\0' + b'1024\0')[1] == {'blksize': '1024'}
     for packet in (b'\0\2a\0octet\0', b'\0\1a\0netascii\0', b'\0\1'):
         with pytest.raises(ValueError):

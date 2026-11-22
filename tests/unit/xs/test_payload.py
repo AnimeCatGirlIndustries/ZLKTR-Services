@@ -4,10 +4,10 @@ import struct
 import subprocess
 
 import pytest
-from test_legacy import zimage
+from test_zimage import zimage
 
 from xzii_services.delivery import kexec
-from xzii_services.image import fdt, package, payload, uimage
+from xzii_services.image import fdt, package, payload
 
 MODERN_MAP = b'c0008000 T _text\nc00081c0 T _stext\nc0110000 B _end\n'
 # the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
@@ -15,11 +15,11 @@ STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
 STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
 
 
-def spec_at(path, format_='fit', args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP):
+def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP):
     source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "' + args + '"; }; };'
     dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
     parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=system_map)
-    text = f'schema = 2\nformat = "{format_}"\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
+    text = f'schema = 2\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
     for name, data in parts.items():
         (path / (name + '.bin')).write_bytes(data)
         text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{payload.digest(data)}"\n'
@@ -28,13 +28,12 @@ def spec_at(path, format_='fit', args='console=ttymxc0,115200 recovery rdinit=/i
     return spec
 
 
-@pytest.mark.parametrize('format_', ['fit', 'legacy'])
-def test_package_roundtrip_and_policy_identity(tmp_path, format_):
-    spec = spec_at(tmp_path, format_)
+def test_package_roundtrip_and_policy_identity(tmp_path):
+    spec = spec_at(tmp_path)
     out = tmp_path / 'package'
     record = package.package(spec, out)
     item, image_path = payload.read(out)
-    assert item.format == format_ and item.profile == 'recovery'
+    assert item.profile == 'recovery'
     assert item.bootargs == 'console=ttymxc0,115200 recovery rdinit=/init xzii.image=' + item.image_id
     assert item.parts['kernel'] == (tmp_path / 'kernel.bin').read_bytes()
     assert record['inputs']['artifacts']['dtb']['sha256'] != item.components['dtb']['sha256']
@@ -46,10 +45,10 @@ def test_package_roundtrip_and_policy_identity(tmp_path, format_):
     assert image_path.read_bytes() == original
     other = tmp_path / 'other'
     other.mkdir()
-    changed = package.package(spec_at(other, format_, args='console=ttymxc0,115200 recovery loglevel=8 rdinit=/init'), tmp_path / 'changed')
+    changed = package.package(spec_at(other, args='console=ttymxc0,115200 recovery loglevel=8 rdinit=/init'), tmp_path / 'changed')
     assert changed['image_id'] != record['image_id']
     image_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
-    with pytest.raises((ValueError, uimage.NotAnImage)):
+    with pytest.raises(ValueError):
         payload.read(out)
 
 
@@ -61,6 +60,9 @@ def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
         spec.write_text(text)
         with pytest.raises(ValueError):
             package.load_spec(spec)
+    spec.write_text(original.replace('schema = 2', 'schema = 2\nformat = "fit"'))
+    with pytest.raises(ValueError, match='every package is a FIT'):
+        package.load_spec(spec)
     spec.write_text(original)
     # the command line is the tree's: the same rules hold for it
     for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init',
@@ -85,7 +87,7 @@ def test_all_fit_component_hashes_and_bounds_are_checked(tmp_path):
         with pytest.raises(ValueError, match='hash mismatch'):
             payload.inspect(bytes(wrong))
     for cut in (0, 39, 40, len(data) // 2):
-        with pytest.raises((ValueError, uimage.NotAnImage)):
+        with pytest.raises(ValueError):
             payload.inspect(data[:cut])
     bad = bytearray(data)
     struct.pack_into('>I', bad, 8, len(data) + 4)
@@ -127,21 +129,20 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path):
     spec = spec_at(tmp_path, args=STOCK_ARGS, profile='stock', system_map=STOCK_MAP)
     record = package.package(spec, tmp_path / 'package')
     item, _ = payload.read(tmp_path / 'package')
-    assert item.profile == record['profile'] == 'stock' and item.format == 'fit' and item.target == 'hardware'
+    assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
     assert item.bootargs == STOCK_ARGS + ' xzii.image=' + item.image_id
     # over a kexec the address is carried and the source named, as for any image
     line = kexec.command_line(item.bootargs.split(), 'console=ttymxc0,115200 dev xzii.utility.mac=02:11:22:33:44:55 rdinit=/init')
     assert line == item.bootargs + ' xzii.utility.mac=02:11:22:33:44:55 xzii.source=kexec'
-    for n, (args, profile, format_) in enumerate([
-            (STOCK_ARGS, 'recovery', 'fit'),                                      # the word without the profile
-            (STOCK_ARGS.replace(' xzii.profile=stock', ''), 'stock', 'fit'),      # the profile without the word
-            (STOCK_ARGS.replace('isolcpus=3', 'dev'), 'stock', 'fit'),            # a supervisor's word
-            (STOCK_ARGS.replace('rdinit=/init', 'rdinit=/bin/sh'), 'stock', 'fit'),
-            (STOCK_ARGS, 'stock', 'legacy')]):                                    # loader A takes tags, not a tree
+    for n, (args, profile) in enumerate([
+            (STOCK_ARGS, 'recovery'),                                      # the word without the profile
+            (STOCK_ARGS.replace(' xzii.profile=stock', ''), 'stock'),      # the profile without the word
+            (STOCK_ARGS.replace('isolcpus=3', 'dev'), 'stock'),            # a supervisor's word
+            (STOCK_ARGS.replace('rdinit=/init', 'rdinit=/bin/sh'), 'stock')]):
         bad = tmp_path / f'bad-{n}'
         bad.mkdir()
         with pytest.raises(ValueError):
-            package.load_spec(spec_at(bad, format_, args=args, profile=profile, system_map=STOCK_MAP))
+            package.load_spec(spec_at(bad, args=args, profile=profile, system_map=STOCK_MAP))
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
