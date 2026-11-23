@@ -5,7 +5,8 @@ lease from its own shell; what each step reads and why is in the documents named
 
 ## The first trip: the controls, the timing, the stock program
 
-Before it: the zlktr utility image selected for TFTP (`xs list`), the capture image in the catalog
+Before it: the zlktr utility image selected for TFTP (`xs list`); an exFAT stick with one WAV of a few
+minutes named `0 tone.wav` (another with a 24-bit 96 kHz WAV if Colin has one); the capture image in the catalog
 ([stock-capture.md](stock-capture.md#the-sitting)). The order matters because a reset after the stock program
 leaves the jog boards as the stock program set them.
 
@@ -17,6 +18,10 @@ leaves the jog boards as the stock program set them.
    `xs unit ssh -- sh -c 'echo $$ > /sys/fs/cgroup/rt/cgroup.procs; exec /tmp/measure 20000' 2>&1`. About 5
    minutes: the sinc session's 22 lines, then the deck thread session's 9 `turn` lines; every line whole to
    both, with the exit status.
+   Then, deck still held, `measure load` for the files session: an exFAT stick in socket 1 whose root holds one
+   WAV of a few minutes named to sort first (`0 tone.wav`); it starts its own disk thread, drops the page cache
+   and loads the file into a lane. Every `measure:` and `disk:` line and the exit status; again with a 24-bit
+   96 kHz WAV, and another make of stick, if there is time.
    If the probe's log is plain (each of PLAY and LOAD one bit, set while down, on one link, the same in the
    repeat), both jog links answered at its step 2, and zlktr-xz has a root whose program joins its start,
    the second trip comes here: about 30 to 45 minutes while zlktr-xz writes and merges the rows and publishes a
