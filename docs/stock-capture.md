@@ -78,21 +78,7 @@ capture root has no kexec, so the way back is `xs select` of a utility image, th
 capture image: the watchdog resets the unit within 60 s and the loader fetches the selection (a power cycle
 does the same). It needs the capture-root image built, packaged and booted once on the emulator first.
 
-### One trip, with zlktr-xz's probe
-
-The stock sitting and zlktr-xz's controls probe (`links-chart`, its controls plan) are one trip, in this
-order, because a reset after the stock program leaves the jog boards as the stock program set them:
-
-1. A power cycle straight into the selected zlktr utility image: the boards cold, nothing of stock before.
-2. The probe's script, then zlktr-xz's `measure 2000`: whether our program reads the keys with no set-up
-   frame of stock's.
-3. Onto the capture image, by what step 2 showed:
-   - every key changed under our program: `xs load --stop-deck` of the capture image from the zlktr image (a
-     kexec; the stock program starts warm, its frames for the record), then this sitting;
-   - a key never changed: `xs select` the capture image and a second power cycle (about 4 to 4.5 minutes of
-     transfer), so the stock program starts cold and `take start --drained` holds each link's first frames:
-     what our program must send. Then this sitting.
-4. Back: `xs select` the zlktr image, `killall watchdog`.
+Where this sitting falls in a trip to the unit, and what else that trip takes: [sittings.md](sittings.md).
 
 Set-up: the stock program running as shipped and idle; a stick with two tracks of constant tempo (120.00
 and 128.00 as stock analyses them). Every bus traced, the ioctl and GPIO hooks on, no filter (the tool

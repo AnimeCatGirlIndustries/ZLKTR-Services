@@ -29,6 +29,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 | [docs/network.md](docs/network.md) | The network, and how the controller is found |
 | [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots at power-on, and the environment partition that holds its identity |
 | [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock program and of its screen |
+| [docs/sittings.md](docs/sittings.md) | Trips to the unit with Colin at the controls, in their order |
 | [docs/plan.md](docs/plan.md) | What works and what comes next |
 | [AGENTS.md](AGENTS.md) | How to work here, and how to take a resource only one holder can have |
 
