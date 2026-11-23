@@ -86,6 +86,9 @@ open. The shim reads the watchdog's control register and says what it finds on t
 BusyBox's `watchdog` on the device, and the build refuses a root without the applet; without the
 word the step does nothing and the watchdog stays off. With the watchdog running, a root that hangs,
 or the factory's own shutdown, ends in a reset within a minute, and the unit starts again from its loaders.
+On the emulator (2026-11-23, host-stamped console, host load 16) the feeder ran no later than 19.4 s after
+the loader started the watchdog, at least 40 s of its 60 to spare; the early step with SSH followed at 41.6 s
+and the stock program at 43.1 s on the same clock. Not yet measured on the unit.
 
 Nothing of a unit is in the image: the address arrives at boot, and the shim writes no serial tag. A
 tree that does not say enough gives no list, and the shim stays where it is. After loader B the
