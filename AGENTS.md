@@ -25,7 +25,7 @@ session grants or administers one.
 | Resource | Lease name | What it covers |
 |---|---|---|
 | The controller | `unit` | Anything that changes it or runs on it. Reading it needs no lease. |
-| The emulator | `emulator` | Two slots: two emulated machines at once, each run taking whichever is free (its slot in `XS_LEASE_SLOT`); `--sole` takes both, for a case that must have the host to itself. |
+| The emulator | `emulator` | Three slots: three emulated machines at once, each run taking whichever is free (its slot in `XS_LEASE_SLOT`); `--sole` takes all three, for a case that must have the host to itself. The third is on trial until emu has measured two machines against three. |
 | A kernel build | `kernel-build` | One build at a time. |
 
 1. Name yourself: `export XZII_HOLDER='<your session's name>'`.

@@ -175,17 +175,21 @@ def holding(count, *extra):
     return process
 
 
-def test_the_emulator_has_two_slots_and_a_third_is_refused_naming_both():
-    first, second = holding(1), holding(2)
+SLOTS = lease.SLOTS['emulator']
+
+
+def test_the_emulator_has_three_slots_and_a_fourth_is_refused_naming_each():
+    assert SLOTS == 3
+    held_ = [holding(n) for n in range(1, SLOTS + 1)]
     try:
-        assert sorted(note['slot'] for note in lease.holders('emulator')) == [1, 2]
-        refused = xs('lease', 'run', 'emulator', '--for', 'a third', '--', *PRINT_PID)
-        assert refused.returncode == lease.HELD and 'slot 1: unnamed, for a test' in refused.stderr and 'slot 2: unnamed' in refused.stderr
+        assert sorted(note['slot'] for note in lease.holders('emulator')) == list(range(1, SLOTS + 1))
+        refused = xs('lease', 'run', 'emulator', '--for', 'one more', '--', *PRINT_PID)
+        assert refused.returncode == lease.HELD and all(f'slot {n}: unnamed, for a test' in refused.stderr for n in range(1, SLOTS + 1))
         listed = json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator']['holders']
-        assert len(listed) == 2 and all('token' not in note for note in listed)
+        assert len(listed) == SLOTS and all('token' not in note for note in listed)
     finally:
-        stop(first)
-        stop(second)
+        for process in held_:
+            stop(process)
     assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout) == {'emulator': {'holders': [], 'waiting': []}}
     assert json.loads(xs('lease', 'status', '--json').stdout)['emulator'] == {'holders': [], 'waiting': []}
 
@@ -208,10 +212,10 @@ def test_sole_takes_every_slot_or_none():
         assert refused.returncode == lease.HELD and len(lease.holders('emulator')) == 1
     finally:
         stop(first)
-    sole = holding(2, '--sole')
+    sole = holding(SLOTS, '--sole')
     try:
         notes = lease.holders('emulator')
-        assert {note['slot'] for note in notes} == {1, 2} and all(note.get('sole') for note in notes)
+        assert {note['slot'] for note in notes} == set(range(1, SLOTS + 1)) and all(note.get('sole') for note in notes)
         assert xs('lease', 'run', 'emulator', '--for', 'another', '--', *PRINT_PID).returncode == lease.HELD
     finally:
         stop(sole)
@@ -245,7 +249,7 @@ def until(condition, seconds=5):
 
 
 def test_waiters_are_served_first_come():
-    one, two = holding(1), holding(2)
+    one, two, *rest = [holding(n) for n in range(1, SLOTS + 1)]
     first = waiting(1)
     second = waiting(2)
     try:
@@ -257,7 +261,7 @@ def test_waiters_are_served_first_come():
         until(lambda: second.pid in [h['pid'] for h in lease.holders('emulator')])
         assert lease.waiters('emulator') == []
     finally:
-        for process in (one, two, first, second):
+        for process in (one, two, *rest, first, second):
             stop(process)
 
 
@@ -269,7 +273,7 @@ def test_a_sole_request_at_the_head_holds_back_later_runs_even_with_a_slot_free(
         refused = xs('lease', 'run', 'emulator', '--for', 'a short run', '--', *PRINT_PID)
         assert refused.returncode == lease.HELD and 'waiting first:' in refused.stderr
         stop(one)
-        until(lambda: {h['slot'] for h in lease.holders('emulator') if h['pid'] == sole.pid} == {1, 2})
+        until(lambda: {h['slot'] for h in lease.holders('emulator') if h['pid'] == sole.pid} == set(range(1, SLOTS + 1)))
     finally:
         stop(one)
         stop(sole)
