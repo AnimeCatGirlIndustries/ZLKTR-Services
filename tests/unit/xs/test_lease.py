@@ -178,8 +178,8 @@ def holding(count, *extra):
 SLOTS = lease.SLOTS['emulator']
 
 
-def test_the_emulator_has_three_slots_and_a_fourth_is_refused_naming_each():
-    assert SLOTS == 3
+def test_the_emulator_has_two_slots_and_a_third_is_refused_naming_each():
+    assert SLOTS == 2
     held_ = [holding(n) for n in range(1, SLOTS + 1)]
     try:
         assert sorted(note['slot'] for note in lease.holders('emulator')) == list(range(1, SLOTS + 1))

@@ -42,10 +42,9 @@ POLL_SECONDS = 0.5
 
 # Resources with more than one place: each slot is its own lock, `leases/RESOURCE.N.lock`. A run takes
 # whichever is free; `sole` takes all of them or none.
-# The emulator's third place is on trial: emu measures two machines against three before anyone else uses
-# it, and it stays or goes on that result (Colin, 2026-11-22; a timing problem it shows goes to him as
-# emulator tuning). Removed by this session if emu's measurement says so.
-SLOTS = {'emulator': 3}
+# Two emulator places: emu measured a third on this host (2026-11-23) and it halved the polled links' rate and
+# made the sound path underrun, where two give none.
+SLOTS = {'emulator': 2}
 SLOT_VARIABLE = 'XS_LEASE_SLOT'
 
 
@@ -253,7 +252,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
 
     Held by others (every slot, or for `sole` any slot): after `wait` seconds of asking, one line about the
     holders on standard error and exit status HELD. Carrying a live holder's token: the command is
-    started without taking anything. The command finds its slot in XS_LEASE_SLOT ("1 2 3" for `sole`).
+    started without taking anything. The command finds its slot in XS_LEASE_SLOT ("1 2" for `sole`).
     """
     say = say or (lambda text: sys.stderr.write(text + '\n'))
     if _mine(resource, holders(resource)):
