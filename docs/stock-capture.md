@@ -72,8 +72,8 @@ The one list of what is taken at the unit under the stock program, merged from z
 wanted; this one says how it is taken. This session drives it under the `unit` lease and schedules it with
 Colin, who works the controls.
 
-What it changes on the unit: one kexec into the capture image from a utility image (`xs load --stop-deck`).
-Nothing is written to NAND or the environment partition. The capture root has no kexec, so the way back is
+What it changes on the unit: the capture image started by the loader (`xs select`, a power cycle) or by a kexec
+from a utility image (`xs load --stop-deck`). Nothing is written to NAND or the environment partition. The capture root has no kexec, so the way back is
 `xs select` of a utility image, then `killall watchdog` on the capture image: the watchdog resets the unit
 within 60 s and the loader fetches the selection (a power cycle does the same). It needs the capture-root
 image built, packaged and booted once on the emulator first.
