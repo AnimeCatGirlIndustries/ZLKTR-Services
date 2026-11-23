@@ -12,8 +12,7 @@ leaves the jog boards as the stock program set them.
 1. A power cycle straight into the zlktr image: the boards cold, nothing of stock before. Check it:
    `xs unit status`, the supervisor's lines, `pidof deck`, the heartbeat's age, `free` and deck's VmRSS.
 2. zlktr-xz's controls probe (`links-chart`: zlktr-xz `docs/components/deck/notes/controls-plan.md`, "The
-   sitting's script"), then its `measure 20000` (built from zlktr-xz's main on the day; 2000 if the turn
-   readings' fix is not merged), both with deck held (`/run/deck.hold`, then TERM). `measure` runs from inside
+   sitting's script"), then its `measure 20000` (built from zlktr-xz's main on the day), both with deck held (`/run/deck.hold`, then TERM). `measure` runs from inside
    the application's group, which its decks' readings need (core 3 at SCHED_FIFO 80, 60 MiB locked):
    `xs unit ssh -- sh -c 'echo $$ > /sys/fs/cgroup/rt/cgroup.procs; exec /tmp/measure 20000' 2>&1`. About 5
    minutes: the sinc session's 22 lines, then the deck thread session's 9 `turn` lines; every line whole to
