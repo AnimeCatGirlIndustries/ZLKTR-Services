@@ -12,7 +12,12 @@ leaves the jog boards as the stock program set them.
 1. A power cycle straight into the zlktr image: the boards cold, nothing of stock before. Check it:
    `xs unit status`, the supervisor's lines, `pidof deck`, the heartbeat's age, `free` and deck's VmRSS.
 2. zlktr-xz's controls probe (`links-chart`: zlktr-xz `docs/components/deck/notes/controls-plan.md`, "The
-   sitting's script"), then its `measure 2000`, both with deck held (`/run/deck.hold`, then TERM).
+   sitting's script"), then its `measure 20000` (built from zlktr-xz's main on the day; 2000 if the turn
+   readings' fix is not merged), both with deck held (`/run/deck.hold`, then TERM). `measure` runs from inside
+   the application's group, which its decks' readings need (core 3 at SCHED_FIFO 80, 60 MiB locked):
+   `xs unit ssh -- sh -c 'echo $$ > /sys/fs/cgroup/rt/cgroup.procs; exec /tmp/measure 20000' 2>&1`. About 5
+   minutes: the sinc session's 22 lines, then the deck thread session's 9 `turn` lines; every line whole to
+   both, with the exit status.
    If the probe's log is plain (each of PLAY and LOAD one bit, set while down, on one link, the same in the
    repeat), both jog links answered at its step 2, and zlktr-xz has a root whose program joins its start,
    the second trip comes here: about 30 to 45 minutes while zlktr-xz writes and merges the rows and publishes a
@@ -50,5 +55,8 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
    photograph of the panel if Colin takes one (the first thing of ours drawn on the unit's own screen). And
    Colin's sentence on whether the waveform's scroll and the amber mark on the whole-track strip move on the
    beat as the sound is heard: on the beat, visibly ahead, or visibly behind.
+9. For the deck thread session (DM3): both decks loaded and playing for ten minutes, the sliders moved and a
+   stick being read; then the last `deck: deck-N: underruns …` line of each deck (a deck with none had nothing
+   go wrong).
 
 It runs inside the first trip instead, after its step 2, when the conditions written there hold.
