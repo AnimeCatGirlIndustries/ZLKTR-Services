@@ -73,10 +73,10 @@ wanted; this one says how it is taken. This session drives it under the `unit` l
 Colin, who works the controls.
 
 What it changes on the unit: the capture image started by the loader (`xs select`, a power cycle) or by a kexec
-from a utility image (`xs load --stop-deck`). Nothing is written to NAND or the environment partition. The capture root has no kexec, so the way back is
-`xs select` of a utility image, then `killall watchdog` on the capture image: the watchdog resets the unit
-within 60 s and the loader fetches the selection (a power cycle does the same). It needs the capture-root
-image built, packaged and booted once on the emulator first.
+from a utility image (`xs load --stop-deck`). Nothing is written to NAND or the environment partition. The
+capture root has no kexec, so the way back is `xs select` of a utility image, then `killall watchdog` on the
+capture image: the watchdog resets the unit within 60 s and the loader fetches the selection (a power cycle
+does the same). It needs the capture-root image built, packaged and booted once on the emulator first.
 
 ### One trip, with zlktr-xz's probe
 
@@ -86,8 +86,12 @@ order, because a reset after the stock program leaves the jog boards as the stoc
 1. A power cycle straight into the selected zlktr utility image: the boards cold, nothing of stock before.
 2. The probe's script, then zlktr-xz's `measure 2000`: whether our program reads the keys with no set-up
    frame of stock's.
-3. `xs load --stop-deck` of the capture image from the zlktr image (it has kexec), then this sitting: its
-   start capture shows any set-up frames; wanted whether or not step 2 showed every key.
+3. Onto the capture image, by what step 2 showed:
+   - every key changed under our program: `xs load --stop-deck` of the capture image from the zlktr image (a
+     kexec; the stock program starts warm, its frames for the record), then this sitting;
+   - a key never changed: `xs select` the capture image and a second power cycle (about 4 to 4.5 minutes of
+     transfer), so the stock program starts cold and `take start --drained` holds each link's first frames:
+     what our program must send. Then this sitting.
 4. Back: `xs select` the zlktr image, `killall watchdog`.
 
 Set-up: the stock program running as shipped and idle; a stick with two tracks of constant tempo (120.00
