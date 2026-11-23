@@ -63,3 +63,77 @@ Not measured: how much of a stream is lost at a power cut after its last line.
 RGB565), over SSH and writes it as a PNG. It prints how many distinct colours it holds, which tells a
 blank screen from a drawn one. `--from CAPTURE` converts a buffer read earlier. Nothing is written on
 the controller, so it takes no lease.
+
+## The sitting
+
+The one list of what is taken at the unit under the stock program, merged from zlktr-xz's control map
+(`docs/components/deck/notes/prototype-plan.md`, "The sitting", P0) and the stock-image note in xz-linux
+(`xz/docs/kernel/notes/stock-image.md`, "The sitting at the panel"). Those documents say why each row is
+wanted; this one says how it is taken. This session drives it under the `unit` lease and schedules it with
+Colin, who works the controls.
+
+What it changes on the unit: one kexec into the capture image from a utility image (`xs load --stop-deck`).
+Nothing is written to NAND or the environment partition; a power cycle returns the unit to what the loader
+boots. It needs the capture-root image built, packaged and booted once on the emulator first.
+
+Set-up: the stock program running as shipped and idle; a stick with two tracks of constant tempo (120.00
+and 128.00 as stock analyses them). Every bus traced, the ioctl and GPIO hooks on, no filter (the tool
+lifts the start's filters). Each row is `tools/stock_capture.py take LABEL --seconds 10 --note '…'`, the
+label being the row's, the note what was done and what the screen shows, said by Colin as it happens.
+`take start --drained` is copied off first. The first window's header says whether 10 s of every bus fits
+the buffer; if it does not, windows shrink.
+
+Throughout, not traced, over SSH: each playback stream's `hw_params`, `sw_params` and `status` from
+`/proc/asound` at a few moments while a deck plays, and each stream's pointer and state once a second
+against the SoC's clock, one line a state.
+
+### A. The control map, each take twice
+
+Each take is one control alone, from rest and back to rest, and is taken twice: the second is the held-out
+repeat. A track is loaded on both decks and stopped before A2, and nothing else is set (no hot cue, no
+loop), since B11a needs that state.
+
+| # | Take | Action |
+|---|---|---|
+| A1 | rest | nothing touched |
+| A2, A3 | PLAY, deck 1 then deck 2 | three presses a second apart; the deck starts and stops (this is also the stock-image note's 13: whether a play press writes to the mixer or the power link) |
+| A4, A5 | CUE, deck 1 then deck 2 | three presses, each held a second |
+| A6, A7 | jog top, deck 1 then deck 2 | a hand laid on and lifted, three times, not turned |
+| A8 | jog deck 1 forwards | by the rim, one slow whole turn clockwise, a mark on the platter back where it began |
+| A9 | jog deck 1 backwards | the same, the other way |
+| A10 | jog deck 1 fast | spun as fast as a hand spins it, each way, then left to stop |
+| A11 | jog deck 2 | one slow turn each way |
+| A12, A13 | LOAD 1, LOAD 2 | three presses each |
+| A14 | browse pressed | three presses, not turned |
+| A15 | browse turned | five detents each way |
+
+### B. The stock program's states
+
+Order: B11a first, before anything is set; B11d before B11e; B11j while a deck plays; B14, then B11k, last.
+
+| # | Window | For |
+|---|---|---|
+| B11a | each output state as it sits, deck 1 then deck 2: a track loaded and stopped, PLAY and CUE as they sit, the pads in hot cue mode with none set; the screen grabbed | UI/Interaction |
+| B1 | both decks stopped | Timing |
+| B2 | deck 1 playing the 120 track at tempo 0 | Timing |
+| B3 | deck 1's tempo slider swept slowly to the top and back, then to the bottom and back; the tempo read off the screen at each end (zlktr-xz's take 16: which way is faster, and the range) | Timing, Mixer, control map |
+| B4 | deck 1 held at a fixed offset | Timing |
+| B5 | deck 2 playing the 128 track beside it; deck 2's SYNC on; MASTER from deck 1 to deck 2 (also B11g) | Timing, UI/Interaction |
+| B6 | the mixer's AUTO against TAP, a few taps | Mixer |
+| B7 | each beat effect on and off, its beat length changed; its tempo by tap if it has one | Timing, Mixer |
+| B8 | DECK QUANTIZE on, a hot cue pressed while playing; off, the same | Timing, Mixer |
+| B9 | a channel fader bottom to top; the crossfader end to end | Mixer |
+| B10 | deck 1 stopped while deck 2 plays | Timing |
+| B11b–j | the remaining output states, one window each, the screen grabbed in each: (b) CUE held at the cue point and let go, PLAY while paused; (c) playing; (d) hot cues A to H set one by one; (e) each pad mode; (f) a loop: IN, OUT, RELOOP or EXIT, back in; (h) MASTER TEMPO, SLIP, REVERSE on and off; (i) SHIFT held; (j) each channel's CUE, BEAT FX ON, the SOUND COLOR FX buttons, the level meters loud then quiet | UI/Interaction |
+| B12 | the jog links' modes not in A, deck 1 then deck 2, each said aloud: a hand resting on top; a slow turn on top; a nudge on the rim forwards and back; vinyl mode off and the same turn | Audio/Deck (`deck.jog-path`) |
+| B14 | not traced: the same track at +6 % with MASTER TEMPO off, on, off, a minute each; per-thread CPU and each thread's core and policy before and after each minute | Audio/Deck |
+| B11k | the LED brightness and the screen backlight in stock's utility menu, least to most, the PWM's duty register read through `/dev/mem` at each backlight step; put back as found | UI/Interaction, `kernel.backlight` |
+
+### C. Loads of their own, after the sitting
+
+Each ends the program or the run, so each is its own `xs load`, on another day if need be:
+
+| # | Load | Ends |
+|---|---|---|
+| C1 | the program stopped (`SIGSTOP`), then killed, the test sound playing, Colin listening for the mute; what stock's driver sends the power controller and the mixer | the program |
+| C2 | shutdown by the power switch: `stream` of the power link, and the mixer's link too if the stream keeps up with both | the run |
