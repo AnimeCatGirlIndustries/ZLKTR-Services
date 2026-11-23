@@ -44,5 +44,9 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
    `grep -E 'VmSize|VmRSS|VmLck' /proc/$(pidof deck)/status`.
 6. PLAY; 10 s of play; whether the sound breaks, in Colin's words.
 7. The same with the second stick, after `drop_caches` again.
+8. For zlktr-xz's screen: a track playing on each deck for a few minutes, so both lanes scroll; then the last
+   `draw: frames N, refreshes repeated N, periods late N, frames refused N, reads missed N, commands dropped N;
+   the longest: painting N us, submit N us, commit N us, commit to shown N us` line of the console, and a
+   photograph of the panel if Colin takes one (the first thing of ours drawn on the unit's own screen).
 
 It runs inside the first trip instead, after its step 2, when the conditions written there hold.
