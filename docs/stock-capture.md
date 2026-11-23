@@ -83,6 +83,9 @@ label being the row's, the note what was done and what the screen shows, said by
 `take start --drained` is copied off first. The first window's header says whether 10 s of every bus fits
 the buffer; if it does not, windows shrink.
 
+If the sitting is cut short, what comes first (zlktr-xz's ranking, as the stock-image note keeps it): part A,
+then the start capture's cold-start frames of each link, then the rest of B in its order.
+
 Throughout, not traced, over SSH: each playback stream's `hw_params`, `sw_params` and `status` from
 `/proc/asound` at a few moments while a deck plays, and each stream's pointer and state once a second
 against the SoC's clock, one line a state.
