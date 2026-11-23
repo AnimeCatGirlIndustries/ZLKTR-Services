@@ -47,6 +47,8 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
 8. For zlktr-xz's screen: a track playing on each deck for a few minutes, so both lanes scroll; then the last
    `draw: frames N, refreshes repeated N, periods late N, frames refused N, reads missed N, commands dropped N;
    the longest: painting N us, submit N us, commit N us, commit to shown N us` line of the console, and a
-   photograph of the panel if Colin takes one (the first thing of ours drawn on the unit's own screen).
+   photograph of the panel if Colin takes one (the first thing of ours drawn on the unit's own screen). And
+   Colin's sentence on whether the waveform's scroll and the amber mark on the whole-track strip move on the
+   beat as the sound is heard: on the beat, visibly ahead, or visibly behind.
 
 It runs inside the first trip instead, after its step 2, when the conditions written there hold.
