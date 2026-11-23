@@ -81,6 +81,27 @@ Oversized or overlapping layouts fail; nothing is truncated. A FIT is unpacked f
 `--mkimage`, `--dtc` and `--fdtput` select host tools; `--epoch` supplies the fixed
 image timestamp (default zero). Tool hashes are recorded.
 
+## What a utility image provides
+
+What `xs` assumes of a running utility image to find it, load another image from it (`xs load`, with and
+without `--stop-deck`) and change its program (`xs deck`). A root is held to this list; the NAND writers'
+tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility image's.
+
+| | What | Why |
+|---|---|---|
+| Name | eth0 by DHCP, sending the hostname `xdj-xz` | the router resolves that name; nothing else finds the unit |
+| SSH | root by public key over the network; keys built in from a path given at build time, never tracked | every verb runs over it, as do xz-uboot's emulator suites |
+| Commands | `sh cat uname readlink pidof awk df sha256sum mkdir rm mv chmod kill ls test umount nohup sleep` on PATH, and `kexec` (kexec-tools: `-l` with `--dtb`, `--initrd`, `--command-line`; `-e`; `-u`) | what the verbs run |
+| Kernel interfaces | `/proc`, `/sys`, `/sys/kernel/kexec_loaded`, `/proc/device-tree/model`, cgroup2 at `/sys/fs/cgroup` | the load's preflight |
+| RAM | `/tmp` a tmpfs with room for an image and 64 kB; `/run` a tmpfs | staging; the program's files |
+| Supervisor | `/proc/1/exe` is `/sbin/supervisor`; the program is named `deck` and runs in `/sys/fs/cgroup/rt` (`/proc/PID/cgroup` reads `0::/rt`), whose `cgroup.freeze`, `cgroup.kill` and `cgroup.events` are writable; the supervisor and the SSH server are outside it; removable media under `/run/stick/` | `--stop-deck` freezes and kills the application and unmounts media |
+| Development plan | with `dev` on the line, the supervisor reads `/run/deck.path` at each program start; SIGTERM ends the program with status 0 and it is started again | `xs deck` |
+| Watchdog | `/dev/watchdog` opened and fed within 30 s of the kernel's start | the loader starts it; the kernel feeds it only until then |
+
+The command line is the tree's own; packaging adds `xzii.image`, the loader `xzii.source=tftp`, a kexec
+`xzii.source=kexec` and `xzii.utility.mac`. A root is handed over as one file, a gzip-compressed newc cpio of
+at most 32 MiB, by path and SHA-256 outside its producer's working tree.
+
 # Clean handoff
 
 `load` checks target, kexec support, scratch RAM and current storage before any
