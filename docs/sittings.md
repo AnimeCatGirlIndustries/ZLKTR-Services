@@ -13,6 +13,11 @@ leaves the jog boards as the stock program set them.
    `xs unit status`, the supervisor's lines, `pidof deck`, the heartbeat's age, `free` and deck's VmRSS.
 2. zlktr-xz's controls probe (`links-chart`: zlktr-xz `docs/components/deck/notes/controls-plan.md`, "The
    sitting's script"), then its `measure 2000`, both with deck held (`/run/deck.hold`, then TERM).
+   If the probe's log is plain (each of PLAY and LOAD one bit, set while down, on one link, the same in the
+   repeat), both jog links answered at its step 2, and zlktr-xz has a root whose program joins its start,
+   the second trip comes here: about 30 to 45 minutes while zlktr-xz writes and merges the rows and publishes a
+   root; this session packages it, boots it with `xzboot boot-fit` (a few minutes), `xs load --stop-deck` onto
+   it, and runs the second trip's steps. Decided from the log at the sitting; otherwise straight to step 3.
 3. Onto the capture image, by what step 2 showed:
    - every key changed under our program: `xs load --stop-deck` of the capture image from the zlktr image (a
      kexec; the stock program starts warm, its frames for the record);
@@ -40,5 +45,4 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
 6. PLAY; 10 s of play; whether the sound breaks, in Colin's words.
 7. The same with the second stick, after `drop_caches` again.
 
-Steps 4 and 6 move to the first trip if the controls' session binds LOAD's and PLAY's rows from the probe's
-log on the spot.
+It runs inside the first trip instead, after its step 2, when the conditions written there hold.
