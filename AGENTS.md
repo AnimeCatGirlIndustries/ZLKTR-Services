@@ -39,7 +39,10 @@ session grants or administers one.
    else. Never work around a refusal, and never ask another session to.
 5. Release before going idle. A hold ends by itself after its minutes.
 
-`xs` verbs that change the controller (`xs load`, `xs bootenv write`) take the `unit` lease themselves.
+Every session drives the controller itself with `xs`: it packages its images (`xs package`), adds them
+(`xs image add`), selects what boots (`xs select`) and loads them (`xs load`), with no other session in
+between. `xs` verbs that change the controller (`xs load`, `xs bootenv write`) take the `unit` lease
+themselves.
 
 A lease is the operating system's lock on `store/leases/RESOURCE.lock`, inherited by the command, so a
 dead process holds nothing. It keeps cooperating sessions apart; it is not a permission.

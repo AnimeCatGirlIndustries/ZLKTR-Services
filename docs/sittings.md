@@ -1,7 +1,7 @@
 # Sittings at the unit
 
-Trips to the unit with Colin at the controls, in their order. This session drives each under the `unit`
-lease from its own shell; what each step reads and why is in the documents named.
+Trips to the unit with Colin at the controls, in their order. Whichever session drives one does it under
+the `unit` lease with `xs`; what each step reads and why is in the documents named.
 
 ## The first trip: the controls, the timing, the stock program
 
@@ -25,8 +25,7 @@ leaves the jog boards as the stock program set them.
    If the probe's log is plain (each of PLAY and LOAD one bit, set while down, on one link, the same in the
    repeat), both jog links answered at its step 2, and zlktr-xz has a root whose program joins its start,
    the second trip comes here: about 30 to 45 minutes while zlktr-xz writes and merges the rows and publishes a
-   root; this session packages it, boots it with `xzboot boot-fit` (a few minutes), `xs load --stop-deck` onto
-   it, and runs the second trip's steps. Decided from the log at the sitting; otherwise straight to step 3.
+   root, packages it and `xs load --stop-deck`s the unit onto it; then the second trip's steps. Decided from the log at the sitting; otherwise straight to step 3.
 3. Onto the capture image, by what step 2 showed:
    - every key changed under our program: `xs load --stop-deck` of the capture image from the zlktr image (a
      kexec; the stock program starts warm, its frames for the record);

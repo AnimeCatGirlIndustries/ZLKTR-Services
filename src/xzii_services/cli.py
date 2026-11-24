@@ -6,7 +6,7 @@
     xs image rename OLD NEW
     xs image remove NAME
     xs list [--json]
-    xs select NAME [--unchecked]
+    xs select NAME
     xs serve [--address ADDRESS] [--port PORT]
 
     xs load NAME                         run an image from the catalog on the controller now, by kexec
@@ -129,7 +129,7 @@ def select(args):
         before = catalog.clear(args.name)
         print(f'{args.name}: nothing (was {before or "nothing"}); {catalog.LOADERS[args.name]} finds no file at its next boot')
         return 0
-    boot, before = catalog.select(args.name, unchecked=args.unchecked)
+    boot, before = catalog.select(args.name)
     print(f'{boot}: {args.name} (was {before or "nothing"}); {catalog.LOADERS[boot]} fetches it at its next boot')
     return 0
 
@@ -169,8 +169,8 @@ def serve(args):
 
 
 def load(args):
-    """A kexec trial: nothing persistent changes and a power cycle undoes it, so no recorded check is
-    needed (that gate is `select`'s, for what boots at power-on). A spec is packaged first, into the store."""
+    """A kexec trial: nothing persistent changes and a power cycle undoes it. A spec is packaged first,
+    into the store."""
     entry = catalog.read()['images'].get(args.name)
     if entry is not None:
         wrong = catalog.problem(args.name, entry)
@@ -330,7 +330,6 @@ def parser():
 
     chosen = groups.add_parser('select', help='the image the controller boots at its next power-on')
     chosen.add_argument('name', help='an image; with --clear, the boot name (xdj/boot.itb)')
-    chosen.add_argument('--unchecked', action='store_true', help='select an image with no check recorded; the journal shows it')
     chosen.add_argument('--clear', action='store_true', help='serve nothing under that boot name: its loader finds no file')
     chosen.set_defaults(action=select)
 

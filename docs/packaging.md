@@ -21,9 +21,8 @@ controller and reports blockers; it uploads nothing and does not call kexec.
 `load` accepts a catalog name, boot file, package directory, `manifest.json`, or a
 package spec, which it packages into `store/trials/<image id>` first. A load is a
 kexec trial: nothing persistent changes and a power cycle returns the controller to
-what it boots at power-on, so it needs no recorded check. That gate is `select`'s, for what
-boots at power-on. A check is an operator's record, not a signature or an
-automatically inferred qualification.
+what it boots at power-on. `xs image check` records what an image passed, as a note in the
+catalog; nothing gates on it.
 
 A load costs about 30 s from a package: the upload (about 1.2 MB/s over this
 network, so 8 s for a 10 MB utility image), the preflight and checks through one

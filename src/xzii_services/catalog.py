@@ -158,11 +158,10 @@ def is_fit(path):
         return file.read(4) == FIT
 
 
-def select(name, unchecked=False):
+def select(name):
     """Make an image the one served as BOOT, from the next request. Returns (BOOT, the image selected before).
 
-    Refused when the file is not the one that was added, when it is not a FIT,
-    and when no check is recorded for it unless `unchecked` says to go on, which the journal then shows.
+    Refused when the file is not the one that was added, or when it is not a FIT.
     """
     with _change() as catalog:
         entry = catalog['images'].get(name)
@@ -173,12 +172,10 @@ def select(name, unchecked=False):
             raise Refused(wrong)
         if not is_fit(image_path(name)):
             raise Refused(f'{name} is not a FIT: the boot loader takes nothing else')
-        if not entry['checks'] and not unchecked:
-            raise Refused(f'{name} has no check recorded: record one (xs image check), or select it with --unchecked')
         boot = BOOT
         before = catalog['selected'].get(boot)
         catalog['selected'][boot] = name
-    journal.record('select', image=name, boot=boot, sha256=entry['sha256'], before=before, unchecked=bool(unchecked and not entry['checks']))
+    journal.record('select', image=name, boot=boot, sha256=entry['sha256'], before=before)
     return boot, before
 
 

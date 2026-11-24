@@ -37,7 +37,7 @@ Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin
 
 | Part | Source | What it is |
 |---|---|---|
-| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. A file that changed since it was added is never given out; an image with no check recorded is selected or loaded only with `--unchecked`. |
+| Catalog | `src/xzii_services/catalog.py` | The images as files in the store, one catalog file, the selection. A file that changed since it was added is never given out. |
 | TFTP server | `src/xzii_services/delivery/tftp/server.py` | Read-only. Serves the selected image as `xdj/boot.itb`, read from the catalog at every request. |
 | kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
 | Loader copies | `src/xzii_services/delivery/bootloader.py` | `xs bootloader`: capture, one loader copy written from an xz-uboot nand-boot package in its step order with read-back, RAM arming and a separate named restart. See [packaging](docs/packaging.md#loader-copies). |

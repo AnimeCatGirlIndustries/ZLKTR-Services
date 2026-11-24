@@ -37,17 +37,10 @@ def test_add_list_select(tmp_path, store):
     assert xs('list').stdout.splitlines()[0].startswith('* utility-1  12 bytes')
 
 
-def test_an_image_with_no_check_is_selected_only_by_saying_so(tmp_path):
+def test_an_image_is_selected_without_a_check(tmp_path):
     xs('image', 'add', 'raw', image(tmp_path))
-    refused = xs('select', 'raw')
-    assert refused.returncode == 1 and 'no check recorded' in refused.stderr and catalog.selected('xdj/boot.itb') is None
-    assert 'UNCHECKED' in xs('list').stdout
-    assert xs('select', 'raw', '--unchecked').returncode == 0
-    assert journal.tail(1)[0] == journal.tail(1)[0] | {'verb': 'select', 'image': 'raw', 'unchecked': True, 'before': None}
-    # a check recorded afterwards makes the next selection an ordinary one
-    xs('image', 'add', 'other', image(tmp_path, 'b.img', FIT + b'another'))
-    assert xs('image', 'check', 'other', 'booted on the emulator').returncode == 0
-    assert xs('select', 'other').returncode == 0 and journal.tail(1)[0]['unchecked'] is False and journal.tail(1)[0]['before'] == 'raw'
+    assert xs('select', 'raw').returncode == 0 and catalog.selected('xdj/boot.itb')[0] == 'raw'
+    assert journal.tail(1)[0] == journal.tail(1)[0] | {'verb': 'select', 'image': 'raw', 'before': None}
 
 
 def test_a_file_changed_since_it_was_added_is_not_selected(tmp_path, store):

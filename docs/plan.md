@@ -27,9 +27,8 @@ In order.
 | # | What | Why |
 |---|---|---|
 | 1 | Every emulator check takes the controller's path through xz-uboot's `xzboot boot` on `xz-emu boot`: the boot ROM, the modern loaders in NAND, and TFTP of the tree `xs export-tftp` writes (`--tftp`); `xzboot` reports what happened in result.json and the check here decides | What passes on the emulator is then the image and the path the controller takes. Waits for xzboot moved onto xz-emu's QEMU. |
-| 2 | `xs check NAME`: an emulator boot recorded against the image's identity | `select` (what boots at power-on) then gates on a recorded result, not on free text. `load` needs no check: it is a trial a power cycle undoes. |
-| 3 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
-| 4 | The stock system after an environment loss, on the emulator: what its startup does with the default environment (without `ubifs_formatted`), shown rather than read from its scripts | `xs bootenv write` already refuses to drop the eight variables a wipe loses; this shows the stock side. Needs the factory kernel booting on the emulator (it stalls today). |
+| 2 | The stock 3.0 images checked on the controller, and their builds and the capture tool as parts of `xs` | One way to build, select and use every image. |
+| 3 | The stock system after an environment loss, on the emulator: what its startup does with the default environment (without `ubifs_formatted`), shown rather than read from its scripts | `xs bootenv write` already refuses to drop the eight variables a wipe loses; this shows the stock side. Needs the factory kernel booting on the emulator (it stalls today). |
 
 ## Later
 
