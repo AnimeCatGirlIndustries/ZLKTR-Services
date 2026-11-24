@@ -85,8 +85,14 @@ session code, and says what it costs. Any time the unit runs a zlktr image; deck
    `zlktr serve --root <a folder with a few minutes of WAV> --port 5640 --code <six digits> --listen-any
    --i-know-it-is-unsealed`. Unsealed: the home network only, for the length of the run. macOS asks to allow
    incoming connections for it: Colin's click. It prints `library <16 hex>` and serves one connection at a time.
-2. On the unit, under the `unit` lease: the `peer-read` probe (zlktr-xz branch `peer-volume`, static ARM) staged
-   to /tmp, then `peer-read <this Mac's address>:5640 <code>`; every `peer-read:` line and the exit status.
+2. On the unit, under the `unit` lease: the `peer-read` probe (zlktr-xz branch `peer-volume`, static ARM, its
+   SHA-256 checked against the files session's) staged to /tmp. Each run a fresh `peer-read` after the last
+   exits, every `peer-read:` line and the exit status:
+   1. `peer-read <this Mac's address>:5640 <code>` (64 KiB messages, the unit quiet);
+   2. the same with `--msize=131072`;
+   3. run 1 again with both decks loaded and playing (a page's read under load);
+   4. `--seconds=120`, Colin pulling a cable about halfway and plugging it back: it should end "the session
+      ended during the spread (…): N ms after the last read that was answered".
 3. Stop the server.
 
 If there is time, the same with the Mac on Wi-Fi rather than a cable.
