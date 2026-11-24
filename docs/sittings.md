@@ -75,3 +75,18 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
    were 180 s tones and both decks ran to the end. Colin's word on the click at PLAY: leave the cut as it is.
 
 It runs inside the first trip instead, after its step 2, when the conditions written there hold.
+
+## A library read over the network (9P), no hands at the controls
+
+For zlktr-xz's files session: the unit reads a file from this Mac's desktop server through the deck's own
+session code, and says what it costs. Any time the unit runs a zlktr image; deck need not be held.
+
+1. On this Mac: zlktr-desktop's `zlktr` built in a clone (main 9cd5ba2 or later), then
+   `zlktr serve --root <a folder with a few minutes of WAV> --port 5640 --code <six digits> --listen-any
+   --i-know-it-is-unsealed`. Unsealed: the home network only, for the length of the run. macOS asks to allow
+   incoming connections for it: Colin's click. It prints `library <16 hex>` and serves one connection at a time.
+2. On the unit, under the `unit` lease: the `peer-read` probe (zlktr-xz branch `peer-volume`, static ARM) staged
+   to /tmp, then `peer-read <this Mac's address>:5640 <code>`; every `peer-read:` line and the exit status.
+3. Stop the server.
+
+If there is time, the same with the Mac on Wi-Fi rather than a cable.
