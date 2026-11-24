@@ -85,6 +85,8 @@ for name in ('/sbin/fw_setenv', '/usr/sbin/fw_setenv', '/sbin/fw_initenv', '/usr
 install('/etc/rc.d/init.d/observe-early', (recipe / 'early.sh').read_bytes())
 # before anything else: the watchdog a modern loader or kexec left running (watchdog.sh)
 install('/usr/sbin/observe-watchdog', (recipe / 'watchdog.sh').read_bytes())
+# a lease of its own when the stock program's one DHCP attempt has failed (dhcp_rescue.sh)
+install('/usr/sbin/capture-dhcp-rescue', (recipe / 'dhcp_rescue.sh').read_bytes())
 # as the factory's built-in initramfs starts it: init, and so everything it starts, on core 0
 install('/init', b'#!/bin/sh\n/usr/sbin/observe-watchdog\nexec /usr/bin/taskset 0x00000001 /sbin/init\n')
 # The factory app keeps its userspace/driver ABI and startup sequence. Only its
@@ -127,7 +129,8 @@ if b'\0watchdog\0' not in binary.read_bytes():
 # observation environment exposes no usable flash-write tool or NAND device.
 for path in ('/root/pdj/rbp', '/lib/libc.so.6', '/sbin/init'):
     subprocess.run(['file', str(root / path.lstrip('/'))], check=True)
-for path in ('/init', '/usr/sbin/observe-watchdog', '/etc/rc.d/init.d/observe-early', '/sbin/fw_printenv'):
+for path in ('/init', '/usr/sbin/observe-watchdog', '/usr/sbin/capture-dhcp-rescue', '/etc/rc.d/init.d/observe-early',
+             '/sbin/fw_printenv'):
     subprocess.run(['sh', '-n', str(root / path.lstrip('/'))], check=True)
 (out / 'root-inputs.json').write_text(json.dumps(inputs, indent=2) + '\n')
 identity = {'inputs': inputs,

@@ -83,6 +83,8 @@ ifconfig lo 127.0.0.1 up
 ifconfig eth0 up
 # the address: the factory program's own DHCP client on eth0
 dropbear -R -E -m -p 22 -P /run/dropbear.pid -D /root/.ssh -K 30 -T 3 2>/run/capture-ssh.log
+# if the stock program's one DHCP attempt fails, a lease of our own beside its link-local address
+/usr/sbin/capture-dhcp-rescue </dev/null >/dev/null 2>&1 &
 if [ "$(wc -l < /proc/mtd)" -ne 1 ]; then
     # a kernel with a flash device is the wrong profile: SSH stays, the application does not start.
     chmod -x /root/pdj/apl_start

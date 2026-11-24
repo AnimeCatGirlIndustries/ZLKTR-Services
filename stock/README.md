@@ -50,7 +50,14 @@ of the application: the network as the factory's initramfs brings it up, key-onl
 tracing with 64 MiB a core. The start is drained to the RAM disk as it is made, until 120 s of uptime
 (`/dev/shm/capture/start.trace.gz`, which `tools/stock_capture.py take --drained` reads); kernel events
 before the step are not captured. The application starts as the factory starts it and takes its address by
-DHCP; SSH answers before it.
+DHCP; SSH answers before it. The stock program asks DHCP once and, if that fails, takes a link-local address
+(169.254.0.0/16) for good; the vendor 3.0 FEC driver can lose the offers in a race at link-up. So the early
+step also starts a rescue (`dhcp_rescue.sh`, installed as `/usr/sbin/capture-dhcp-rescue`): once the stock
+program's DHCP has ended, if eth0 has only a link-local address, it asks DHCP itself every 10 s until a
+lease, sending the hostname `xdj-xz`, and puts the lease beside the stock program's address on `eth0:1`,
+removing nothing. On a start where the stock program gets its lease it does nothing. Either way it says so
+on the console (`capture: dhcp rescue not needed`, or `capture: the factory took 169.254…, asking DHCP
+myself`), and it logs each try to `/run/capture-dhcp.log`.
 
 For boot diagnosis, `netconsole.py` takes an explicit client address, the
 address and Ethernet address of the computer that collects the log, and updates a generated kernel `.config`. Run `oldconfig`
