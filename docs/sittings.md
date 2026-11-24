@@ -75,7 +75,11 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
    go wrong) and, on a root that logs them, the `deck-N: cuts: …` lines.
 10. For zlktr-xz's jog plan: how many counts a jog turns in one whole turn (JQ1: a mark on the platter, one slow
    turn by the rim each way), and Colin's words on the wheel's feel (J5: hold, nudge, scrub, and brake and start
-   from VINYL SPEED ADJUST). It needs a file of at least eleven
+   from VINYL SPEED ADJUST).
+11. For zlktr-xz's menu and network: MENU and the browse press charted with the probe (two marks); whether the
+   jogs' own displays show our frames (Colin's words); whether the unit's network passes multicast (the deck's
+   announcement seen from Colin's Mac: `dns-sd -B _zlktr._tcp`); and, with Colin's own `zlktr serve` up, a
+   pairing from the deck's menu and a LOAD from the desktop's library. It needs a file of at least eleven
    minutes sorting first on the stick (a tone, or a real track at 44.1 or 48 kHz); on 2026-11-23 the only files
    were 180 s tones and both decks ran to the end. Colin's word on the click at PLAY: leave the cut as it is.
 
