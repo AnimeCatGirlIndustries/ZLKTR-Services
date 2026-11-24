@@ -61,8 +61,10 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
 8. For zlktr-xz's screen: a track playing on each deck for a few minutes, so both lanes scroll; then the last
    `draw: frames N, refreshes repeated N, periods late N, frames refused N, reads missed N, commands dropped N;
    the longest: painting N us, submit N us, commit N us, commit to shown N us[, waveform rows written in a frame
-   N]` line of the console (with the lanes' partial writes: 0 repeated, painting well under 10 ms, about 850 to
-   860 rows a frame; 2026-11-23 before them: 15 repeated, painting 10.3 ms with both lanes), and a
+   N]` line of the console, twice: once both decks are loaded and playing, and again a few minutes later with
+   no load or jump between. Its longest times and rows are since the start, so a load's frame sets them (about
+   1,700 rows); the lanes' partial writes work if refreshes repeated is the same in both lines (2026-11-23,
+   before them: 15 repeated once both lanes scrolled). And a
    photograph of the panel if Colin takes one (the first thing of ours drawn on the unit's own screen). And
    Colin's sentence on whether the waveform's scroll and the amber mark on the whole-track strip move on the
    beat as the sound is heard: on the beat, visibly ahead, or visibly behind.
