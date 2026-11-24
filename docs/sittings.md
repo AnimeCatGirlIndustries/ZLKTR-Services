@@ -68,6 +68,8 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
    beat as the sound is heard: on the beat, visibly ahead, or visibly behind.
 9. For the deck thread session (DM3): both decks loaded and playing for ten minutes, the sliders moved and a
    stick being read; then the last `deck: deck-N: underruns …` line of each deck (a deck with none had nothing
-   go wrong).
+   go wrong) and, on a root that logs them, the `deck-N: cuts: …` lines. It needs a file of at least eleven
+   minutes sorting first on the stick (a tone, or a real track at 44.1 or 48 kHz); on 2026-11-23 the only files
+   were 180 s tones and both decks ran to the end. Colin's word on the click at PLAY: leave the cut as it is.
 
 It runs inside the first trip instead, after its step 2, when the conditions written there hold.
