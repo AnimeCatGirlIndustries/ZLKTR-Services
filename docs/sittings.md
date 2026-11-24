@@ -79,7 +79,11 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
 11. For zlktr-xz's menu and network: MENU and the browse press charted with the probe (two marks); whether the
    jogs' own displays show our frames (Colin's words); whether the unit's network passes multicast (the deck's
    announcement seen from Colin's Mac: `dns-sd -B _zlktr._tcp`); and, with Colin's own `zlktr serve` up, a
-   pairing from the deck's menu and a LOAD from the desktop's library. It needs a file of at least eleven
+   pairing from the deck's menu and a LOAD from the desktop's library. These need the deck's identity: the
+   supervisor writes `/run/deck.identity` at boot from the env partition; check it only with
+   `test -s /run/deck.identity && ! grep -q missing /run/deck.identity` (it holds the unit's address and serial:
+   never print it into a log or a message). Once the deck serves, its `net:` lines name the port and the
+   announcement. It needs a file of at least eleven
    minutes sorting first on the stick (a tone, or a real track at 44.1 or 48 kHz); on 2026-11-23 the only files
    were 180 s tones and both decks ran to the end. Colin's word on the click at PLAY: leave the cut as it is.
 
