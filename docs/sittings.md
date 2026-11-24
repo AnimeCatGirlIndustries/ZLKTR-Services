@@ -45,7 +45,8 @@ rows (zlktr-xz says when). For zlktr-xz's file layer:
 1. Two exFAT sticks, each with one WAV in its root that sorts first: 16-bit 44,100 Hz stereo of about 5
    minutes (about 53 MB); 24-bit 96,000 Hz stereo of about 5 minutes.
 2. `cat /proc/meminfo`.
-3. The first stick into socket 1; wait for the console's `is mounted at /run/stick/1`; then
+3. The first stick into the panel's USB 1 (the socket nearest the screen); wait for the console's `is mounted
+   at /run/stick/…` line (the program's socket names follow the panel's labels from zlktr-xz's change on); then
    `echo 3 > /proc/sys/vm/drop_caches`.
 4. LOAD on the left deck. Keep every console line starting `lane 0:` (the file, `ready N ms after it was
    asked, …`, and `the whole track resident N ms after it was asked: B bytes read, R kB/s`).
