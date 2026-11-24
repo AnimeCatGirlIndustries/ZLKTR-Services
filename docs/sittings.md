@@ -83,10 +83,10 @@ It runs inside the first trip instead, after its step 2, when the conditions wri
 For zlktr-xz's files session: the unit reads a file from this Mac's desktop server through the deck's own
 session code, and says what it costs. Any time the unit runs a zlktr image; deck need not be held.
 
-1. On this Mac: zlktr-desktop's `zlktr` built in a clone (main 9cd5ba2 or later), then
-   `zlktr serve --root <a folder with a few minutes of WAV> --port 5640 --code <six digits> --listen-any
-   --i-know-it-is-unsealed`. Unsealed: the home network only, for the length of the run. macOS asks to allow
-   incoming connections for it: Colin's click. It prints `library <16 hex>` and serves one connection at a time.
+1. Colin starts the server on his Mac himself, listening on the network, and says when it is up, with its code
+   and library: zlktr-desktop's `zlktr` (main 9cd5ba2 or later), `zlktr serve --root <a folder with a few minutes
+   of WAV> --port 5640 --code <six digits> --listen-any --i-know-it-is-unsealed`, allowing it at macOS's prompt.
+   Unsealed: the home network only, for the length of the run. It serves one connection at a time. No tunnel.
 2. On the unit, under the `unit` lease: the `peer-read` probe (zlktr-xz branch `peer-volume`, static ARM, its
    SHA-256 checked against the files session's) staged to /tmp. Each run a fresh `peer-read` after the last
    exits, every `peer-read:` line and the exit status:
