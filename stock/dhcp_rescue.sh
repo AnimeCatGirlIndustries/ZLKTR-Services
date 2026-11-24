@@ -7,8 +7,8 @@
 # in a race at link-up (its receive poll and its restart share no lock), and then the image comes up
 # where nothing finds it. This step waits for the stock program's own DHCP to end. If eth0 then has an
 # address outside 169.254.0.0/16 it does nothing. If it has only a link-local one, it asks DHCP itself,
-# every 10 s until a lease, and puts the lease beside the stock program's address on eth0:1, removing
-# nothing: the stock program keeps the address it chose, and SSH gains a way in. It sends the hostname
+# every 10 s until a lease, and puts the lease beside the stock program's address on eth0:9 (an alias far
+# from the first ones AutoIP takes), removing nothing: the stock program keeps the address it chose, and SSH gains a way in. It sends the hostname
 # xdj-xz, by which xs finds the controller.
 #
 # The same file is udhcpc's script (-s): called with an event as its argument, it does only that.
@@ -18,7 +18,7 @@ LOG=/run/capture-dhcp.log
 CONSOLE=/dev/console
 SELF=/usr/sbin/capture-dhcp-rescue
 IFACE=eth0
-ALIAS=eth0:1
+ALIAS=eth0:9
 
 note() {
     echo "$(cut -d' ' -f1 /proc/uptime) $*" >> "$LOG"

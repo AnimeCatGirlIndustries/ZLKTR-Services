@@ -54,7 +54,7 @@ DHCP; SSH answers before it. The stock program asks DHCP once and, if that fails
 (169.254.0.0/16) for good; the vendor 3.0 FEC driver can lose the offers in a race at link-up. So the early
 step also starts a rescue (`dhcp_rescue.sh`, installed as `/usr/sbin/capture-dhcp-rescue`): once the stock
 program's DHCP has ended, if eth0 has only a link-local address, it asks DHCP itself every 10 s until a
-lease, sending the hostname `xdj-xz`, and puts the lease beside the stock program's address on `eth0:1`,
+lease, sending the hostname `xdj-xz`, and puts the lease beside the stock program's address on `eth0:9`,
 removing nothing. On a start where the stock program gets its lease it does nothing. Either way it says so
 on the console (`capture: dhcp rescue not needed`, or `capture: the factory took 169.254…, asking DHCP
 myself`), and it logs each try to `/run/capture-dhcp.log`.

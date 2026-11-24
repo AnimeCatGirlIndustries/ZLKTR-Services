@@ -111,14 +111,14 @@ def test_a_lease_goes_beside_the_stock_address_with_a_route_if_none(tmp_path, ev
     calls, console, log, status = run(tmp_path, [''], args=[event], env=LEASE,
                                       routes='Kernel IP routing table\nDestination Gateway Genmask\n169.254.0.0 0.0.0.0 255.255.0.0\n')
     assert status == 0 and console == ''
-    assert calls == ['ifconfig eth0:1 10.0.2.15 netmask 255.255.255.0 up', 'route add default gw 10.0.2.2']
-    assert f'udhcpc {event}: 10.0.2.15 netmask 255.255.255.0 on eth0:1' in log
+    assert calls == ['ifconfig eth0:9 10.0.2.15 netmask 255.255.255.0 up', 'route add default gw 10.0.2.2']
+    assert f'udhcpc {event}: 10.0.2.15 netmask 255.255.255.0 on eth0:9' in log
 
 
 def test_an_existing_default_route_is_kept(tmp_path):
     calls, _, _, _ = run(tmp_path, [''], args=['bound'], env=LEASE,
                          routes='Kernel IP routing table\nDestination Gateway Genmask\n0.0.0.0 0.0.0.0 0.0.0.0\n')
-    assert calls == ['ifconfig eth0:1 10.0.2.15 netmask 255.255.255.0 up']
+    assert calls == ['ifconfig eth0:9 10.0.2.15 netmask 255.255.255.0 up']
 
 
 @pytest.mark.parametrize('event', ['deconfig', 'leasefail', 'nak'])
