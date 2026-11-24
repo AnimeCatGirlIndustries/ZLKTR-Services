@@ -35,6 +35,10 @@ leaves the jog boards as the stock program set them.
      what our program must send.
    Then the stock sitting ([stock-capture.md](stock-capture.md#the-sitting)), and with eth0 up the switch PHY's
    identity for emu: `tools/mii_read` staged to /tmp, `mii-read 0 2`, `mii-read 0 3`.
+   If the capture image never answers by name, it may have come up on a link-local address: the 3.0 FEC
+   driver can lose its DHCP offers in a race at link-up, and the stock program tries DHCP once, then takes
+   169.254.0.1 for good. That looks like a failed boot but is not one. After a kexec, a power cycle returns the
+   unit to the selected image; after a power cycle into the capture image, `xs select` the zlktr image first.
 4. Back: `xs select` the zlktr image, `killall watchdog` (the capture root has no kexec).
 
 ## The second trip: a track loaded and played
