@@ -1,7 +1,9 @@
 # Sittings at the unit
 
 Trips to the unit with Colin at the controls, in their order. Whichever session drives one does it under
-the `unit` lease with `xs`; what each step reads and why is in the documents named.
+the `unit` lease with `xs`; what each step reads and why is in the documents named. Each trip's records go to
+`../xz-vault/sittings/<date>-<what>/` with a line in its `README.md`; the first trip's are in
+`20261123-first-trip-zlktr/` and the stock cold start in `20261124-stock-cold-start/`.
 
 ## The first trip: the controls, the timing, the stock program
 
