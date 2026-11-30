@@ -6,16 +6,11 @@ without searching for its contents or depending on image ordering.
 """
 import struct
 
+from xzii_services.util.errors import Refused, require
+
 MAGIC = 0xD00DFEED
 
 
-class Invalid(ValueError):
-    pass
-
-
-def require(condition, message):
-    if not condition:
-        raise Invalid(message)
 
 
 class Tree:
@@ -39,7 +34,7 @@ class Tree:
                 try:
                     name = data[pos:stop].decode('ascii')
                 except UnicodeError as error:
-                    raise Invalid('non-ASCII FDT node') from error
+                    raise Refused('non-ASCII FDT node') from error
                 require('/' not in name and (bool(name) if stack else name == ''), 'invalid FDT node name')
                 stack.append(name)
                 path = '/' + '/'.join(stack[1:])
@@ -59,7 +54,7 @@ class Tree:
                 try:
                     name = data[strings + name_at:stop].decode('ascii')
                 except UnicodeError as error:
-                    raise Invalid('non-ASCII FDT property') from error
+                    raise Refused('non-ASCII FDT property') from error
                 key = ('/' + '/'.join(stack[1:]), name)
                 require(key not in self.props, 'duplicate FDT property')
                 self.props[key] = (pos, length)
@@ -70,8 +65,8 @@ class Tree:
                 require(not stack and '/' in self.nodes, 'incomplete FDT tree')
                 return
             else:
-                raise Invalid(f'unknown FDT token {token}')
-        raise Invalid('FDT has no END token')
+                raise Refused(f'unknown FDT token {token}')
+        raise Refused('FDT has no END token')
 
     def get(self, node, prop):
         require((node, prop) in self.props, f'missing FDT property {node}:{prop}')
@@ -84,7 +79,7 @@ class Tree:
         try:
             return data[:-1].decode('ascii').split('\0')
         except UnicodeError as error:
-            raise Invalid(f'non-ASCII string: {node}:{prop}') from error
+            raise Refused(f'non-ASCII string: {node}:{prop}') from error
 
     def string(self, node, prop):
         values = self.strings(node, prop)

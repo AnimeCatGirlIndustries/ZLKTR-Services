@@ -26,6 +26,7 @@ import shutil
 import time
 
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused
 from xzii_services.util.store import store, who
 
 FILE = 'catalog.json'
@@ -36,9 +37,6 @@ LOADERS = {BOOT: 'the modern U-Boot'}
 FIT = b'\xd0\x0d\xfe\xed'
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]*')
 
-
-class Refused(Exception):
-    """A change the catalog does not make; the text says why."""
 
 
 def _check_name(name):

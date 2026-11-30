@@ -30,10 +30,10 @@ from xzii_services.delivery.bootloader import (
     raw,
     writer_done,
 )
-from xzii_services.image.fdt import require
 from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.image.payload import digest
 from xzii_services.util import journal
+from xzii_services.util.errors import require
 from xzii_services.util.store import store
 
 # The two slots as this controller has them; a package's partition must be one of these, whole.

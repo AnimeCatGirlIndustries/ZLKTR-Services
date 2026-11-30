@@ -19,6 +19,7 @@ import time
 
 from xzii_services import unit
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused
 
 DIRECTORY = '/tmp/xs-deck'
 BINARY = DIRECTORY + '/deck'
@@ -27,9 +28,6 @@ IMAGE_PROGRAM = '/usr/bin/deck'
 START_SECONDS = 20
 EM_ARM = 40
 
-
-class Refused(Exception):
-    """A program change that is not made; the text says why."""
 
 
 def sha256(data):

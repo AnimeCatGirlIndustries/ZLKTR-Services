@@ -24,6 +24,16 @@ uv run xs lease status               # who holds the controller, the emulator, a
 
 Every verb and its options: `uv run xs --help`. Another program calls `.venv/bin/xs` directly.
 
+Every verb exits with one of these, whichever part of `xs` stopped it:
+
+| Status | Means | Printed |
+|---|---|---|
+| 0 | done | |
+| 1 | refused: something `xs` does not do, or stopped before doing | `REFUSED: why` |
+| 2 | failed: a command, a file or the network went wrong | `xs: what` |
+| 3 | the controller did not answer | `xs: what` |
+| 75 | the lease is held by another | `HELD: the holder` |
+
 | Doc | Says |
 |---|---|
 | [docs/packaging.md](docs/packaging.md) | Packaging manifest, profiles and clean kexec handoff |

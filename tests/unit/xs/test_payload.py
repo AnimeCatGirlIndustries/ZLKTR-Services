@@ -8,6 +8,7 @@ from test_zimage import zimage
 
 from xzii_services.delivery import kexec
 from xzii_services.image import fdt, package, payload
+from xzii_services.util.errors import Refused
 
 MODERN_MAP = b'c0008000 T _text\nc00081c0 T _stext\nc0110000 B _end\n'
 # the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
@@ -176,7 +177,7 @@ def test_unclean_handoff_is_refused_before_any_mutation(tmp_path, monkeypatch, m
     mutations = controller(monkeypatch, mounted=mounted, deck=deck)
     review = kexec.plan(data)
     assert not review['ready'] and review['blockers'] and not mutations
-    with pytest.raises(kexec.Refused):
+    with pytest.raises(Refused):
         kexec.load(data)
     assert not mutations
 
@@ -245,7 +246,7 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     monkeypatch.setattr(kexec.unit, 'run', run)
     monkeypatch.setattr(kexec.unit, 'text', text)
     monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['storage became mounted'])
-    with pytest.raises(kexec.Refused, match='became mounted'):
+    with pytest.raises(Refused, match='became mounted'):
         kexec.load(item.data, say=lambda text: None)
     assert any(command.startswith('kexec -l ') for command in commands)
     assert commands[-1] == 'kexec -u'

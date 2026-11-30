@@ -10,8 +10,9 @@ import subprocess
 import tempfile
 import tomllib
 
+from xzii_services.util.errors import require
+
 from . import fdt, payload, zimage
-from .fdt import require
 
 ADDRESSES = dict(kernel=0x12000000, dtb=0x13000000, initrd=0x14000000)
 FIT_ADDRESS = 0x18000000

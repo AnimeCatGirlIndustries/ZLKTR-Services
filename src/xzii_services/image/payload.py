@@ -7,8 +7,9 @@ from pathlib import Path
 import re
 import struct
 
+from xzii_services.util.errors import Refused, require
+
 from . import fdt, zimage
-from .fdt import require
 
 # The word a stock 3.0 image's tree marks itself with (stock/carrier.dts). It has a value: a bare word
 # would be handed to the stock init as an argument.
@@ -108,7 +109,7 @@ def read(path):
     try:
         manifest = json.loads(data)
     except (ValueError, UnicodeError) as error:
-        raise fdt.Invalid('not a FIT or JSON payload manifest') from error
+        raise Refused('not a FIT or JSON payload manifest') from error
     require(isinstance(manifest, dict) and {'schema', 'kind', 'image', 'target', 'profile', 'image_id', 'bootargs'} <= manifest.keys(), 'incomplete payload manifest')
     require(manifest.get('schema') == 1 and manifest.get('kind') == 'linux', 'unsupported payload manifest')
     record = manifest['image']

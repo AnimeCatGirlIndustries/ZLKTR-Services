@@ -15,6 +15,7 @@ from xzii_services import unit
 from xzii_services.delivery import quiesce
 from xzii_services.image import payload
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused
 
 STAGE = '/tmp/xs-load'
 IMAGE_WORD, SOURCE = 'xzii.image=', 'xzii.source=kexec'
@@ -24,9 +25,6 @@ ADDRESS_WORD = 'xzii.utility.mac='
 ADDRESS = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
 START_SECONDS = 180
 
-
-class Refused(Exception):
-    """A load that is not made; the text says why."""
 
 
 def sha256(data):

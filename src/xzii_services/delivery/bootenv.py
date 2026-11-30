@@ -27,6 +27,7 @@ import zlib
 
 from xzii_services import unit
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused
 from xzii_services.util.store import store
 
 SIZE = 0x20000
@@ -45,9 +46,6 @@ FLASH_ERASE_URL = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/armv7/mtd-ut
 FLASH_ERASE_PACKAGE_SHA256 = '21e9b321870a01e0e03f1e33d347ac0590a4c4705ad5481bf2d7d02cb5cd5129'
 FLASH_ERASE_SHA256 = '982e392302d9a0911c3a89ecd1ce61145f585090de3ddce26a885c15a0da2506'
 
-
-class Refused(Exception):
-    """Something this module does not do; the text says why."""
 
 
 def sha256(data):

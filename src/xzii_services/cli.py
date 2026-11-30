@@ -38,6 +38,7 @@ from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused
 from xzii_services.util.redact import redact
 from xzii_services.util.store import store
 
@@ -177,12 +178,12 @@ def load(args):
     if entry is not None:
         wrong = catalog.problem(args.name, entry)
         if wrong:
-            raise catalog.Refused(wrong)
+            raise Refused(wrong)
         image, _ = payload.read(catalog.image_path(args.name))
     else:
         path = Path(args.name)
         if not path.exists():
-            raise catalog.Refused(f'{args.name} is neither a catalog name nor a payload path')
+            raise Refused(f'{args.name} is neither a catalog name nor a payload path')
         if path.suffix == '.toml':
             _, planned = package.load_spec(path)
             path = store() / 'trials' / planned['image_id']
@@ -204,7 +205,7 @@ def deck(args):
         elif args.file:
             program.run(Path(args.file).read_bytes())
         else:
-            raise program.Refused('name the program to run, or --back for the image\'s own')
+            raise Refused('name the program to run, or --back for the image\'s own')
     return 0
 
 
@@ -264,7 +265,7 @@ def package_image(args):
         _, result = package.load_spec(args.spec)
     else:
         if not args.out:
-            raise ValueError('package requires --out DIRECTORY')
+            raise Refused('package requires --out DIRECTORY')
         result = package.package(args.spec, args.out, mkimage=args.mkimage, dtc=args.dtc, fdtput=args.fdtput, epoch=args.epoch)
     print(json.dumps(result, indent=2))
     return 0
@@ -442,6 +443,12 @@ def parser():
     return top
 
 
+# What every verb exits with: 0 done; 1 refused (nothing changed, or stopped before changing anything, its text says
+# why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 a lease another holds (as
+# `lease run` does).
+EXIT = {'refused': 1, 'failed': 2, 'unreachable': 3, 'held': lease.HELD}
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     # everything after the first `--` is another program's command line, not ours to parse
@@ -453,15 +460,18 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, flashroot.Refused, lease.Held) as refusal:
+    except Refused as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
-        return 1
+        return EXIT['refused']
+    except lease.Held as held:
+        print(f'HELD: {held}', file=sys.stderr)
+        return EXIT['held']
     except unit.Unreachable as problem:
         print(f'xs: {redact(str(problem))}', file=sys.stderr)
-        return 1
+        return EXIT['unreachable']
     except (ValueError, OSError, subprocess.CalledProcessError) as problem:
         print(f'xs: {problem}', file=sys.stderr)
-        return 2
+        return EXIT['failed']
 
 
 if __name__ == '__main__':

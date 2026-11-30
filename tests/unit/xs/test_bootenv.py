@@ -6,6 +6,7 @@ import pytest
 
 from xzii_services import unit
 from xzii_services.delivery import bootenv
+from xzii_services.util.errors import Refused
 
 FACTORY = {'bootdelay': '0', 'bootcmd': 'run bootcmd_nand', 'bootcmd_nand': 'run bootargs_base bootargs_nand; bootm',
            'bootargs_base': 'setenv bootargs console=ttymxc0,115200 fec_mac=${ethaddr}', 'loadaddr': '0x10800000',
@@ -103,14 +104,14 @@ def test_writing_what_is_already_there_touches_nothing(controller):
 
 def test_a_read_back_that_differs_stops_with_the_saved_block_named(controller):
     controller(EARLIER, corrupt=True)
-    with pytest.raises(bootenv.Refused, match='Do not power the controller off') as stopped:
+    with pytest.raises(Refused, match='Do not power the controller off') as stopped:
         bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
     assert 'xs bootenv write --file' in str(stopped.value)
 
 
 def test_a_kernel_that_keeps_the_partition_read_only_is_refused_before_anything_is_saved_or_sent(controller, store):
     unit_ = controller(EARLIER, writable=False)
-    with pytest.raises(bootenv.Refused, match='read-only'):
+    with pytest.raises(Refused, match='read-only'):
         bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
     assert 'upload' not in unit_.commands and not (store / 'bootenv').exists()
     # reading is still possible
@@ -119,11 +120,11 @@ def test_a_kernel_that_keeps_the_partition_read_only_is_refused_before_anything_
 
 def test_a_partition_with_a_bad_block_or_no_nand_is_refused(monkeypatch):
     monkeypatch.setattr(unit, 'run', lambda command, **options: b'dev: size erasesize name\n')
-    with pytest.raises(bootenv.Refused, match='no partition named env'):
+    with pytest.raises(Refused, match='no partition named env'):
         bootenv.device()
     monkeypatch.setattr(unit, 'run', lambda command, **options: b'mtd2: 00100000 00020000 "env"\n' if 'proc' in command else
                         (b'131072' if 'erasesize' in command else b'1'))
-    with pytest.raises(bootenv.Refused, match='bad block'):
+    with pytest.raises(Refused, match='bad block'):
         bootenv.device()
 
 
@@ -140,11 +141,11 @@ def test_the_factory_system_writes_with_its_own_tools(controller, store):
 def test_a_write_never_drops_what_a_wipe_cannot_bring_back(controller, store):
     unit_ = controller(EARLIER)
     without = {name: value for name, value in FACTORY.items() if name != 'ubifs_formatted'}
-    with pytest.raises(bootenv.Refused, match='ubifs_formatted.*formats its settings'):
+    with pytest.raises(Refused, match='ubifs_formatted.*formats its settings'):
         bootenv.write(bootenv.encode(without), say=lambda line: None)
     assert bootenv.decode(bytes(unit_.flash)) == EARLIER
     other = FACTORY | {'serial_num': 'ANOTHER'}
-    with pytest.raises(bootenv.Refused, match='serial_num'):
+    with pytest.raises(Refused, match='serial_num'):
         bootenv.write(bootenv.encode(other), say=lambda line: None)
     bootenv.write(bootenv.encode(FACTORY), say=lambda line: None)      # keeps them all
     assert bootenv.decode(bytes(unit_.flash))['ubifs_formatted'] == 'true'

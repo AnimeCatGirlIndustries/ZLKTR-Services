@@ -26,6 +26,7 @@ import urllib.request
 
 from xzii_services import unit
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused, require
 from xzii_services.util.store import store
 
 PARTITION = 'ubi'
@@ -57,17 +58,9 @@ TOOLS = {
 MUSL = '/lib/ld-musl-armhf.so.1'
 
 
-class Refused(Exception):
-    """Something this module does not do; the text says why."""
-
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def require(condition, message):
-    if not condition:
-        raise Refused(message)
 
 
 def tools():

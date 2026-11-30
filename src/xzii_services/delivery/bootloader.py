@@ -18,10 +18,10 @@ import time
 from xzii_services import unit
 from xzii_services.delivery import kexec
 from xzii_services.image import bootloader as image
-from xzii_services.image.fdt import require
 from xzii_services.image.nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.image.payload import digest
 from xzii_services.util import journal
+from xzii_services.util.errors import Refused, require
 from xzii_services.util.store import store
 
 STAGE = '/tmp/xs-loader'
@@ -114,7 +114,7 @@ def position(current, files, steps):
         at = step['offset'] // PAGE * RAW_PAGE
         if current[:at] == images[done][:at] and current[at + image.RAW_BLOCK:] == images[done][at + image.RAW_BLOCK:]:
             return done, True
-    raise ValueError('the boot partition is at none of the package\'s steps: bytes differ outside the next step\'s block')
+    raise Refused('the boot partition is at none of the package\'s steps: bytes differ outside the next step\'s block')
 
 
 def protected():

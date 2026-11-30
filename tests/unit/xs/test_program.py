@@ -6,6 +6,7 @@ import pytest
 
 from xzii_services import unit
 from xzii_services.delivery import program
+from xzii_services.util.errors import Refused
 
 ARM = b'\x7fELF\x01\x01\x01' + bytes(11) + struct.pack('<H', 40) + bytes(30)
 
@@ -63,14 +64,14 @@ def test_a_development_build_replaces_the_program_and_back(controller, store):
 
 def test_only_an_arm_program_on_a_development_image(controller, store):
     controller()
-    with pytest.raises(program.Refused, match='ARM executable'):
+    with pytest.raises(Refused, match='ARM executable'):
         program.run(b'#!/bin/sh\n', say=lambda line: None)
     controller(cmdline='console=ttymxc0 rdinit=/init')
-    with pytest.raises(program.Refused, match='development'):
+    with pytest.raises(Refused, match='development'):
         program.run(ARM, say=lambda line: None)
 
 
 def test_a_supervisor_that_does_not_read_the_path_is_named(controller, store):
     controller(reads_path=False)
-    with pytest.raises(program.Refused, match='does not read /run/deck.path'):
+    with pytest.raises(Refused, match='does not read /run/deck.path'):
         program.run(ARM, say=lambda line: None)

@@ -2,7 +2,7 @@
 """XDJ-XZ ROM/NAND geometry and control-page validation shared by delivery and emulation."""
 import struct
 
-from .fdt import require
+from xzii_services.util.errors import require
 
 PAGE = 2048
 BOOT_SIZE = 0x300000

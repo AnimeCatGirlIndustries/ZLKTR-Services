@@ -9,6 +9,7 @@ import pytest
 
 from xzii_services import unit
 from xzii_services.delivery import flashroot
+from xzii_services.util.errors import Refused
 
 MiB = 1 << 20
 FAKE_TOOLS = {name: f'tool {name}'.encode() for name in flashroot.TOOLS}
@@ -88,17 +89,17 @@ def test_the_image_must_be_ubifs_and_fit_the_system_volume(tmp_path):
     assert flashroot.check_image(good)[1] == hashlib.sha256(ubifs()).hexdigest()
     other = tmp_path / 'other.img'
     other.write_bytes(b'\0' * 4096)
-    with pytest.raises(flashroot.Refused, match='not a UBIFS image'):
+    with pytest.raises(Refused, match='not a UBIFS image'):
         flashroot.check_image(other)
     big = tmp_path / 'big.img'
     big.write_bytes(ubifs(64 * MiB + 1))
-    with pytest.raises(flashroot.Refused, match='more than'):
+    with pytest.raises(Refused, match='more than'):
         flashroot.check_image(big)
 
 
 def test_the_plan_refuses_the_old_table(controller):
     controller(table=False)
-    with pytest.raises(flashroot.Refused, match='no partition named ubi'):
+    with pytest.raises(Refused, match='no partition named ubi'):
         flashroot.plan()
 
 
@@ -134,7 +135,7 @@ def test_a_read_back_that_differs_stops_and_names_the_way_back(controller, tmp_p
     controller(corrupt=True)
     image = tmp_path / 'system.img'
     image.write_bytes(ubifs())
-    with pytest.raises(flashroot.Refused, match='does NOT read back') as stopped:
+    with pytest.raises(Refused, match='does NOT read back') as stopped:
         flashroot.install(image, say=lambda line: None)
     assert 'xs flashroot restore' in str(stopped.value)
     saved = next((store / 'flashroot').iterdir())
@@ -154,6 +155,6 @@ def test_restore_refuses_when_the_bad_blocks_changed(controller, tmp_path):
     made = controller(bad=3)
     before = tmp_path / 'before.bin'
     before.write_bytes(b'\x33' * (flashroot.SIZE - flashroot.ERASE))
-    with pytest.raises(flashroot.Refused, match='bad blocks have changed'):
+    with pytest.raises(Refused, match='bad blocks have changed'):
         flashroot.restore(before, say=lambda line: None)
     assert not any('flash_erase' in c or 'nandwrite' in c for c in made.commands)

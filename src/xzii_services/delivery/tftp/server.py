@@ -15,6 +15,7 @@ import threading
 import time
 
 from xzii_services import catalog
+from xzii_services.util.errors import Refused
 
 # A named image, for a check that fetches one that is not selected: images/NAME
 PREFIX = 'images/'
@@ -155,7 +156,7 @@ def selection():
         if name.startswith(PREFIX):
             try:
                 path = catalog.image_path(name[len(PREFIX):])
-            except catalog.Refused:
+            except Refused:
                 return None
             return path if path.is_file() else None
         return None

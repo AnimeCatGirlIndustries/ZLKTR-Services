@@ -23,7 +23,8 @@ one fails its checksum: every valid FCB points at a complete copy throughout.
 import json
 from pathlib import Path
 
-from .fdt import require
+from xzii_services.util.errors import require
+
 from .nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, FCB_PAGES, PAGE, RAW_PAGE, check_fcb, physical
 from .payload import digest
 

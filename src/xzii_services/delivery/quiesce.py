@@ -9,6 +9,7 @@ import shlex
 import time
 
 from xzii_services import unit
+from xzii_services.util.errors import Refused
 
 GROUP = '/sys/fs/cgroup/rt'
 RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'devpts', 'cgroup2', 'debugfs', 'tracefs', 'configfs'}
@@ -17,10 +18,10 @@ RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'dev
 def mounts():
     text = unit.text('cat /proc/mounts')
     if not text:
-        raise ValueError('cannot establish mounted filesystems')
+        raise Refused('cannot establish mounted filesystems')
     rows = [line.split() for line in text.splitlines()]
     if any(len(row) != 6 for row in rows):
-        raise ValueError('malformed mount table')
+        raise Refused('malformed mount table')
     return [row for row in rows if row[2] not in RAM_FILESYSTEMS]
 
 
@@ -64,14 +65,14 @@ def stop():
     """Freeze/kill the application, unmount detached media. Return whether this call froze it."""
     review = plan()
     if not review['ready']:
-        raise ValueError('; '.join(review['blockers']))
+        raise Refused('; '.join(review['blockers']))
     changed = not frozen()
     try:
         unit.run(f'echo 1 > {GROUP}/cgroup.freeze')
         deadline = time.monotonic() + 5
         while not frozen():
             if time.monotonic() >= deadline:
-                raise ValueError('application cgroup did not freeze')
+                raise Refused('application cgroup did not freeze')
             time.sleep(.1)
         unit.run(f'echo 1 > {GROUP}/cgroup.kill')
         for path in review['detached_mounts']:
@@ -82,10 +83,10 @@ def stop():
         deadline = time.monotonic() + 5
         while not deck_held():
             if time.monotonic() >= deadline:
-                raise ValueError('application did not settle in the frozen cgroup')
+                raise Refused('application did not settle in the frozen cgroup')
             time.sleep(.1)
         if mounts() or unit.text('ls /sys/class/block'):
-            raise ValueError('storage state changed during quiescence')
+            raise Refused('storage state changed during quiescence')
         return changed
     except Exception:
         if changed:
