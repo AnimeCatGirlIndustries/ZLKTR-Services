@@ -16,25 +16,15 @@ are the same operation on different packages.
 """
 import json
 from pathlib import Path
-import time
 
 from xzii_services import unit
-from xzii_services.delivery import kexec
-from xzii_services.delivery.bootloader import (
-    CAPTURED,
-    SLOT_SIZE,
-    WRITER,
-    WRITER_SECONDS,
-    ecc_digest,
-    geometry,
-    raw,
-    writer_done,
-)
+from xzii_services.delivery import nand_io, remote
+from xzii_services.delivery.nand_io import CAPTURED, SLOT_SIZE, ecc, ecc_digest, raw, writer_done
 from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.util import journal
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
-from xzii_services.util.store import store
+from xzii_services.util.store import run_directory
 
 # The two slots as this controller has them; a package's partition must be one of these, whole.
 PARTITIONS = {letter: dict(name=name, mtd=mtd, nand_offset=at, size=SLOT_SIZE, erasesize=ERASE, writesize=PAGE,
@@ -122,14 +112,7 @@ def plan(path, operation=None, letter=None):
     files, manifest = read(path, operation, letter)
     part = manifest['partition']
     name = part['name']
-    require('recovery' in unit.text('cat /proc/cmdline').split(), 'writing a kernel slot requires the recovery image')
-    problems = kexec.clean_runtime()
-    require(not problems, '; '.join(problems))
-    target = 'emulator' if '(QEMU xdj-xz)' in unit.text('cat /proc/device-tree/model') else 'hardware'
-    require(target == manifest['target'], f'the package is for {manifest["target"]}, the controller is {target}')
-    geometry(CAPTURED)
-    require(unit.text(f'/sbin/{WRITER} --version') == f'{WRITER} v1', 'the bounded raw MTD writer is required')
-    writer_done()
+    nand_io.preflight(manifest['target'], 'a kernel slot')
     current = raw(part['mtd'], SLOT_SIZE)
     outside(current, files, manifest)
     held = protected(part)
@@ -152,35 +135,23 @@ def write(path, operation, letter=None, say=print):
     if review['written']:
         say(f'{name} already holds the package\'s bytes; nothing written.')
         return review
-    stamp, n = time.strftime('%Y%m%d-%H%M%S'), 0
-    while True:                 # one directory per run, even for a retry within the same second
-        saved = store() / 'slots' / (stamp + (f'-{n}' if n else ''))
-        try:
-            saved.mkdir(parents=True)
-            break
-        except FileExistsError:
-            n += 1
+    saved = run_directory('slots')
     current = raw(mtd, SLOT_SIZE)
     outside(current, files, manifest)
     remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
     require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
     (saved / f'{name}-before.raw').write_bytes(current)
     (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    unit.run(f'mkdir -p {STAGE} && chmod 700 {STAGE}')
-    for step in review['remaining']:
-        data, staged = block(files['after'], step['offset']), f"{STAGE}/block-{step['offset']:x}.raw"
-        unit.run(f'cat > {staged}', data, timeout=60)
-        require(unit.text(f'sha256sum {staged}').split()[0] == sha256(data), 'a staged block arrived with other bytes')
+    staged = remote.stage(STAGE, {f"block-{step['offset']:x}.raw": block(files['after'], step['offset']) for step in review['remaining']})
     journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
     completed, failure, result = [], None, {}
     try:
         for step in review['remaining']:
             offset = step['offset']
-            unit.run(f'/sbin/{WRITER} /dev/mtd{mtd} {offset} {STAGE}/block-{offset:x}.raw', timeout=WRITER_SECONDS)
-            require(sha256(raw(mtd, ERASE, offset)) == step['after_sha256'], f'raw read-back differs at {offset:#x}')
+            nand_io.write_block(mtd, offset, staged[f'block-{offset:x}.raw'], step['after_sha256'])
             completed.append(offset)
         failures, corrected = ecc_counts(part)
-        seen = unit.run(f'busybox nanddump --bb=padbad -l {SLOT_SIZE} /dev/mtd{mtd}ro', timeout=180)
+        seen = ecc(mtd, SLOT_SIZE)
         failures_after, corrected_after = ecc_counts(part)
         result['corrected_bits'] = corrected_after - corrected       # a record: the stock copy's own cells, say
         require(seen == files['ecc'] and failures_after == failures, f'{name} does not read back through ECC as the package says')

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from xzii_services import unit
-from xzii_services.delivery import slot
+from xzii_services.delivery import remote, slot
 
 
 def main():
@@ -26,7 +26,7 @@ def main():
     args = parser.parse_args()
     ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
     with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
-        if '(QEMU xdj-xz)' not in unit.text('cat /proc/device-tree/model'):
+        if remote.target() != 'emulator':
             raise ValueError('kernel slot regression requires QEMU')
         result = slot.plan(args.path) if args.operation == 'plan' else slot.write(args.path, args.operation)
     args.out.write_text(json.dumps(result, indent=2) + '\n')

@@ -11,6 +11,7 @@ import pytest
 
 from xzii_services.delivery import bootloader as delivery
 from xzii_services.image import bootloader, nand
+from xzii_services.util import store as stores
 from xzii_services.util.hashing import sha256
 
 ERASE, PAGE, RAW_PAGE, RAW_BLOCK = nand.ERASE, nand.PAGE, nand.RAW_PAGE, bootloader.RAW_BLOCK
@@ -181,7 +182,7 @@ class Unit:
             slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE), '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}
             source = self.boot if device == '/dev/mtd0ro' else self.env if device == '/dev/mtd2ro' else slots[device]
             return bytes(raw_at(source, offset, size))
-        if command.startswith('busybox nanddump --bb=padbad') and '-s' not in words:
+        if command.startswith('busybox nanddump --bb=padbad') and words[-1] != '/dev/mtd0ro':
             # a whole partition through ECC (the regions a loader write must not change): its data bytes
             raw_part = {'/dev/mtd2ro': self.env, '/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE),
                         '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}[words[-1]]
@@ -192,7 +193,7 @@ class Unit:
                 self.failures += 1
             data = data_pages(raw_at(self.boot, offset, size))
             return data[:-1] + b'\0' if self.ecc_wrong else data
-        if command.startswith(('mkdir', 'chmod')):
+        if command.startswith(('rm -rf', 'mkdir', 'chmod')):
             return b''
         if command.startswith('cat > '):
             self.files[words[2]] = data
@@ -258,7 +259,7 @@ def test_copy_2_is_written_whole_and_read_through_ecc_before_any_fcb(tmp_path, c
     assert all(startable(state, STOCK, NEW_B) for state in unit.states)
     review = delivery.plan(path)
     assert review['installed'] and review['steps'] == [] and set(review['protected']) == {'env', 'kernel_a', 'kernel_b'}
-    saved = next((delivery.store() / 'bootloader').iterdir())
+    saved = next((stores.store() / 'bootloader').iterdir())
     assert sorted(p.name for p in saved.iterdir()) == ['boot-after.raw', 'boot-before.raw', 'env-before.raw', 'manifest.json', 'result.json']
 
 
@@ -298,7 +299,7 @@ def test_a_stopped_write_keeps_its_error_and_the_same_package_finishes_it(tmp_pa
     unit = controller(STOCK, fail_at=f'/tmp/xs-loader/step-{step}.raw', cut=cut)
     with pytest.raises(ValueError, match='program failed'):
         delivery.write(path, 'install', say=quiet)
-    saved = json.loads(next((delivery.store() / 'bootloader').glob('*/result.json')).read_text())
+    saved = json.loads(next((stores.store() / 'bootloader').glob('*/result.json')).read_text())
     assert saved['error'] == 'program failed' and saved['completed'] == list(range(step)) and not saved['complete']
     unit.fail_at = None
     review = delivery.plan(path)

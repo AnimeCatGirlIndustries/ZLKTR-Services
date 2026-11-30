@@ -11,7 +11,7 @@ import re
 import time
 
 from xzii_services import unit
-from xzii_services.delivery import quiesce
+from xzii_services.delivery import quiesce, remote
 from xzii_services.image import payload
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
@@ -24,8 +24,6 @@ IMAGE_WORD, SOURCE = 'xzii.image=', 'xzii.source=kexec'
 ADDRESS_WORD = 'xzii.utility.mac='
 ADDRESS = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
 START_SECONDS = 180
-
-
 
 
 def key(word):
@@ -51,7 +49,7 @@ def clean_runtime():
     blocked = [row[1] for row in quiesce.mounts()]
     problems = []
     source_supervisor = unit.text('readlink /proc/1/exe') == '/sbin/supervisor'
-    recovery = 'recovery' in unit.text('cat /proc/cmdline').split()
+    recovery = 'recovery' in remote.words()
     held = quiesce.deck_held() if source_supervisor and not recovery else False
     if source_supervisor and not recovery and not held:
         problems.append('source supervisor can restart the deck; use --stop-deck after disconnecting media')
@@ -66,8 +64,7 @@ def plan(image, *, stop_deck=False):
     """Read-only admission and controller preflight. No staging, kexec load or lease mutation."""
     item = payload.inspect(image)
     before = unit.text('cat /proc/sys/kernel/random/boot_id')
-    model = unit.text('cat /proc/device-tree/model').strip('\0')
-    target = 'emulator' if '(QEMU xdj-xz)' in model else 'hardware'
+    target = remote.target()
     stop_plan = quiesce.plan() if stop_deck else None
     problems = list(stop_plan["blockers"]) if stop_plan else clean_runtime()
     if item.target != target:
@@ -76,11 +73,10 @@ def plan(image, *, stop_deck=False):
         problems.append('the running kernel has no kexec, or an image is already loaded')
     if unit.text('command -v kexec || echo absent') == 'absent':
         problems.append('the running image has no kexec tool')
-    if unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts") != 'tmpfs':
-        problems.append('/tmp on the controller is not RAM')
     need = (sum(len(part) for part in item.parts.values()) + 1023) // 1024 + 64
-    if int(unit.text("df -k /tmp | awk 'NR == 2 {print $4}'")) < need:
-        problems.append(f'RAM scratch needs {need} kB')
+    short = remote.scratch(need)
+    if short:
+        problems.append(short)
     return dict(payload=item.record(), command_line=command_line(item.bootargs.split(), address()),
                 boot_before=before, scratch_kib=need, ready=not problems, blockers=problems, quiesce=stop_plan)
 
@@ -94,11 +90,7 @@ def load(image, say=print, *, stop_deck=False):
     kernel, tree, root = (item.parts[name] for name in ('kernel', 'dtb', 'initrd'))
     wanted, boot_before, line = item.image_id, review['boot_before'], review['command_line']
     say(f'1. the controller can load an image; this one is {wanted}')
-    unit.run(f'rm -rf {STAGE} && mkdir -m 700 {STAGE}')
-    for name, data in (('kernel', kernel), ('tree', tree), ('root', root), ('cmdline', line.encode())):
-        unit.run(f'cat > {STAGE}/{name}', data, timeout=180)
-        if unit.text(f'sha256sum {STAGE}/{name}').split()[0] != sha256(data):
-            raise unit.Unreachable(f'{name} arrived on the controller with other bytes; nothing was loaded')
+    remote.stage(STAGE, dict(kernel=kernel, tree=tree, root=root, cmdline=line.encode()))
     say('2. kernel, device tree and root are in the controller\'s RAM, checked by SHA-256')
     unit.run(f'kexec -l {STAGE}/kernel --dtb={STAGE}/tree --initrd={STAGE}/root --command-line="$(cat {STAGE}/cmdline)"', timeout=60)
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':

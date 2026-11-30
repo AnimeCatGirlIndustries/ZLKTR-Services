@@ -15,7 +15,6 @@ standard tools: `nanddump`, `flash_erase` and `nandwrite` (mtd-utils or BusyBox)
 `flash_erase` is given one in RAM. The block as it was is saved in the store first; writing that file
 back is the way out.
 """
-import hashlib
 import io
 from pathlib import Path
 import re
@@ -26,6 +25,7 @@ import urllib.request
 import zlib
 
 from xzii_services import unit
+from xzii_services.delivery import remote
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
@@ -33,6 +33,7 @@ from xzii_services.util.store import store
 
 SIZE = 0x20000
 PARTITION = 'env'
+STAGE = '/tmp/xs-env'
 # linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
 MTD_WRITEABLE = 0x400
 VARIABLE = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
@@ -46,8 +47,6 @@ KEPT = ('ethaddr', 'serial_num', 'release', 'rev_boot', 'rev_kernel', 'rev_rootf
 FLASH_ERASE_URL = 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/armv7/mtd-utils-flash-2.2.1-r0.apk'
 FLASH_ERASE_PACKAGE_SHA256 = '21e9b321870a01e0e03f1e33d347ac0590a4c4705ad5481bf2d7d02cb5cd5129'
 FLASH_ERASE_SHA256 = '982e392302d9a0911c3a89ecd1ce61145f585090de3ddce26a885c15a0da2506'
-
-
 
 
 def decode(block):
@@ -126,15 +125,6 @@ def flash_erase():
     return data
 
 
-def same(path, data):
-    """Whether a file on the controller holds exactly these bytes: by sha256sum, or by md5sum where that is all
-    the system has (the factory's BusyBox)."""
-    for tool, local in (('sha256sum', hashlib.sha256), ('md5sum', hashlib.md5)):
-        if unit.text(f'command -v {tool} || true'):
-            return unit.text(f'{tool} {path}').split()[0] == local(data).hexdigest()
-    raise Refused('the controller has neither sha256sum nor md5sum: what arrives there cannot be checked')
-
-
 def save(block, label):
     """Keep a block in the store; returns the file."""
     directory = store() / 'bootenv'
@@ -181,26 +171,20 @@ def write(block, say=print):
         wrong = losses(current, decode(block))
         if wrong:
             raise Refused(wrong + f'; nothing was written. The block that is there: {kept}')
-    scratch = unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts")
-    if scratch != 'tmpfs':
-        raise Refused('/tmp on the controller is not RAM')
+    short = remote.scratch(512)
+    if short:
+        raise Refused(short)
     eraser = unit.text('command -v flash_erase || true')
-    sent = [('xs-env.bin', block)] + ([] if eraser else [('xs-flash_erase', flash_erase())])
-    for name, data in sent:
-        unit.run(f'cat > /tmp/{name}', data, timeout=60)
-        if not same(f'/tmp/{name}', data):
-            raise unit.Unreachable(f'{name} arrived on the controller with other bytes; nothing was erased or written')
-    if not eraser:
-        unit.run('chmod 700 /tmp/xs-flash_erase')
-        eraser = '/tmp/xs-flash_erase'
+    staged = remote.stage(STAGE, {'env.bin': block} | ({} if eraser else {'flash_erase': flash_erase()}), executable=('flash_erase',))
+    eraser = eraser or staged['flash_erase']
     say(f'2. the new block is in the controller\'s RAM, checked; the erase is {eraser}')
     journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept), eraser=eraser)
     unit.run(f'{eraser} -q {target} 0 1', timeout=60)
     say('3. erased the environment\'s block')
-    unit.run(f'nandwrite -p {target} /tmp/xs-env.bin', timeout=60)
+    unit.run(f'nandwrite -p {target} {staged["env.bin"]}', timeout=60)
     say('4. wrote the new block')
     after = read()
-    unit.run('rm -f /tmp/xs-env.bin /tmp/xs-flash_erase', check=False)
+    unit.run(f'rm -rf {STAGE}', check=False)
     if after != block:
         journal.record('bootenv write FAILED', read_back=sha256(after), saved=str(kept))
         raise Refused('the environment does NOT read back as written. Do not power the controller off. '

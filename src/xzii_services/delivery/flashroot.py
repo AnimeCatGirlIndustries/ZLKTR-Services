@@ -24,10 +24,11 @@ import time
 import urllib.request
 
 from xzii_services import unit
+from xzii_services.delivery import remote
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
-from xzii_services.util.store import store
+from xzii_services.util.store import run_directory, store
 
 PARTITION = 'ubi'
 SIZE = 230 << 20
@@ -56,8 +57,6 @@ TOOLS = {
     'flash_erase': ('mtd-utils-flash-2.2.1-r0.apk', '982e392302d9a0911c3a89ecd1ce61145f585090de3ddce26a885c15a0da2506'),
 }
 MUSL = '/lib/ld-musl-armhf.so.1'
-
-
 
 
 def tools():
@@ -126,34 +125,21 @@ def plan(image=None):
         problems.append('the running kernel has no UBI')
     if unit.text(f'test -e {MUSL} && echo yes || echo no') != 'yes':
         problems.append(f'the running image has no {MUSL} for the tools')
-    if unit.text("awk '$2 == \"/tmp\" {print $3}' /proc/mounts") != 'tmpfs':
-        problems.append('/tmp on the controller is not RAM')
-    record = dict(device=f'mtd{number}', bytes=size, erase=erase, bad_blocks=bad)
+    record, need = dict(device=f'mtd{number}', bytes=size, erase=erase, bad_blocks=bad), 0
     if image is not None:
         data, digest = check_image(image)
         record |= dict(image=str(image), image_bytes=len(data), image_sha256=digest)
         need = (len(data) + sum(len(t) for t in tools().values())) // 1024 + 1024
-        free = int(unit.text("df -k /tmp | awk 'NR == 2 {print $4}'"))
-        if free < need:
-            problems.append(f'/tmp has {free} kB free, the image and the tools need {need}')
+    short = remote.scratch(need)
+    if short:
+        problems.append(short)
     return record | dict(ready=not problems, blockers=problems)
 
 
 def stage(files, say):
-    """Put {name: bytes} in the controller's RAM under STAGE and check each by SHA-256."""
-    unit.run(f'rm -rf {STAGE} && mkdir -m 700 {STAGE}')
-    for name, data in files.items():
-        unit.run(f'cat > {STAGE}/{name}', data, timeout=300)
-        require(unit.text(f'sha256sum {STAGE}/{name}').split()[0] == sha256(data), f'{name} arrived on the controller with other bytes')
-        if name in TOOLS:
-            unit.run(f'chmod 700 {STAGE}/{name}')
+    """Put {name: bytes} in the controller's RAM under STAGE, each checked there."""
+    remote.stage(STAGE, files, executable=TOOLS)
     say(f'   staged and checked: {", ".join(files)}')
-
-
-def directory():
-    path = store() / 'flashroot' / time.strftime('%Y%m%d-%H%M%S')
-    path.mkdir(parents=True)
-    return path
 
 
 def save(number, good, path, say):
@@ -174,7 +160,7 @@ def install(image, say=print):
     review = plan(image)
     require(review['ready'], '; '.join(review['blockers']))
     number = int(review['device'][3:])
-    out = directory()
+    out = run_directory('flashroot')
     result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'), steps=[])
     try:
         say('1. the tools and the image into the controller\'s RAM')

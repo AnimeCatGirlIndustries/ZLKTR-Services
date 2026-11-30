@@ -7,6 +7,7 @@ import pytest
 from xzii_services import unit
 from xzii_services.delivery import kexec, slot
 from xzii_services.image import nand
+from xzii_services.util import store as stores
 from xzii_services.util.hashing import sha256
 
 RAW = slot.RAW_SIZE
@@ -79,13 +80,13 @@ class Controller:
                 self.raw_reads += 1
                 data[100] ^= self.raw_reads & 1           # one bit that reads differently from one read to the next
             return bytes(data)
-        if command.startswith('busybox nanddump --bb=padbad -l'):
+        if command.startswith('busybox nanddump --bb=padbad'):
             number = int(words[-1][8])
             if number != self.slot:                       # a protected region, read through ECC: its data bytes
                 raw_part = bytes(self.mtd[number])
                 return b''.join(raw_part[o:o + nand.PAGE] for o in range(0, len(raw_part), nand.RAW_PAGE))
             return self.ecc_for.get(sha256(bytes(self.mtd[self.slot])), b'not readable')
-        if command.startswith(('mkdir', 'chmod')):
+        if command.startswith(('rm -rf', 'mkdir', 'chmod')):
             return b''
         if command.startswith('cat > '):
             self.files[words[2]] = data
@@ -132,7 +133,7 @@ def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, c
     assert result['partition'] == name and set(slot.plan(path)['protected']) == {'boot', 'env', 'kernel_a', 'kernel_b'} - {name}
     assert result['corrected_bits'] == 3
     assert slot.plan(path, letter=letter)['written']
-    assert sorted(p.name for p in next((slot.store() / 'slots').iterdir()).iterdir()) == [
+    assert sorted(p.name for p in next((stores.store() / 'slots').iterdir()).iterdir()) == [
         f'{name}-after.raw', f'{name}-before.raw', 'manifest.json', 'result.json']
 
 
@@ -184,7 +185,7 @@ def test_a_failed_write_keeps_its_error_and_the_same_package_finishes_it(tmp_pat
     unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, fail_at=2 * nand.ERASE)
     with pytest.raises(ValueError, match='program failed'):
         slot.write(path, 'install', say=lambda line: None)
-    saved = json.loads(next((slot.store() / 'slots').glob('*/result.json')).read_text())
+    saved = json.loads(next((stores.store() / 'slots').glob('*/result.json')).read_text())
     assert saved['error'] == 'program failed' and saved['completed'] == [0, nand.ERASE]
     unit_.fail_at = None
     slot.write(path, 'install', say=lambda line: None)

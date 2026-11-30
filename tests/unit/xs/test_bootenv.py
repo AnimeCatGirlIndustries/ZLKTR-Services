@@ -38,7 +38,7 @@ class Controller:
         self.factory = factory
 
     def run(self, command, data=None, timeout=30, check=True):
-        self.commands.append(command.split()[0] if not command.startswith('cat >') else 'upload')
+        self.commands.append('upload' if command.startswith('cat >') else 'md5sum' if self.factory and '|| md5sum' in command else command.split()[0])
         if command == 'cat /proc/mtd':
             return b'dev:    size   erasesize  name\nmtd2: 00100000 00020000 "env"\n'
         if command.startswith('command -v '):
@@ -53,20 +53,21 @@ class Controller:
             return bytes(self.flash)
         if command.startswith('awk'):
             return b'tmpfs\n'
+        if command.startswith('df -k'):
+            return b'100000\n'
         if command.startswith('cat > /tmp/'):
             self.files[command.split('/tmp/')[1]] = data
             return b''
         if command.startswith('sha256sum /tmp/'):
-            return sha256(self.files[command.split('/tmp/')[1]]).encode() + b'  x\n'
-        if command.startswith('md5sum /tmp/'):
-            return hashlib.md5(self.files[command.split('/tmp/')[1]]).hexdigest().encode() + b'  x\n'
-        if command.startswith(('/tmp/xs-flash_erase', '/usr/bin/flash_erase')):
+            data = self.files[command.split()[1].split('/tmp/')[1]]
+            return (hashlib.md5(data).hexdigest() if self.factory else sha256(data)).encode() + b'  x\n'
+        if command.startswith(('/tmp/xs-env/flash_erase', '/usr/bin/flash_erase')):
             assert command.split()[-3:] == ['/dev/mtd2', '0', '1']
             self.flash[:] = b'\xff' * bootenv.SIZE
             return b''
         if command.startswith('nandwrite'):
             assert bytes(self.flash) == b'\xff' * bootenv.SIZE, 'written without an erase'
-            self.flash[:] = self.files['xs-env.bin']
+            self.flash[:] = self.files['xs-env/env.bin']
             if self.corrupt:
                 self.flash[9] ^= 1
             return b''
@@ -90,8 +91,8 @@ def test_write_saves_erases_writes_and_reads_back(controller, store):
     kept = bootenv.write(new, say=said.append)
     assert bytes(unit_.flash) == new and kept.read_bytes() == bootenv.encode(EARLIER)
     assert [line[:2] for line in said] == ['1.', '2.', '3.', '4.', '5.']
-    order = [c for c in unit_.commands if c in ('upload', '/tmp/xs-flash_erase', 'nandwrite')]
-    assert order == ['upload', 'upload', '/tmp/xs-flash_erase', 'nandwrite']
+    order = [c for c in unit_.commands if c in ('upload', '/tmp/xs-env/flash_erase', 'nandwrite')]
+    assert order == ['upload', 'upload', '/tmp/xs-env/flash_erase', 'nandwrite']
     # the way out: the saved block written back gives the environment as it was
     bootenv.write(kept.read_bytes(), say=said.append)
     assert bootenv.decode(bytes(unit_.flash)) == EARLIER
@@ -100,7 +101,7 @@ def test_write_saves_erases_writes_and_reads_back(controller, store):
 def test_writing_what_is_already_there_touches_nothing(controller):
     unit_ = controller(FACTORY)
     bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
-    assert '/tmp/xs-flash_erase' not in unit_.commands and 'nandwrite' not in unit_.commands
+    assert '/tmp/xs-env/flash_erase' not in unit_.commands and 'nandwrite' not in unit_.commands
 
 
 def test_a_read_back_that_differs_stops_with_the_saved_block_named(controller):
@@ -135,7 +136,7 @@ def test_the_factory_system_writes_with_its_own_tools(controller, store):
     said = []
     bootenv.write(new, say=said.append)
     assert bytes(unit_.flash) == new and '/usr/bin/flash_erase' in said[1]
-    order = [c for c in unit_.commands if c in ('upload', '/tmp/xs-flash_erase', '/usr/bin/flash_erase', 'nandwrite', 'md5sum', 'sha256sum')]
+    order = [c for c in unit_.commands if c in ('upload', '/tmp/xs-env/flash_erase', '/usr/bin/flash_erase', 'nandwrite', 'md5sum', 'sha256sum')]
     assert order == ['upload', 'md5sum', '/usr/bin/flash_erase', 'nandwrite']
 
 

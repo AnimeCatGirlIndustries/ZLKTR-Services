@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, program, slot
+from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, program, remote, slot
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload
@@ -272,8 +272,7 @@ def package_image(args):
 
 
 def unit_status(args):
-    line = unit.text('cat /proc/cmdline').split()
-    words = {word.partition('=')[0]: word.partition('=')[2] for word in line}
+    words = {word.partition('=')[0]: word.partition('=')[2] for word in remote.words()}
     print(f'kernel {unit.text("uname -r")}, image {words.get("xzii.image", "not one of ours")}, started by {words.get("xzii.source", "?")}')
     print('its address: ' + ('fixed, from the boot loader\'s settings' if 'xzii.utility.address' in words else 'its own, by DHCP'))
     return 0

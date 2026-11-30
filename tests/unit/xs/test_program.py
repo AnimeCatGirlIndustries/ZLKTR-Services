@@ -24,12 +24,16 @@ class Controller:
             return say(str(self.pid))
         if command.startswith('readlink /proc/'):
             return say(self.exe)
-        if command.startswith('mkdir -p /tmp/xs-deck && cat > '):
+        if command == 'mkdir -p -m 700 /tmp/xs-deck':
+            return b''
+        if command == 'cat > /tmp/xs-deck/deck.new':
             self.files['/tmp/xs-deck/deck.new'] = data
             return b''
         if command.startswith('sha256sum '):
             return say(sha256(self.files[command.split()[1]]) + '  x')
-        if command.startswith('chmod 755'):
+        if command == 'chmod 755 /tmp/xs-deck/deck.new':
+            return b''
+        if command.startswith('mv /tmp/xs-deck/deck.new /tmp/xs-deck/deck'):
             self.files['/tmp/xs-deck/deck'] = self.files.pop('/tmp/xs-deck/deck.new')
             self.files['/run/deck.path'] = '/tmp/xs-deck/deck'
             return b''

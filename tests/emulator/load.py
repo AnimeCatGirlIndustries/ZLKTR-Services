@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from xzii_services import unit
-from xzii_services.delivery import kexec
+from xzii_services.delivery import kexec, remote
 from xzii_services.image import payload
 from xzii_services.util.hashing import sha256
 
@@ -27,7 +27,7 @@ def main():
     ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
     results = []
     with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
-        if '(QEMU xdj-xz)' not in unit.text('cat /proc/device-tree/model'):
+        if remote.target() != 'emulator':
             raise ValueError('load regression requires the QEMU XDJ-XZ model')
         for index, path in enumerate(args.images):
             image, _ = payload.read(path)

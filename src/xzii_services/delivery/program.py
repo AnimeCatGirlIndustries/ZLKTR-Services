@@ -17,6 +17,7 @@ import struct
 import time
 
 from xzii_services import unit
+from xzii_services.delivery import remote
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
@@ -27,8 +28,6 @@ PATH_FILE = '/run/deck.path'
 IMAGE_PROGRAM = '/usr/bin/deck'
 START_SECONDS = 20
 EM_ARM = 40
-
-
 
 
 def arm_executable(data):
@@ -65,7 +64,7 @@ def restart(want, say):
 
 def development():
     """Refused unless the running image is a development one: its supervisor plan is the only one that reads the path."""
-    if 'dev' not in unit.text('cat /proc/cmdline').split():
+    if 'dev' not in remote.words():
         raise Refused('the controller is not running a development (utility) image: only its supervisor runs a binary '
                       f'named in {PATH_FILE}. `xs load` a utility image first')
 
@@ -75,10 +74,9 @@ def run(data, say=print):
     if not arm_executable(data):
         raise Refused('not a 32-bit ARM executable: the deck program is built for the controller')
     development()
-    unit.run(f'mkdir -p {DIRECTORY} && cat > {BINARY}.new', data, timeout=120)
-    if unit.text(f'sha256sum {BINARY}.new').split()[0] != sha256(data):
-        raise unit.Unreachable('the program arrived with other bytes; nothing was changed')
-    unit.run(f'chmod 755 {BINARY}.new && mv {BINARY}.new {BINARY} && '
+    # the directory is kept: the running program's binary is in it
+    new = remote.stage(DIRECTORY, {'deck.new': data}, clear=False, executable=('deck.new',))['deck.new']
+    unit.run(f'mv {new} {BINARY} && '
              f'printf %s {BINARY} > {PATH_FILE}.new && mv {PATH_FILE}.new {PATH_FILE}')
     say(f'1. the program is in the controller\'s RAM as {BINARY}, checked by SHA-256, and named in {PATH_FILE}')
     seconds = restart(BINARY, say)
