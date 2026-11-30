@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import json
+import shutil
 import struct
 import subprocess
 
 import pytest
+import test_loader
 from test_zimage import zimage
 
 from xzii_services.delivery import kexec
@@ -52,6 +54,36 @@ def test_package_roundtrip_and_policy_identity(tmp_path):
     image_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     with pytest.raises(ValueError):
         payload.read(out)
+
+
+def loader_build(directory, memory):
+    """A loader build directory as xz-uboot lays it out: its contract, its mkimage and dtc (this machine's), all named
+    with their hashes in its manifest."""
+    contract = dict(test_loader.CONTRACT, memory=dict(test_loader.CONTRACT['memory'], **memory))
+    test_loader.build(directory, contract)
+    manifest = json.loads((directory / 'manifest.json').read_text())
+    manifest['artifacts'] = {}
+    for relative, name in (('tools/mkimage', 'mkimage'), ('scripts/dtc/dtc', 'dtc')):
+        (directory / relative).parent.mkdir(parents=True, exist_ok=True)
+        (directory / relative).symlink_to(shutil.which(name))
+        manifest['artifacts'][relative] = dict(sha256=sha256((directory / relative).read_bytes()))
+    (directory / 'manifest.json').write_text(json.dumps(manifest))
+    return directory
+
+
+def test_a_package_for_a_loader_build_takes_its_memory_and_tools(tmp_path):
+    spec = spec_at(tmp_path)
+    same = package.package(spec, tmp_path / 'same', build=loader_build(tmp_path / 'b1', {}))
+    assert same['image'] == package.package(spec, tmp_path / 'current')['image']     # 4422dbd0's memory: the same FIT
+    assert same['loader']['build_id'] == 'b1'
+    moved = package.package(spec, tmp_path / 'moved', build=loader_build(tmp_path / 'b2', {'fit': {'addr': 0x20000000, 'size': 0x100000}}))
+    assert moved['boot_command'] == 'bootm 20000000#conf-xz' and moved['image']['load'] == 0x20000000
+    small = loader_build(tmp_path / 'b3', {'kernel': {'addr': 0x12000000, 'size': 0x100}})
+    with pytest.raises(Refused, match='kernel exceeds its load reservation'):
+        package.package(spec, tmp_path / 'small', build=small)
+    (tmp_path / 'b1' / 'manifest.json').write_text((tmp_path / 'b1' / 'manifest.json').read_text().replace('"sha256": "', '"sha256": "0', 1))
+    with pytest.raises(Refused):
+        package.package(spec, tmp_path / 'tampered', build=tmp_path / 'b1')
 
 
 def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
@@ -119,12 +151,12 @@ def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path):
                  'c0008000 T _text\nc0008000 T _stext\nc3000000 B _end\n'):
         path.write_text(text)
         with pytest.raises(ValueError):
-            package.kernel_memory_size(path)
+            package.kernel_memory_size(path, 0x1ff8000)
     # the kernel's first byte is the lower of the two, whichever kernel it is
     path.write_bytes(MODERN_MAP)
-    assert package.kernel_memory_size(path) == 0x108000
+    assert package.kernel_memory_size(path, 0x1ff8000) == 0x108000
     path.write_bytes(STOCK_MAP)
-    assert package.kernel_memory_size(path) == 0x108000
+    assert package.kernel_memory_size(path, 0x1ff8000) == 0x108000
 
 
 def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path):

@@ -266,7 +266,7 @@ def package_image(args):
     else:
         if not args.out:
             raise Refused('package requires --out DIRECTORY')
-        result = package.package(args.spec, args.out, mkimage=args.mkimage, dtc=args.dtc, fdtput=args.fdtput, epoch=args.epoch)
+        result = package.package(args.spec, args.out, build=args.loader, mkimage=args.mkimage, dtc=args.dtc, fdtput=args.fdtput, epoch=args.epoch)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -333,7 +333,8 @@ def parser():
     packed.add_argument('spec')
     packed.add_argument('--out')
     packed.add_argument('--plan', action='store_true', help='validate inputs and print the resolved spec without packaging')
-    packed.add_argument('--mkimage', default='mkimage')
+    packed.add_argument('--loader', type=Path, help='the loader build to package for: its directory (a build, or /Volumes/PMD/build/loader/ID)')
+    packed.add_argument('--mkimage', default='mkimage', help='TEMPORARY, until xz-uboot passes --loader')
     packed.add_argument('--dtc', default='dtc')
     packed.add_argument('--fdtput', default='fdtput')
     packed.add_argument('--epoch', type=int, default=0, help='reproducible image timestamp')

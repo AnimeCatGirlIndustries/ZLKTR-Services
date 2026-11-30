@@ -6,7 +6,7 @@ zlktr-xz, xz-uboot) hand over built files, and every session delivers them with 
 ## The command
 
 ```sh
-uv run xs package SPEC --out DIR    # package Linux from pinned inputs
+uv run xs package SPEC --loader BUILD --out DIR   # package Linux from pinned inputs, for one loader build
 uv run xs image inspect DIR         # validate the payload and its manifest
 uv run xs load NAME --plan          # read-only controller preflight
 uv run xs list                       # every image, and which one the controller boots

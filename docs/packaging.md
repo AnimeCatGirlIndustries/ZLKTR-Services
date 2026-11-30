@@ -9,7 +9,7 @@ the loader and kernel-slot packages `xs` writes to NAND ([loader copies](#loader
 
 ```sh
 xs package spec.toml --plan
-xs package spec.toml --out build/recovery
+xs package spec.toml --loader /Volumes/PMD/build/loader/ID --out build/recovery
 xs image inspect build/recovery
 xs image add recovery build/recovery --origin 'producer revision and build record'
 xs image check recovery 'exact emulator result and payload hash'
@@ -73,13 +73,18 @@ FIT contains inline ARM/Linux zImage, gzip initramfs and DTB components with
 SHA-256 hashes. The default configuration selects all three; external data,
 unsupported compression/hash types, invalid references, missing hashes and
 corruption are refused. These hashes detect damage; signed boot is not enabled.
-FIT loads at 0x18000000, with components at 0x12000000 (kernel), 0x13000000 (DTB)
-and 0x14000000 (initramfs). System.map bounds decompressed kernel plus BSS below
-0x12000000. FIT is generated twice and compared byte for byte.
+The FIT is made for one loader build, named by its directory (`--loader`: a published build,
+/Volumes/PMD/build/loader/ID, or for xz-uboot's suites its build directory). Everything the loader decides is
+read from that build's contract (contract.json, checked against the build's manifest): where the FIT is loaded,
+where each component goes and how large it may be, the room for the decompressed kernel plus BSS (bounded by
+System.map), and the configuration it starts (`conf-xz`). Its own mkimage and dtc, checked against the manifest,
+build the FIT; the manifest records the build id and the contract's hash. The FIT is generated twice and compared
+byte for byte.
 
-Oversized or overlapping layouts fail; nothing is truncated. A FIT is unpacked for kexec.
-`--mkimage`, `--dtc` and `--fdtput` select host tools; `--epoch` supplies the fixed
-image timestamp (default zero). Tool hashes are recorded.
+Oversized layouts fail; nothing is truncated. A FIT is unpacked for kexec. `--fdtput` selects the host tool that
+writes the command line into the tree; `--epoch` supplies the fixed image timestamp (default zero). Tool hashes
+are recorded. Without `--loader`, a package is made for loader 4422dbd0 with `--mkimage` and `--dtc`: that goes
+when xz-uboot's packaging passes `--loader`.
 
 ## What a utility image provides
 
