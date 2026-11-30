@@ -222,9 +222,11 @@ def flash_root(args):
     if args.verb == 'plan':
         result = flashroot.plan(args.image)
     elif args.verb == 'install':
-        result = flashroot.install(args.image)
+        with lease.taken('unit', f'lay out the flash root from {Path(args.image).name}'):
+            result = flashroot.install(args.image)
     else:
-        result = {'restored': flashroot.restore(args.before)}
+        with lease.taken('unit', f'restore the flash root partition from {Path(args.before).name}'):
+            result = {'restored': flashroot.restore(args.before)}
     print(redact(json.dumps(result, indent=2)))
     return 0
 

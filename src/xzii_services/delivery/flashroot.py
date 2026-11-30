@@ -24,7 +24,7 @@ import tarfile
 import time
 import urllib.request
 
-from xzii_services import lease, unit
+from xzii_services import unit
 from xzii_services.util import journal
 from xzii_services.util.store import store
 
@@ -178,78 +178,78 @@ def save(number, good, path, say):
 
 
 def install(image, say=print):
-    """Lay the partition out from `image` (the system volume's UBIFS image). Returns the result's record."""
+    """Lay the partition out from `image` (the system volume's UBIFS image). Returns the result's record. The caller
+    holds the unit lease."""
     data, digest = check_image(image)
-    with lease.taken('unit', f'lay out the flash root from {Path(image).name}'):
-        review = plan(image)
-        require(review['ready'], '; '.join(review['blockers']))
-        number = int(review['device'][3:])
-        out = directory()
-        result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'), steps=[])
-        try:
-            say('1. the tools and the image into the controller\'s RAM')
-            stage(tools() | {'system.img': data}, say)
-            say('2. the partition as it is, saved before anything is written')
-            good = SIZE - (review['bad_blocks'] or 0) * ERASE
-            result['before_sha256'] = save(number, good, out / 'before.bin', say)
-            journal.record('flashroot install', device=review['device'], image=digest, before=result['before_sha256'])
-            steps = [
-                ('format the whole partition, keeping the erase counters', f'{STAGE}/ubiformat /dev/mtd{number} -y -q', 1800),
-                ('attach it as ubi0', f'{STAGE}/ubiattach -m {number} -d 0', 300),
-            ] + [(f'make the {name} volume', f'{STAGE}/ubimkvol /dev/ubi0 -N {name} ' + (f'-s {size}' if size else '-m'), 60)
-                 for name, size in VOLUMES] + [
-                ('write the system image by volume update', f'{STAGE}/ubiupdatevol /dev/ubi0_0 {STAGE}/system.img', 600),
-            ]
-            for number_, (what, command, timeout) in enumerate(steps, 3):
-                unit.run(command, timeout=timeout)
-                result['steps'].append(what)
-                say(f'{number_}. {what}')
-            say(f'{len(steps) + 3}. read back through UBI')
-            names = [unit.text(f'cat /sys/class/ubi/ubi0_{i}/name') for i in range(len(VOLUMES))]
-            require(names == [name for name, _ in VOLUMES], f'the volumes read back as {names}')
-            for i, (name, size) in enumerate(VOLUMES):
-                if size:
-                    have = int(unit.text(f'cat /sys/class/ubi/ubi0_{i}/data_bytes'))
-                    require(have >= size, f'the {name} volume is {have} bytes, less than {size}')
-            back = unit.text(f'head -c {len(data)} /dev/ubi0_0 | sha256sum').split()[0]
-            require(back == digest, 'the system volume does NOT read back as the image: the partition is laid out but its root is wrong; '
-                    f'write the image again, or put the partition back: xs flashroot restore {out / "before.bin"}')
-            result['volumes'] = {name: int(unit.text(f'cat /sys/class/ubi/ubi0_{i}/data_bytes')) for i, (name, _) in enumerate(VOLUMES)}
-            unit.run(f'{STAGE}/ubidetach -m {number}', timeout=120)
-            result['passed'] = True
-            say(f'{len(steps) + 4}. detached; the system volume reads back as the image ({digest[:12]})')
-            journal.record('flashroot installed', device=review['device'], image=digest)
-        except Exception as failure:
-            result['error'] = str(failure)
-            journal.record('flashroot install FAILED', error=str(failure), steps=result['steps'])
-            raise
-        finally:
-            unit.run(f'rm -rf {STAGE}', check=False)
-            (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    review = plan(image)
+    require(review['ready'], '; '.join(review['blockers']))
+    number = int(review['device'][3:])
+    out = directory()
+    result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'), steps=[])
+    try:
+        say('1. the tools and the image into the controller\'s RAM')
+        stage(tools() | {'system.img': data}, say)
+        say('2. the partition as it is, saved before anything is written')
+        good = SIZE - (review['bad_blocks'] or 0) * ERASE
+        result['before_sha256'] = save(number, good, out / 'before.bin', say)
+        journal.record('flashroot install', device=review['device'], image=digest, before=result['before_sha256'])
+        steps = [
+            ('format the whole partition, keeping the erase counters', f'{STAGE}/ubiformat /dev/mtd{number} -y -q', 1800),
+            ('attach it as ubi0', f'{STAGE}/ubiattach -m {number} -d 0', 300),
+        ] + [(f'make the {name} volume', f'{STAGE}/ubimkvol /dev/ubi0 -N {name} ' + (f'-s {size}' if size else '-m'), 60)
+             for name, size in VOLUMES] + [
+            ('write the system image by volume update', f'{STAGE}/ubiupdatevol /dev/ubi0_0 {STAGE}/system.img', 600),
+        ]
+        for number_, (what, command, timeout) in enumerate(steps, 3):
+            unit.run(command, timeout=timeout)
+            result['steps'].append(what)
+            say(f'{number_}. {what}')
+        say(f'{len(steps) + 3}. read back through UBI')
+        names = [unit.text(f'cat /sys/class/ubi/ubi0_{i}/name') for i in range(len(VOLUMES))]
+        require(names == [name for name, _ in VOLUMES], f'the volumes read back as {names}')
+        for i, (name, size) in enumerate(VOLUMES):
+            if size:
+                have = int(unit.text(f'cat /sys/class/ubi/ubi0_{i}/data_bytes'))
+                require(have >= size, f'the {name} volume is {have} bytes, less than {size}')
+        back = unit.text(f'head -c {len(data)} /dev/ubi0_0 | sha256sum').split()[0]
+        require(back == digest, 'the system volume does NOT read back as the image: the partition is laid out but its root is wrong; '
+                f'write the image again, or put the partition back: xs flashroot restore {out / "before.bin"}')
+        result['volumes'] = {name: int(unit.text(f'cat /sys/class/ubi/ubi0_{i}/data_bytes')) for i, (name, _) in enumerate(VOLUMES)}
+        unit.run(f'{STAGE}/ubidetach -m {number}', timeout=120)
+        result['passed'] = True
+        say(f'{len(steps) + 4}. detached; the system volume reads back as the image ({digest[:12]})')
+        journal.record('flashroot installed', device=review['device'], image=digest)
+    except Exception as failure:
+        result['error'] = str(failure)
+        journal.record('flashroot install FAILED', error=str(failure), steps=result['steps'])
+        raise
+    finally:
+        unit.run(f'rm -rf {STAGE}', check=False)
+        (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     return result
 
 
 def restore(before, say=print):
-    """The way back: erase the partition and write a saved before-state back, then read it back."""
+    """The way back: erase the partition and write a saved before-state back, then read it back. The caller holds
+    the unit lease."""
     data = Path(before).read_bytes()
     digest = sha256(data)
-    with lease.taken('unit', f'restore the flash root partition from {Path(before).name}'):
-        number, size, erase, writable, bad = device()
-        require(size == SIZE and erase == ERASE and writable, f'mtd{number} is not the writable {SIZE}-byte partition this restores')
-        good = SIZE - (bad or 0) * ERASE
-        require(len(data) == good, f'{before} is {len(data)} bytes; the partition has {good} bytes of good blocks now: '
-                'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
-        require(not attached(number), f'UBI is attached to mtd{number}: run from an image that does not mount the flash root')
-        named = {name: blob for name, blob in tools().items() if name in ('flash_erase', 'nandwrite', 'nanddump')}
-        stage(named | {'before.bin': data}, say)
-        journal.record('flashroot restore', device=f'mtd{number}', before=digest)
-        unit.run(f'{STAGE}/flash_erase -q /dev/mtd{number} 0 0', timeout=1800)
-        say('1. erased the partition')
-        unit.run(f'{STAGE}/nandwrite -p -q /dev/mtd{number} {STAGE}/before.bin', timeout=1800)
-        say('2. wrote the saved partition back')
-        back = sha256(unit.run(f'{STAGE}/nanddump --bb=skipbad -q /dev/mtd{number}', timeout=1800))
-        unit.run(f'rm -rf {STAGE}', check=False)
-        require(back == digest, 'the partition does NOT read back as the saved one; do not power the controller off, and run the restore again')
-        journal.record('flashroot restored', device=f'mtd{number}', before=digest)
-        say('3. read back and compared: the partition is as it was saved')
+    number, size, erase, writable, bad = device()
+    require(size == SIZE and erase == ERASE and writable, f'mtd{number} is not the writable {SIZE}-byte partition this restores')
+    good = SIZE - (bad or 0) * ERASE
+    require(len(data) == good, f'{before} is {len(data)} bytes; the partition has {good} bytes of good blocks now: '
+            'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
+    require(not attached(number), f'UBI is attached to mtd{number}: run from an image that does not mount the flash root')
+    named = {name: blob for name, blob in tools().items() if name in ('flash_erase', 'nandwrite', 'nanddump')}
+    stage(named | {'before.bin': data}, say)
+    journal.record('flashroot restore', device=f'mtd{number}', before=digest)
+    unit.run(f'{STAGE}/flash_erase -q /dev/mtd{number} 0 0', timeout=1800)
+    say('1. erased the partition')
+    unit.run(f'{STAGE}/nandwrite -p -q /dev/mtd{number} {STAGE}/before.bin', timeout=1800)
+    say('2. wrote the saved partition back')
+    back = sha256(unit.run(f'{STAGE}/nanddump --bb=skipbad -q /dev/mtd{number}', timeout=1800))
+    unit.run(f'rm -rf {STAGE}', check=False)
+    require(back == digest, 'the partition does NOT read back as the saved one; do not power the controller off, and run the restore again')
+    journal.record('flashroot restored', device=f'mtd{number}', before=digest)
+    say('3. read back and compared: the partition is as it was saved')
     return digest
