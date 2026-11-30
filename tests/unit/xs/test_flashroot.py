@@ -66,7 +66,8 @@ class Controller:
             image = self.files['system.img'] + (b'x' if self.corrupt else b'')
             return hashlib.sha256(image[:int(command.split()[2]) + self.corrupt]).hexdigest().encode() + b'  -'
         if command.startswith(flashroot.STAGE + '/nandwrite'):
-            self.flash = self.files['before.bin']
+            assert command.endswith(' -') and data is not None, 'the saved partition is streamed, not staged'
+            self.flash = data
             return b''
         return b''
 

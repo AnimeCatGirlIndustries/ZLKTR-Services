@@ -241,11 +241,12 @@ def restore(before, say=print):
             'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
     require(not attached(number), f'UBI is attached to mtd{number}: run from an image that does not mount the flash root')
     named = {name: blob for name, blob in tools().items() if name in ('flash_erase', 'nandwrite', 'nanddump')}
-    stage(named | {'before.bin': data}, say)
+    stage(named, say)
     journal.record('flashroot restore', device=f'mtd{number}', before=digest)
     unit.run(f'{STAGE}/flash_erase -q /dev/mtd{number} 0 0', timeout=1800)
     say('1. erased the partition')
-    unit.run(f'{STAGE}/nandwrite -p -q /dev/mtd{number} {STAGE}/before.bin', timeout=1800)
+    # streamed from here: the saved partition does not fit the controller's RAM beside everything else
+    unit.run(f'{STAGE}/nandwrite -p -q /dev/mtd{number} -', data, timeout=1800)
     say('2. wrote the saved partition back')
     back = sha256(unit.run(f'{STAGE}/nanddump --bb=skipbad -q /dev/mtd{number}', timeout=1800))
     unit.run(f'rm -rf {STAGE}', check=False)
