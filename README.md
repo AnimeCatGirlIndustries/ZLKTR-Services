@@ -1,7 +1,7 @@
 # xzii-services
 
-Everything between a build and the XDJ-XZ controller running it. `xzii`, the checkout beside this
-one, is development: it hands over built files, and this project delivers them with one command, `xs`.
+Everything between a build and the XDJ-XZ controller running it. The projects beside it (xz-linux,
+zlktr-xz, xz-uboot) hand over built files, and every session delivers them with one command, `xs`.
 
 ## The command
 

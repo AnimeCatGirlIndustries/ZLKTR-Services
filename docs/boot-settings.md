@@ -18,7 +18,7 @@ No setting on the controller chooses any of this: the modern loader keeps no sav
 
 The NAND partition `env` holds the factory loader's environment: one block of 128 KiB at its start, a
 checksum, then `name=value` strings. There is one copy. No loader writes it any more; it is read for the
-unit's identity: the modern loader takes the Ethernet address from it, and xzii's supervisor `ethaddr`
+unit's identity: the modern loader takes the Ethernet address from it, and zlktr-xz's supervisor `ethaddr`
 and `serial_num`.
 
 It holds eight variables the factory loader's default environment lacks, so a wipe loses them: `ethaddr`
@@ -33,7 +33,7 @@ uv run xs bootenv show             # the identity and the kept variables; --all 
 uv run xs bootenv write --file F   # a saved block back
 ```
 
-`write` needs the controller running an image built from `xzii`, whose device trees leave every NAND
+`write` needs the controller running a utility or recovery image on xz-linux's trees, which leave every NAND
 partition writable: started with `xs load`, or booted from the network. It takes the `unit` lease,
 records the write in the journal, and says each step as it does it:
 

@@ -1,8 +1,9 @@
 # Payloads
 
 `xs package` is the single packager for built Linux images. A Linux
-payload is inspected, cataloged, served by TFTP and unpacked for kexec. xzii owns
-kernel/root builds; xz-uboot adds its memory checks around this command, and makes
+payload is inspected, cataloged, served by TFTP and unpacked for kexec. The kernel and its trees are
+xz-linux's (built into the kernel store by `xzk`); the roots and the deck program are zlktr-xz's (published
+to `/Volumes/PMD/build/root`); xz-uboot adds its memory checks around this command, and makes
 the loader and kernel-slot packages `xs` writes to NAND ([loader copies](#loader-copies),
 [kernel slots](#kernel-slots)). Neither consumer constructs its own image envelope.
 

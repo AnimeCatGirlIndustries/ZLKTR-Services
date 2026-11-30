@@ -12,7 +12,7 @@ What works, what is next, and in what order.
 | Linux packaging and inspection | `xs package`, `xs image inspect`; [payload contract](packaging.md) |
 | Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
 | Either loader copy written from xz-uboot's nand-boot package (declared bytes, ordered steps): copy 1 out of the ROM's sight from its first step to its last, raw read-back per step, ECC read-back before the FCBs and at the end, resumable | `xs bootloader capture/plan/install/restore/arm/restart`; [delivery contract](packaging.md#loader-copies) |
-| Every NAND partition writable under an image built from `xzii` (its trees have no read-only partition) | the image as built |
+| Every NAND partition writable under a utility or recovery image (xz-linux's trees have no read-only partition) | the image as built |
 | Both loader copies are the modern U-Boot; at power-on: TFTP, then kernel_b, then kernel_a | xz-uboot's install record; [boot-settings.md](boot-settings.md) |
 | The environment partition (the unit's identity): read, saved, a saved block written back | `xs bootenv show`, `xs bootenv write --file` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
@@ -35,17 +35,17 @@ In order.
 The USB-drive payload (how SSH gets onto a stock unit), and serving the image from the controller's own
 storage.
 
-A controller locked by a venue or a rental (xzii's streaming plan): the program asks for a restart into
+A controller locked by a venue or a rental (zlktr's streaming plan): the program asks for a restart into
 recovery, recovery's tools write the locked settings and later set them back to our defaults. Here: the
 emulator proof of that restart and of the write and reset, any development command for setting or
 clearing a lock, and a review of the write order. The program's request is Runtime/Supervisor's and
-uboot's, the tools and the settings' record xzii's; the lock writes no boot environment.
+uboot's, the tools and the settings' record zlktr-xz's; the lock writes no boot environment.
 
 ## Settled
 
 | Question | Answer |
 |---|---|
-| What the other projects hand over | Built files with manifests: the kernel and its trees (xz-linux), the roots and the deck program (`xzii`), the loaders (xz-uboot), QEMU (xz-emu). Everything from there to the controller is here. |
+| What the other projects hand over | Built files with manifests: the kernel and its trees (xz-linux), the roots and the deck program (zlktr-xz), the loaders (xz-uboot), QEMU (xz-emu). Everything from there to the controller is here. |
 | Network | [network.md](network.md) |
 | Kernel variants | `recovery` (SSH/debugging/MTD/kexec, no deck), `utility` (full deck and development tools), `release` (deck). |
 | A failed network boot | The modern loader's: it boots from its NAND slots, and on a secondary restart consumes its volatile selector and requests reset on DHCP/TFTP/FIT failure. See [secondary delivery](../../xz-uboot/docs/secondary-trial.md) for tested behavior and physical limits. |

@@ -2,8 +2,9 @@
 
 This project is everything between a build and the XDJ-XZ controller running it: the image catalog,
 the TFTP server, the boot settings, the kexec load, the stock 3.0 builds, and the leases of this
-machine's exclusive resources. `xzii` (the checkout beside this one) is development; it hands over
-built files and calls this project's one command, `xs`. [README.md](README.md) lists the commands and docs.
+machine's exclusive resources. The projects beside it hand over built files (the kernel from xz-linux, the
+roots and the deck program from zlktr-xz, the loaders from xz-uboot) and call this project's one command,
+`xs`. `xzii` is archived and read-only. [README.md](README.md) lists the commands and docs.
 
 ## The stack, to confirm before acting
 
@@ -70,8 +71,8 @@ Anything made from the controller's own software or settings (`/build`, `/unit`,
   done on a branch in a scratch clone, and lands on `main` by fast-forward only when `xs lease status
   emulator` shows no campaign running. A change to how `xs` talks to the controller also needs
   xz-uboot's loader suite to pass on it before the next loader installation.
-- Nothing is written into the `xzii` checkout or its worktrees from here. What `xzii` must change is
-  asked of its sessions through "xzii - Orchestrator".
+- Nothing is written into another project's checkout or worktrees from here. What another project must
+  change is asked of its sessions.
 
 ## How a session talks and acts
 

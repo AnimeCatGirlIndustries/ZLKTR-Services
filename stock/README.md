@@ -100,7 +100,7 @@ and the stock program at 43.1 s on the same clock. Not yet measured on the unit.
 Nothing of a unit is in the image: the address arrives at boot, and the shim writes no serial tag. A
 tree that does not say enough gives no list, and the shim stays where it is. After loader B the
 watchdog it starts before its jump resets the unit within a minute; after a kexec the watchdog runs
-only if the kernel before had it open (xzii's supervisor opens it), and otherwise the unit stays
+only if the kernel before had it open (zlktr-xz's supervisor opens it), and otherwise the unit stays
 there until a power cycle. The shim has a zImage header of its own with the kernel's sizes, so `zImage-shim`
 is a zImage to `kexec` and to `xs package`. `build_shim.sh` links it at two addresses and requires the
 same bytes: loader B runs it at 0x12000000, kexec at 0x10008000.
