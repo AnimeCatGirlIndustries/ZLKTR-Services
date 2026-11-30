@@ -2,6 +2,7 @@
 """The environment partition: the block's form, and the steps of writing a saved block back."""
 import hashlib
 
+from conftest import mtd_answer
 import pytest
 
 from xzii_services import unit
@@ -39,16 +40,14 @@ class Controller:
 
     def run(self, command, data=None, timeout=30, check=True):
         self.commands.append('upload' if command.startswith('cat >') else 'md5sum' if self.factory and '|| md5sum' in command else command.split()[0])
-        if command == 'cat /proc/mtd':
-            return b'dev:    size   erasesize  name\nmtd2: 00100000 00020000 "env"\n'
+        if command.startswith('cat /proc/mtd'):
+            if self.factory:
+                return mtd_answer({'env': (2, 0x400000, 0x100000)}, flags='-', bad='-')
+            return mtd_answer({'env': (2, 0x400000, 0x100000)}, flags='0x400' if self.writable else '0x0')
         if command.startswith('command -v '):
             tool = command.split()[2]
             present = {'flash_erase', 'md5sum'} if self.factory else {'sha256sum'}
             return (b'/usr/bin/' + tool.encode() + b'\n') if tool in present else b''
-        if command.startswith('cat /sys/class/mtd/mtd2/'):
-            if self.factory:
-                return b''
-            return {'bad_blocks': b'0', 'flags': b'0x400' if self.writable else b'0x0'}[command.split()[1].rsplit('/', 1)[1]]
         if command.startswith('nanddump'):
             return bytes(self.flash)
         if command.startswith('awk'):
@@ -121,11 +120,10 @@ def test_a_kernel_that_keeps_the_partition_read_only_is_refused_before_anything_
 
 
 def test_a_partition_with_a_bad_block_or_no_nand_is_refused(monkeypatch):
-    monkeypatch.setattr(unit, 'run', lambda command, **options: b'dev: size erasesize name\n')
+    monkeypatch.setattr(unit, 'run', lambda command, **options: b'dev: size erasesize name\n--\n')
     with pytest.raises(Refused, match='no partition named env'):
         bootenv.device()
-    monkeypatch.setattr(unit, 'run', lambda command, **options: b'mtd2: 00100000 00020000 "env"\n' if 'proc' in command else
-                        (b'131072' if 'erasesize' in command else b'1'))
+    monkeypatch.setattr(unit, 'run', lambda command, **options: mtd_answer({'env': (2, 0x400000, 0x100000)}, bad='1'))
     with pytest.raises(Refused, match='bad block'):
         bootenv.device()
 

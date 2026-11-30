@@ -4,6 +4,7 @@ its save and read-back, and the way back."""
 import json
 import struct
 
+from conftest import mtd_answer
 import pytest
 
 from xzii_services import unit
@@ -32,13 +33,9 @@ class Controller:
 
     def run(self, command, data=None, timeout=30, check=True, **_):
         self.commands.append(command)
-        if command == 'cat /proc/mtd':
-            rows = 'mtd4: 00a00000 00020000 "kernel_b"\n' + (f'mtd5: {self.size:08x} 00020000 "ubi"\n' if self.table else '')
-            return rows.encode()
-        if command.startswith('cat /sys/class/mtd/mtd5/flags'):
-            return b'0x400' if self.writable else b'0x0'
-        if command.startswith('cat /sys/class/mtd/mtd5/bad_blocks'):
-            return str(self.bad).encode()
+        if command.startswith('cat /proc/mtd'):
+            table = {'kernel_b': (4, 0xf00000, 0xa00000)} | ({'ubi': (5, 0x1900000, self.size)} if self.table else {})
+            return mtd_answer(table, flags='0x400' if self.writable else '0x0', bad=str(self.bad))
         if command.startswith('ls /sys/class/ubi'):
             return b'ubi0 ubi_ctrl\n' if self.attached or self.volumes else b'ubi_ctrl\n'
         if command.startswith('cat /sys/class/ubi/ubi0/mtd_num'):

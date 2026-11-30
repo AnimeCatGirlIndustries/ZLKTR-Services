@@ -155,7 +155,8 @@ environment as snapshotted, the bytes the copy must read back through ECC afterw
 from before to after in the order they are written. xz-uboot validates the loader build and decides
 everything NAND-specific: BCH parity, the FCBs, the firmware's place. `xs` checks the package against
 itself before touching anything:
-- the partition is exactly boot (mtd0, 3 MiB, 128 KiB erase blocks, no bad blocks) and the copy is 1 or 2;
+- the partition is the whole boot partition (3 MiB, 128 KiB erase blocks, no bad blocks) and the copy is 1 or 2; on
+  the controller, the running kernel must have `boot` at the number, place and size the package names;
 - each file is the one the manifest names, and the snapshot is the before and environment files;
 - every step is one erase block: `fcb-redirect` and `fcb` in the four FCB blocks, `firmware` inside the
   package's copy; nothing in the other copy or anywhere else;
@@ -231,6 +232,7 @@ Writing, arming and restart are separate unit-leased operations.
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
 | Kernel slot plan and writer | `delivery/slot.py` |
 | The writers' geometry, raw and ECC reads, bounded block writer, preflight | `delivery/nand_io.py` |
+| Partitions by label: the running table and an image tree's, compared | `delivery/device.py` |
 | Production loader and kernel-slot delivery through emulator SSH | `tests/emulator/bootloader.py`, `tests/emulator/slot.py` |
 
 Paths above are under `src/xzii_services/` except the tests. The ROM/NAND/TFTP
@@ -250,8 +252,11 @@ xs select --clear xdj/boot.itb                     # loader B then finds no file
 A nand-slot package (schema 3, xz-uboot's) holds one kernel slot's raw bytes before and after, the bytes
 it must read back through ECC afterwards, and the erase blocks that differ, in write order. Everything
 NAND-specific was decided when it was made. `xs` checks it against itself before touching anything:
-- the partition is exactly kernel_a (mtd3, at 0x500000) or kernel_b (mtd4, at 0xf00000), 10 MiB, 128 KiB
-  erase blocks, no bad blocks, and it is the slot named on the command line;
+- the partition is a whole kernel slot, kernel_a or kernel_b (10 MiB, 128 KiB erase blocks, no bad blocks), and it
+  is the slot named on the command line; on the controller, the running kernel must have it at the number, place
+  and size the package names;
+- when the slot's new bytes are a FIT, the FIT's own tree must agree with the running kernel about the slot and every
+  partition the new image attaches (`ubi.mtd=`), so the image never boots to another table than the one written;
 - each file is the one the manifest names;
 - the actions ascend, are erase-aligned and lie inside the slot, and are exactly the blocks that differ;
 - the operation is the verb's.

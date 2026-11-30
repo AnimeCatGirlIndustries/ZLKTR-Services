@@ -7,6 +7,7 @@ emulator, not claimed by these byte tests.
 import json
 import struct
 
+from conftest import mtd_answer, tree
 import pytest
 
 from xzii_services.delivery import bootloader as delivery
@@ -117,7 +118,7 @@ def package(directory, before, after, copy, operation='install', target='emulato
     for name, data in files.values():
         (directory / name).write_bytes(data)
     manifest = dict(schema=3, kind='nand-boot', operation=operation, copy=copy, target=target, platform='pioneerdj,xdj-xz',
-                    partition=dict(bootloader.PARTITION), snapshot=dict(boot_sha256=sha256(before), env_sha256=sha256(ENV)),
+                    partition=dict(bootloader.GEOMETRY, mtd=0, nand_offset=0), snapshot=dict(boot_sha256=sha256(before), env_sha256=sha256(ENV)),
                     files={k: dict(file=n, bytes=len(d), sha256=sha256(d)) for k, (n, d) in files.items()},
                     ecc=dict(offset=start, bytes=nand.COPY_SIZE, file='copy-ecc.bin'), steps=steps,
                     firmware_pages=counts[copy - 1], tools_sha256=dict(writer=sha256(WRITER), reboot=sha256(REBOOT)),
@@ -175,8 +176,12 @@ class Unit:
             return say('done')
         if command.startswith('cat /proc/sys/kernel/random/boot_id'):
             return say('boot-1')
-        if command == 'cat /sys/class/mtd/mtd0/ecc_failures':
-            return say(str(self.failures))
+        if command == 'cat /sys/class/mtd/mtd0/ecc_failures /sys/class/mtd/mtd0/corrected_bits':
+            return say(f'{self.failures} 0')
+        if command.startswith('cat /proc/mtd'):
+            return mtd_answer()
+        if command.startswith('cat /sys/firmware/fdt'):
+            return tree()
         if command.startswith('busybox nanddump -n -o'):
             offset, size, device = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), words[-1]
             slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE), '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}
@@ -386,7 +391,7 @@ def drop(i):
     (2, NEW_B, lambda m: m['steps'][0].update(before_sha256='0' * 64), 'step hashes differ'),
     (2, NEW_B, lambda m: m.update(firmware_pages=128), 'the package declares'),
     (2, NEW_B, lambda m: m.update(copy=1), 'a copy 1 package has a redirect file'),
-    (2, NEW_B, lambda m: m['partition'].update(bad_blocks=1), 'not for the boot partition'),
+    (2, NEW_B, lambda m: m['partition'].update(bad_blocks=1), 'not for the whole boot partition'),
     (2, NEW_B, lambda m: m['tools_sha256'].pop('reboot'), 'does not bind the recovery tools'),
     (1, NEW_A, drop(0), 'between all four FCBs redirected'),                         # copy 1 written while an FCB points at it
     (1, NEW_A, swap(0, 1), 'descending order'),

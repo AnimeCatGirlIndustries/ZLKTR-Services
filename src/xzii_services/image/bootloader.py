@@ -30,8 +30,8 @@ from .nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, FCB_PAGES,
 
 RAW_BLOCK = ERASE // PAGE * RAW_PAGE
 RAW_BOOT = BOOT_SIZE // PAGE * RAW_PAGE
-PARTITION = dict(name='boot', mtd=0, nand_offset=0, size=BOOT_SIZE, erasesize=ERASE, writesize=PAGE,
-                 oobsize=RAW_PAGE - PAGE, bad_blocks=0)
+# The boot partition's geometry as a package must state it; where it is comes from the running kernel's table
+GEOMETRY = dict(name='boot', size=BOOT_SIZE, erasesize=ERASE, writesize=PAGE, oobsize=RAW_PAGE - PAGE, bad_blocks=0)
 FCB_BLOCKS = tuple(page * PAGE for page in FCB_PAGES)
 # Pages of each erase block that carry the factory bad-block marker: Linux and U-Boot read the marker
 # byte (the first OOB byte of the page as the driver gives it) and take the block as bad unless it is 0xFF.
@@ -101,7 +101,8 @@ def read(path, operation=None):
     require(manifest.get('target') in ('hardware', 'emulator'), 'unknown target')
     copy = manifest.get('copy')
     require(copy in (1, 2), 'the package names no loader copy')
-    require(manifest.get('partition') == PARTITION, f'the package is not for the boot partition as this controller has it: {manifest.get("partition")}')
+    part = manifest.get('partition')
+    require(isinstance(part, dict) and all(part.get(k) == v for k, v in GEOMETRY.items()), f'the package is not for the whole boot partition: {part}')
     require(('redirect' in manifest['files']) == (copy == 1), 'a copy 1 package has a redirect file, and only it')
     files = {}
     names = (('before', RAW_BOOT), ('after', RAW_BOOT), ('env', ENV_SIZE // PAGE * RAW_PAGE), ('ecc', COPY_SIZE))

@@ -27,6 +27,7 @@ import urllib.request
 
 from xzii_services import unit
 from xzii_services.delivery import remote
+from xzii_services.delivery.device import running
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
@@ -37,8 +38,6 @@ SIZE = 230 << 20
 ERASE = 128 << 10
 VOLUMES = (('system', 64 << 20), ('config', 8 << 20), ('data', None))
 STAGE = '/tmp/xs-flashroot'
-# linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
-MTD_WRITEABLE = 0x400
 # The UBIFS image: its first node is the superblock (fs/ubifs/ubifs-media.h)
 UBIFS_MAGIC, UBIFS_SB_NODE = 0x06101831, 6
 
@@ -93,16 +92,12 @@ def check_image(path):
 
 def device():
     """(the MTD device's number, its size, its erase size, whether the kernel lets it be written, its bad blocks)."""
-    for line in unit.text('cat /proc/mtd').splitlines():
-        fields = line.split()
-        if len(fields) == 4 and fields[3] == f'"{PARTITION}"':
-            number = int(fields[0].rstrip(':')[3:])
-            flags = unit.text(f'cat /sys/class/mtd/mtd{number}/flags 2>/dev/null || true')
-            bad = unit.text(f'cat /sys/class/mtd/mtd{number}/bad_blocks 2>/dev/null || true')
-            return (number, int(fields[1], 16), int(fields[2], 16), not flags or bool(int(flags, 16) & MTD_WRITEABLE),
-                    int(bad) if bad else None)
-    raise Refused(f'the controller shows no partition named {PARTITION}: its kernel has the old table (boot a kernel '
-                  'with the flash-root table, xz-linux 510055db or later)')
+    table = running()
+    if PARTITION not in table:
+        raise Refused(f'the controller shows no partition named {PARTITION}: its kernel has the old table (boot a kernel '
+                      'with the flash-root table, xz-linux 510055db or later)')
+    part = table[PARTITION]
+    return part.number, part.size, part.erase, part.writable is not False, part.bad
 
 
 def attached(number):

@@ -2,6 +2,7 @@
 """A kernel slot from a nand-slot package, against a stand-in recovery controller."""
 import json
 
+from conftest import TABLE, fdt, mtd_answer, tree
 import pytest
 
 from xzii_services import unit
@@ -11,14 +12,17 @@ from xzii_services.util import store as stores
 from xzii_services.util.hashing import sha256
 
 RAW = slot.RAW_SIZE
-SIZE = slot.PARTITIONS['b']['size']
+SIZE = slot.SLOT_SIZE
+# a package's partition as xzboot writes it: the slot as the controller has it
+PARTITIONS = {letter: dict(slot.GEOMETRY, name=name, mtd=TABLE[name][0], nand_offset=TABLE[name][1])
+              for letter, name in slot.SLOTS.items()}
 BLOCKS = SIZE // nand.ERASE
 
 
 def package(directory, before, after, ecc, operation='install', letter='b'):
     """A nand-slot package as xzboot writes it, with its actions computed from before and after."""
     directory.mkdir(parents=True, exist_ok=True)
-    part = slot.PARTITIONS[letter]
+    part = PARTITIONS[letter]
     name = part['name']
     files = {'before': (f'{name}-before.raw', before), 'after': (f'{name}-after.raw', after), 'ecc': ('slot-ecc.bin', ecc)}
     for file, data in files.values():
@@ -47,10 +51,11 @@ class Controller:
 
     def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b', marginal=False):
         sizes = {0: nand.BOOT_SIZE, 2: nand.ENV_SIZE, 3: SIZE, 4: SIZE}
-        self.slot = slot.PARTITIONS[letter]['mtd']
+        self.slot = PARTITIONS[letter]['mtd']
         self.mtd = {n: bytearray(bytes([n]) * (size // nand.PAGE * nand.RAW_PAGE)) for n, size in sizes.items()}
         self.mtd[self.slot] = bytearray(kernel)
         self.files, self.writes, self.ecc_for, self.fail_at, self.reads = {}, [], ecc_for or {}, fail_at, 0
+        self.running_table = TABLE
         self.marginal, self.raw_reads = marginal, 0       # the factory copy's marginal cells: block 0 reads differently each time
 
     def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
@@ -59,6 +64,10 @@ class Controller:
         names = {0: 'boot', 2: 'env', 3: 'kernel_a', 4: 'kernel_b'}
         if command == 'cat /proc/cmdline':
             return say('console=ttymxc0 recovery rdinit=/init')
+        if command.startswith('cat /proc/mtd'):
+            return mtd_answer(self.running_table)
+        if command.startswith('cat /sys/firmware/fdt'):
+            return tree(self.running_table)
         if command == 'cat /proc/device-tree/model':
             return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
         if command.startswith('for f in name'):
@@ -124,7 +133,7 @@ ECC = b'\x11' * nand.ERASE + b'\x22' * nand.ERASE + b'\x33' * nand.ERASE + b'\xf
 def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, controller, letter):
     path = package(tmp_path / 'install', STOCK, FIT, ECC, letter=letter)
     unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, letter=letter)
-    written, name = slot.PARTITIONS[letter]['mtd'], slot.PARTITIONS[letter]['name']
+    written, name = PARTITIONS[letter]['mtd'], PARTITIONS[letter]['name']
     others = [n for n in (0, 2, 3, 4) if n != written]
     before = {n: bytes(unit_.mtd[n]) for n in others}
     result = slot.write(path, 'install', letter, say=lambda line: None)
@@ -164,12 +173,25 @@ def test_a_package_whose_actions_are_not_the_differing_blocks_is_refused(tmp_pat
     with pytest.raises(ValueError, match='not exactly the blocks that differ'):
         slot.read(path, 'install')
     manifest = json.loads((package(tmp_path / 'other', STOCK, FIT, ECC) / 'manifest.json').read_text())
-    # kernel_b's name on kernel_a's place, and a slot with a bad block: neither is a slot as the controller has them
-    for change in (dict(mtd=3, nand_offset=0x500000), dict(bad_blocks=1), dict(name='rootfs', mtd=5, nand_offset=0x1900000)):
-        manifest['partition'] = dict(slot.PARTITIONS['b'], **change)
+    # a slot with a bad block, and a partition that is no slot
+    for change in (dict(bad_blocks=1), dict(name='rootfs', mtd=5, nand_offset=0x1900000)):
+        manifest['partition'] = dict(PARTITIONS['b'], **change)
         (tmp_path / 'other' / 'manifest.json').write_text(json.dumps(manifest))
-        with pytest.raises(ValueError, match='not for a kernel slot'):
+        with pytest.raises(ValueError, match='not for a whole kernel slot'):
             slot.read(tmp_path / 'other', 'install')
+
+
+def test_a_package_for_a_slot_elsewhere_than_the_running_table_is_refused(tmp_path, controller):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    manifest = json.loads((path / 'manifest.json').read_text())
+    manifest['partition'] = dict(PARTITIONS['b'], mtd=3, nand_offset=0x500000)     # kernel_b's name on kernel_a's place
+    for step in manifest['actions']:
+        step['nand_offset'] = 0x500000 + step['offset']
+    (path / 'manifest.json').write_text(json.dumps(manifest))
+    unit_ = controller(STOCK)
+    with pytest.raises(ValueError, match='the running kernel has it as mtd4'):
+        slot.write(path, 'install', say=lambda line: None)
+    assert unit_.writes == []
 
 
 def test_a_slot_that_differs_outside_the_packages_blocks_is_refused(tmp_path, controller):
@@ -204,3 +226,30 @@ def test_a_factory_copys_marginal_cells_inside_the_packages_blocks_do_not_stop_i
     unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, marginal=True)
     result = slot.write(path, 'install', say=lambda line: None)
     assert unit_.raw_reads >= 2 and bytes(unit_.mtd[4]) == FIT and result['complete'] and result['protected_unchanged']
+
+
+def fit_ecc(table, bootargs):
+    """A slot's bytes through ECC that start with a FIT whose tree has `table` and `bootargs`."""
+    fit = fdt({'/': {}, '/images': {}, '/images/fdt-1': {'type': b'flat_dt\0', 'data': tree(table, bootargs)}})
+    return fit + b'\xff' * (SIZE - len(fit))
+
+
+@pytest.mark.parametrize('running, image, why', [
+    ({k: v for k, v in TABLE.items() if k != 'ubi'}, TABLE, 'no partition named ubi'),
+    (TABLE | {'ubi': (5, 0x1900000, 0x1e00000)}, TABLE, 'would boot to another table'),
+    (TABLE, TABLE | {'kernel_b': (4, 0xf00000, 0x800000)}, 'would boot to another table'),
+])
+def test_a_fit_whose_tree_disagrees_with_the_running_table_is_refused(tmp_path, controller, running, image, why):
+    """The image would attach `ubi` (or boot from kernel_b) where the running kernel has something else."""
+    path = package(tmp_path / 'install', STOCK, FIT, fit_ecc(image, 'console=ttymxc0 ubi.mtd=ubi root=ubi0:system'))
+    unit_ = controller(STOCK)
+    unit_.running_table = running
+    with pytest.raises(ValueError, match=why):
+        slot.plan(path)
+    assert unit_.writes == []
+
+
+def test_a_fit_whose_tree_agrees_is_planned(tmp_path, controller):
+    path = package(tmp_path / 'install', STOCK, FIT, fit_ecc(TABLE, 'console=ttymxc0 ubi.mtd=ubi root=ubi0:system'))
+    controller(STOCK)
+    assert slot.plan(path)['ready']

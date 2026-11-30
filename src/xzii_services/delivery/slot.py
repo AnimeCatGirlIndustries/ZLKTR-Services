@@ -6,8 +6,9 @@ GPMI raw, data then OOB per page), the bytes the slot must read back through ECC
 blocks that differ, in write order. Everything NAND-specific (BCH parity, bad-block markers, the FIT's
 place) was decided when it was made; this module checks the package against itself and writes exactly it.
 
-The slot is the one the package names: kernel_a (mtd3) or kernel_b (mtd4), checked by its name, place, size
-and geometry. Only that partition is written; the boot partition, the environment and the other slot are
+The slot is the one the package names, kernel_a or kernel_b, found by its label in the running kernel's table and
+checked there by number, place, size and geometry. When the package installs a FIT, the FIT's own tree must agree
+with the running table about the slot and every partition the new image attaches. Only that partition is written; the boot partition, the environment and the other slot are
 read before and after and must not change. It runs from the recovery image, with the same bounded writer
 as the loader installation (one erase block at a time, stopping at the first error, never relocating), a
 raw read-back after each block and a read-back of the whole slot through ECC at the end. An interrupted
@@ -17,19 +18,17 @@ are the same operation on different packages.
 import json
 from pathlib import Path
 
-from xzii_services import unit
-from xzii_services.delivery import nand_io, remote
-from xzii_services.delivery.nand_io import CAPTURED, SLOT_SIZE, ecc, ecc_digest, raw, writer_done
+from xzii_services.delivery import device, nand_io, remote
+from xzii_services.delivery.nand_io import CAPTURED, SLOT_SIZE, ecc, ecc_counts, ecc_digest, raw, writer_done
 from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.util import journal
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
 from xzii_services.util.store import run_directory
 
-# The two slots as this controller has them; a package's partition must be one of these, whole.
-PARTITIONS = {letter: dict(name=name, mtd=mtd, nand_offset=at, size=SLOT_SIZE, erasesize=ERASE, writesize=PAGE,
-                           oobsize=RAW_PAGE - PAGE, bad_blocks=0)
-              for letter, name, mtd, at in (('a', 'kernel_a', 3, 0x500000), ('b', 'kernel_b', 4, 0xf00000))}
+SLOTS = {'a': 'kernel_a', 'b': 'kernel_b'}
+# A slot's geometry as a package must state it; where it is comes from the running kernel's table
+GEOMETRY = dict(size=SLOT_SIZE, erasesize=ERASE, writesize=PAGE, oobsize=RAW_PAGE - PAGE, bad_blocks=0)
 RAW_SIZE = SLOT_SIZE // PAGE * RAW_PAGE
 RAW_BLOCK = ERASE // PAGE * RAW_PAGE
 STAGE = '/tmp/xs-slot'
@@ -54,8 +53,9 @@ def read(path, operation, letter=None):
     require(manifest.get('operation') == operation, f'a package for {manifest.get("operation")}, not {operation}')
     require(manifest.get('target') in ('hardware', 'emulator'), 'unknown target')
     part = manifest.get('partition')
-    require(part in PARTITIONS.values(), f'the package is not for a kernel slot as this controller has them: {part}')
-    require(letter is None or part == PARTITIONS[letter], f"the package is for {part['name']}, not for slot {letter}")
+    require(isinstance(part, dict) and part.get('name') in SLOTS.values() and all(part.get(k) == v for k, v in GEOMETRY.items()),
+            f'the package is not for a whole kernel slot: {part}')
+    require(letter is None or part['name'] == SLOTS[letter], f"the package is for {part['name']}, not for slot {letter}")
     files = {}
     for name, size in (('before', RAW_SIZE), ('after', RAW_SIZE), ('ecc', SLOT_SIZE)):
         record = manifest['files'][name]
@@ -79,19 +79,12 @@ def read(path, operation, letter=None):
     return files, manifest
 
 
-def ecc_counts(part):
-    """(uncorrectable, corrected bits) of the slot's own reads: mtdcore keeps a count per partition."""
-    failures, corrected = unit.text(f"cat /sys/class/mtd/mtd{part['mtd']}/ecc_failures "
-                                    f"/sys/class/mtd/mtd{part['mtd']}/corrected_bits").split()
-    return int(failures), int(corrected)
-
-
 def protected(part):
     """{name: sha256} of the regions that must not change: everything a capture reads but the slot itself. The
     boot partition raw; the environment and the other slot through ECC, since a factory copy's marginal cells
     can change raw bits between reads."""
-    return {name: sha256(raw(number, size)) if name == 'boot' else ecc_digest(number, size)
-            for number, name, size in CAPTURED if name != part['name']}
+    return {name: sha256(raw(name, size)) if name == 'boot' else ecc_digest(name, size)
+            for name, size in CAPTURED if name != part['name']}
 
 
 def outside(current, files, manifest):
@@ -113,13 +106,18 @@ def plan(path, operation=None, letter=None):
     part = manifest['partition']
     name = part['name']
     nand_io.preflight(manifest['target'], 'a kernel slot')
-    current = raw(part['mtd'], SLOT_SIZE)
+    table = device.running(located=True)
+    device.placed(part, table)
+    tree = device.fit_tree(files['ecc'])
+    if tree is not None:
+        device.check(tree, {name} | device.attaches(tree), table)
+    current = raw(name, SLOT_SIZE)
     outside(current, files, manifest)
     held = protected(part)
     # the package is bound to the controller by its boot partition, read raw (the regions read through ECC
     # cannot be compared with a capture's raw hashes)
     want = manifest['snapshot'].get('boot_sha256')
-    require(want is None or want == sha256(raw(0, BOOT_SIZE)), 'boot differs from the snapshot the package is bound to')
+    require(want is None or want == sha256(raw('boot', BOOT_SIZE)), 'boot differs from the snapshot the package is bound to')
     remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
     return dict(ready=True, partition=name, operation=operation, remaining=remaining, written=not remaining,
                 resumed=current != files['before'] and bool(remaining),
@@ -130,13 +128,13 @@ def write(path, operation, letter=None, say=print):
     """Write a nand-slot package to the slot it names. Returns the result, as saved in the store."""
     files, manifest = read(path, operation, letter)
     part = manifest['partition']
-    name, mtd = part['name'], part['mtd']
+    name = part['name']
     review = plan(path, operation, letter)
     if review['written']:
         say(f'{name} already holds the package\'s bytes; nothing written.')
         return review
     saved = run_directory('slots')
-    current = raw(mtd, SLOT_SIZE)
+    current = raw(name, SLOT_SIZE)
     outside(current, files, manifest)
     remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
     require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
@@ -148,11 +146,11 @@ def write(path, operation, letter=None, say=print):
     try:
         for step in review['remaining']:
             offset = step['offset']
-            nand_io.write_block(mtd, offset, staged[f'block-{offset:x}.raw'], step['after_sha256'])
+            nand_io.write_block(name, offset, staged[f'block-{offset:x}.raw'], step['after_sha256'])
             completed.append(offset)
-        failures, corrected = ecc_counts(part)
-        seen = ecc(mtd, SLOT_SIZE)
-        failures_after, corrected_after = ecc_counts(part)
+        failures, corrected = ecc_counts(name)
+        seen = ecc(name, SLOT_SIZE)
+        failures_after, corrected_after = ecc_counts(name)
         result['corrected_bits'] = corrected_after - corrected       # a record: the stock copy's own cells, say
         require(seen == files['ecc'] and failures_after == failures, f'{name} does not read back through ECC as the package says')
         say(f'{name} written: {len(completed)} erase blocks, read back raw and through ECC.')
@@ -162,7 +160,7 @@ def write(path, operation, letter=None, say=print):
     finally:
         try:
             writer_done()
-            after = raw(mtd, SLOT_SIZE)
+            after = raw(name, SLOT_SIZE)
             (saved / f'{name}-after.raw').write_bytes(after)
             held = protected(part)
             result |= dict(completed=completed, after_sha256=sha256(after), complete=after == files['after'],

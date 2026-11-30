@@ -26,6 +26,7 @@ import zlib
 
 from xzii_services import unit
 from xzii_services.delivery import remote
+from xzii_services.delivery.device import partition
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
@@ -34,8 +35,6 @@ from xzii_services.util.store import store
 SIZE = 0x20000
 PARTITION = 'env'
 STAGE = '/tmp/xs-env'
-# linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
-MTD_WRITEABLE = 0x400
 VARIABLE = re.compile(r'[A-Za-z_][A-Za-z_0-9]*')
 # What the controller's environment holds and the boot loader's default environment does not: a wipe loses
 # them. ethaddr and serial_num are the unit's identity (the supervisor takes its address from them).
@@ -85,19 +84,13 @@ def encode(values):
 
 def device():
     """(the MTD device of the environment's partition on the controller, whether the running kernel lets it be written)."""
-    for line in unit.text('cat /proc/mtd').splitlines():
-        fields = line.split()
-        if len(fields) == 4 and fields[3] == f'"{PARTITION}"':
-            name = fields[0].rstrip(':')
-            erase = int(fields[2], 16)
-            if erase != SIZE:
-                raise Refused(f'the {PARTITION} partition\'s erase block is {erase} bytes, not the environment\'s {SIZE}')
-            # an older kernel (the factory's 3.0) has neither file: the write's read-back is then the check
-            bad, flags = (unit.text(f'cat /sys/class/mtd/{name}/{item} 2>/dev/null || true') for item in ('bad_blocks', 'flags'))
-            if bad and int(bad):
-                raise Refused(f'the {PARTITION} partition has {bad} bad block(s): where the boot loader then keeps its environment is not handled here')
-            return '/dev/' + name, not flags or bool(int(flags, 16) & MTD_WRITEABLE)
-    raise Refused(f'the controller shows no partition named {PARTITION}: it is not running an image that sees the NAND')
+    part = partition(PARTITION)
+    if part.erase != SIZE:
+        raise Refused(f'the {PARTITION} partition\'s erase block is {part.erase} bytes, not the environment\'s {SIZE}')
+    # an older kernel (the factory's 3.0) says neither: the write's read-back is then the check
+    if part.bad:
+        raise Refused(f'the {PARTITION} partition has {part.bad} bad block(s): where the boot loader then keeps its environment is not handled here')
+    return part.device, part.writable is not False
 
 
 def read():
