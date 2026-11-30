@@ -268,3 +268,27 @@ error that stopped it, are kept in `store/slots/`.
 
 At power-on loader A tries `xdj/boot.itb` by TFTP, then kernel_b, then kernel_a. The recovery image the
 writer runs from stays up in RAM, and the same package finishes an interrupted write.
+
+# The flash root
+
+`xs flashroot` lays the partition named `ubi` out on a unit, for the root on the deck's own flash. The design is
+xz-linux's `xz/docs/kernel/notes/flash-root.md`: in the kernel's table from `510055db` on, `ubi` is mtd5, 25 to
+255 MiB, holding UBI with three volumes, `system` (64 MiB, the read-only root; its UBIFS image is zlktr-xz's),
+`config` (8 MiB, the system's configuration only) and `data` (the rest, about 150 MB).
+
+```sh
+xs flashroot plan [IMAGE]       # read-only: the partition, its bad blocks, nothing attached, the tools, the image
+xs flashroot install IMAGE      # save, ubiformat, attach, the three volumes, the system image, read back, detach
+xs flashroot restore BEFORE     # the way back: erase the partition, write a saved before-state back, read back
+```
+
+It runs from a utility or recovery image whose kernel has the `ubi` partition and does not attach it (the
+release image does). A unit's partition is not blank (stock's settings, program and display data, two of them
+UBI), and an attach alone would take stock's volume for its own, so the install starts by formatting the whole
+partition with `ubiformat`, which keeps the erase counters it can read. Before that it saves the partition's
+good blocks through ECC (`nanddump --bb=skipbad`) under `store/flashroot/<stamp>/before.bin`; the way back
+writes them back with `nandwrite`, which skips the same bad blocks, and refuses when the bad blocks have changed
+since. The install's read-back is the system volume read through UBI against the image's SHA-256, and the three
+volumes' names and sizes. The tools are mtd-utils 2.2.1 from Alpine's musl packages, fetched once into
+`store/tools/`, each checked by SHA-256 and put in the controller's RAM. Every write to a unit's NAND needs
+Colin's word for that write. Stock in full is kept in `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`.

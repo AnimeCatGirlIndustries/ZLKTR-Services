@@ -15,6 +15,8 @@
     xs bootenv show [--all]              the environment on the controller: the unit's identity in it
     xs bootenv write --file BLOCK        write a saved block back: saves what is there, erases, writes, reads back
 
+    xs flashroot plan [IMAGE] | install IMAGE | restore BEFORE   the root on the controller's own flash
+
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
     xs lease release RESOURCE
@@ -31,7 +33,7 @@ import subprocess
 import sys
 
 from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, bootloader, kexec, program, slot
+from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, program, slot
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import package, payload
@@ -216,6 +218,17 @@ def kernel_slot(args):
     return 0
 
 
+def flash_root(args):
+    if args.verb == 'plan':
+        result = flashroot.plan(args.image)
+    elif args.verb == 'install':
+        result = flashroot.install(args.image)
+    else:
+        result = {'restored': flashroot.restore(args.before)}
+    print(redact(json.dumps(result, indent=2)))
+    return 0
+
+
 def image_inspect(args):
     candidate = Path(args.file)
     if candidate.is_dir():
@@ -363,6 +376,15 @@ def parser():
             sub.add_argument('--mode', choices=('normal', 'secondary'), default='secondary')
         sub.set_defaults(action=loader_action)
 
+    flash = groups.add_parser('flashroot', help="the root on the controller's own flash: lay the ubi partition out").add_subparsers(dest='verb', required=True)
+    for name, description in (('plan', 'read-only: the partition, its bad blocks, the tools and the image'),
+                              ('install', 'save the partition, then ubiformat, the volumes and the system image, read back')):
+        sub = flash.add_parser(name, help=description)
+        sub.add_argument('image', nargs='?' if name == 'plan' else None, help="the system volume's UBIFS image (zlktr-xz's)")
+        sub.set_defaults(action=flash_root)
+    back = flash.add_parser('restore', help='the way back: erase the partition and write a saved before-state back')
+    back.add_argument('before', help="a before.bin saved by install, under store/flashroot/")
+    back.set_defaults(action=flash_root)
     kernels = groups.add_parser('kernel', help="a kernel slot on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),
                               ('install', 'write a FIT package into the slot'), ('restore', 'write the stock copy back into the slot')):
@@ -429,7 +451,7 @@ def main(argv=None):
     args.command = command
     try:
         return args.action(args)
-    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, lease.Held) as refusal:
+    except (catalog.Refused, bootenv.Refused, kexec.Refused, program.Refused, flashroot.Refused, lease.Held) as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return 1
     except unit.Unreachable as problem:
