@@ -292,3 +292,10 @@ since. The install's read-back is the system volume read through UBI against the
 volumes' names and sizes. The tools are mtd-utils 2.2.1 from Alpine's musl packages, fetched once into
 `store/tools/`, each checked by SHA-256 and put in the controller's RAM. Every write to a unit's NAND needs
 Colin's word for that write. Stock in full is kept in `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`.
+The way back streams the saved partition into `nandwrite` over SSH: at 230 MiB it does not fit the controller's RAM.
+
+On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the vault's stock NAND file, records in
+`../xz-vault/runs/xzii-services/20261130-flashroot-emulator/`): the install over stock's partition contents passed
+in about 2 minutes; the release image then attached UBI from that flash, mounted `system` read-only and ran the
+supervisor, which started the deck; the restore put stock's partition back and read back equal, in under 4 minutes.
+Not yet run on the unit.
