@@ -11,7 +11,7 @@ import pytest
 
 from xzii_services.delivery import bootloader as delivery
 from xzii_services.image import bootloader, nand
-from xzii_services.image.payload import digest
+from xzii_services.util.hashing import sha256
 
 ERASE, PAGE, RAW_PAGE, RAW_BLOCK = nand.ERASE, nand.PAGE, nand.RAW_PAGE, bootloader.RAW_BLOCK
 A, B = nand.COPY_STARTS
@@ -107,7 +107,7 @@ def package(directory, before, after, copy, operation='install', target='emulato
     for offset, kind, source in plan:
         old = held.get(offset, bootloader.block(before, offset))
         new = bootloader.block(sources[source], offset)
-        steps.append(dict(offset=offset, bytes=ERASE, kind=kind, source=source, before_sha256=digest(old), after_sha256=digest(new)))
+        steps.append(dict(offset=offset, bytes=ERASE, kind=kind, source=source, before_sha256=sha256(old), after_sha256=sha256(new)))
         held[offset] = new
     ecc = data_pages(raw_at(after, start, nand.COPY_SIZE))
     files = {'before': ('boot-before.raw', before), 'after': ('boot-after.raw', after), 'env': ('env-before.raw', ENV), 'ecc': ('copy-ecc.bin', ecc)}
@@ -116,10 +116,10 @@ def package(directory, before, after, copy, operation='install', target='emulato
     for name, data in files.values():
         (directory / name).write_bytes(data)
     manifest = dict(schema=3, kind='nand-boot', operation=operation, copy=copy, target=target, platform='pioneerdj,xdj-xz',
-                    partition=dict(bootloader.PARTITION), snapshot=dict(boot_sha256=digest(before), env_sha256=digest(ENV)),
-                    files={k: dict(file=n, bytes=len(d), sha256=digest(d)) for k, (n, d) in files.items()},
+                    partition=dict(bootloader.PARTITION), snapshot=dict(boot_sha256=sha256(before), env_sha256=sha256(ENV)),
+                    files={k: dict(file=n, bytes=len(d), sha256=sha256(d)) for k, (n, d) in files.items()},
                     ecc=dict(offset=start, bytes=nand.COPY_SIZE, file='copy-ecc.bin'), steps=steps,
-                    firmware_pages=counts[copy - 1], tools_sha256=dict(writer=digest(WRITER), reboot=digest(REBOOT)),
+                    firmware_pages=counts[copy - 1], tools_sha256=dict(writer=sha256(WRITER), reboot=sha256(REBOOT)),
                     other_copy=dict(copy=3 - copy, pages=counts[2 - copy], corrected_bits=0, banner=True))
     if change:
         change(manifest)
@@ -165,7 +165,7 @@ class Unit:
         if command == '/sbin/mtd-block-write --version':
             return say('mtd-block-write v1')
         if command.startswith('sha256sum /sbin/'):
-            return say(digest({'mtd-block-write': WRITER, 'recovery-reboot': REBOOT}[words[1].rsplit('/', 1)[1]]) + '  x')
+            return say(sha256({'mtd-block-write': WRITER, 'recovery-reboot': REBOOT}[words[1].rsplit('/', 1)[1]]) + '  x')
         if command.startswith('cat /sys/class/reboot-mode'):
             return say('normal secondary')
         if command.startswith('test -x /sbin/recovery-reboot'):
@@ -198,7 +198,7 @@ class Unit:
             self.files[words[2]] = data
             return b''
         if command.startswith('sha256sum /tmp/'):
-            return say(digest(self.files[words[1]]) + '  x')
+            return say(sha256(self.files[words[1]]) + '  x')
         if command.startswith('/sbin/mtd-block-write'):
             assert words[1] == '/dev/mtd0', 'only the boot partition is ever written'
             offset, name = int(words[2]), words[3]
@@ -419,4 +419,4 @@ def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
     names = sorted(p.name for p in (tmp_path / 'capture').iterdir())
     assert names == ['boot.raw', 'capture.json', 'env.raw', 'kernel_a.raw', 'kernel_b.raw']
     assert set(record['geometry']) == {'boot', 'env', 'kernel_a', 'kernel_b'}
-    assert record['kernel_b_sha256'] == digest((tmp_path / 'capture' / 'kernel_b.raw').read_bytes())
+    assert record['kernel_b_sha256'] == sha256((tmp_path / 'capture' / 'kernel_b.raw').read_bytes())

@@ -5,15 +5,12 @@ One function for every route an image takes to the unit (a TFTP boot of a bundle
 load), so the same kernel, tree and root give the same id. What records carry it:
 docs/components/bench/spec/utility-image.md, "Which image is running".
 """
-import hashlib
 import json
+
+from xzii_services.util.hashing import sha256
 
 WORD = 'xzii.image='
 ROLES = ('kernel', 'tree', 'root')
-
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def image_id(kernel, tree, root):

@@ -9,6 +9,7 @@ from test_zimage import zimage
 from xzii_services.delivery import kexec
 from xzii_services.image import fdt, package, payload
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 MODERN_MAP = b'c0008000 T _text\nc00081c0 T _stext\nc0110000 B _end\n'
 # the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
@@ -23,7 +24,7 @@ def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='
     text = f'schema = 2\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
     for name, data in parts.items():
         (path / (name + '.bin')).write_bytes(data)
-        text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{payload.digest(data)}"\n'
+        text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{sha256(data)}"\n'
     spec = path / 'spec.toml'
     spec.write_text(text)
     return spec
@@ -195,9 +196,9 @@ def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatc
 def test_map_from_another_kernel_is_refused(tmp_path):
     spec = spec_at(tmp_path)
     data = b'c0008000 T _text\nc00081c0 T _stext\nc0208000 B _end\n'
-    old = payload.digest((tmp_path / 'system_map.bin').read_bytes())
+    old = sha256((tmp_path / 'system_map.bin').read_bytes())
     (tmp_path / 'system_map.bin').write_bytes(data)
-    spec.write_text(spec.read_text().replace(old, payload.digest(data)))
+    spec.write_text(spec.read_text().replace(old, sha256(data)))
     with pytest.raises(ValueError, match='does not match'):
         package.load_spec(spec)
 
@@ -240,7 +241,7 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
             sent[command.split('/')[-1]] = data
     def text(command, **kwargs):
         if command.startswith('sha256sum '):
-            return payload.digest(sent[command.split('/')[-1]]) + ' file'
+            return sha256(sent[command.split('/')[-1]]) + ' file'
         assert command == 'cat /sys/kernel/kexec_loaded'
         return '1'
     monkeypatch.setattr(kexec.unit, 'run', run)

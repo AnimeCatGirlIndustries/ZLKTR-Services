@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The catalog through the command: add, check, rename, remove, select, list."""
-import hashlib
 import json
 import subprocess
 
@@ -8,6 +7,7 @@ from conftest import XS
 
 from xzii_services import catalog
 from xzii_services.util import journal
+from xzii_services.util.hashing import sha256
 
 
 def xs(*words):
@@ -101,7 +101,7 @@ def test_the_tftp_tree_is_what_the_server_gives(tmp_path, store):
     assert (out / 'xdj' / 'boot.itb').read_bytes() == FIT + b'a fit'
     manifest = json.loads((out / 'manifest.json').read_text())
     assert list(manifest['names']) == ['xdj/boot.itb'] and manifest['names']['xdj/boot.itb']['image'] == 'trial'
-    assert manifest['catalog_sha256'] == hashlib.sha256((store / 'catalog.json').read_bytes()).hexdigest()
+    assert manifest['catalog_sha256'] == sha256((store / 'catalog.json').read_bytes())
     assert 'not empty' in xs('export-tftp', str(out)).stderr
     (store / 'images' / 'trial' / 'boot.img').write_bytes(b'tampered')
     assert 'not the file that was added' in xs('export-tftp', str(tmp_path / 'other')).stderr

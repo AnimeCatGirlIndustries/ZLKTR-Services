@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """xs flashroot against a stand-in controller: the image's check, the plan's refusals, the install's order with
 its save and read-back, and the way back."""
-import hashlib
 import json
 import struct
 
@@ -10,6 +9,7 @@ import pytest
 from xzii_services import unit
 from xzii_services.delivery import flashroot
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 MiB = 1 << 20
 FAKE_TOOLS = {name: f'tool {name}'.encode() for name in flashroot.TOOLS}
@@ -53,7 +53,7 @@ class Controller:
             self.files[command.split('/')[-1]] = data
             return b''
         if command.startswith('sha256sum '):
-            return hashlib.sha256(self.files[command.split('/')[-1]]).hexdigest().encode() + b'  x'
+            return sha256(self.files[command.split('/')[-1]]).encode() + b'  x'
         if command.startswith(flashroot.STAGE + '/nanddump'):
             return self.flash
         if command.startswith(flashroot.STAGE + '/ubimkvol'):
@@ -65,7 +65,7 @@ class Controller:
             return str({0: 64 * MiB, 1: 8 * MiB, 2: 152 * MiB}[int(command.split('ubi0_')[1].split('/')[0])]).encode()
         if command.startswith('head -c'):
             image = self.files['system.img'] + (b'x' if self.corrupt else b'')
-            return hashlib.sha256(image[:int(command.split()[2]) + self.corrupt]).hexdigest().encode() + b'  -'
+            return sha256(image[:int(command.split()[2]) + self.corrupt]).encode() + b'  -'
         if command.startswith(flashroot.STAGE + '/nandwrite'):
             assert command.endswith(' -') and data is not None, 'the saved partition is streamed, not staged'
             self.flash = data
@@ -86,7 +86,7 @@ def controller(monkeypatch):
 def test_the_image_must_be_ubifs_and_fit_the_system_volume(tmp_path):
     good = tmp_path / 'system.img'
     good.write_bytes(ubifs())
-    assert flashroot.check_image(good)[1] == hashlib.sha256(ubifs()).hexdigest()
+    assert flashroot.check_image(good)[1] == sha256(ubifs())
     other = tmp_path / 'other.img'
     other.write_bytes(b'\0' * 4096)
     with pytest.raises(Refused, match='not a UBIFS image'):

@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Put the shim in front of the built kernel and pin the private image's inputs."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -12,10 +11,7 @@ import subprocess
 
 from stock import shim
 from stock.identity import image_id
-
-
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
+from xzii_services.util.hashing import sha256
 
 
 def kernel_reservation(elf):
@@ -108,16 +104,16 @@ def main():
         'compiler': (build / 'compiler.txt').read_text().splitlines()[0],
         'kernel_release': next((build / 'modules/lib/modules').iterdir()).name,
         'root_inputs': json.loads((build / 'root-inputs.json').read_text()),
-        'tools': {'dtc': {'path': dtc, 'sha256': sha(Path(dtc).read_bytes())}},
+        'tools': {'dtc': {'path': dtc, 'sha256': sha256(Path(dtc).read_bytes())}},
         'files': {}, 'recipe': {},
     }
     for name in ('zImage', 'shim.bin', 'zImage-shim', 'carrier.dtb', 'initramfs.cpio.gz', 'kernel.config',
                  'instrumentation.patch', 'build-compat.patch', 'Module.symvers', 'System.map', 'vmlinux'):
         data = (build / name).read_bytes()
-        manifest['files'][name] = {'bytes': len(data), 'sha256': sha(data)}
+        manifest['files'][name] = {'bytes': len(data), 'sha256': sha256(data)}
     for path in sorted(Path(__file__).parent.iterdir()):
         if path.is_file():
-            manifest['recipe'][path.name] = sha(path.read_bytes())
+            manifest['recipe'][path.name] = sha256(path.read_bytes())
     (build / 'stock-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     (build / 'package.toml').write_text(package_spec(
         manifest['kernel_release'], f"stock.build at {manifest['source_commit']}, root {(build / 'root-build-id').read_text().strip()}",

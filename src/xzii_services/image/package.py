@@ -11,6 +11,7 @@ import tempfile
 import tomllib
 
 from xzii_services.util.errors import require
+from xzii_services.util.hashing import sha256
 
 from . import fdt, payload, zimage
 
@@ -51,7 +52,7 @@ def load_spec(path):
         source = (path.parent / record['path']).resolve()
         require(source.is_file(), f'input missing: {name}: {source}')
         contents = source.read_bytes()
-        require(payload.digest(contents) == record['sha256'], f'input hash differs: {name}')
+        require(sha256(contents) == record['sha256'], f'input hash differs: {name}')
         artifacts[name] = source
         records[name] = dict(path=str(source), sha256=record['sha256'], bytes=len(contents))
     kernel = artifacts['kernel'].read_bytes()
@@ -77,12 +78,12 @@ def load_spec(path):
     # Identity covers content AND boot policy; it is computed before inserting itself in the DTB.
     identity = {key: data[key] for key in ('profile', 'target', 'kernel_release')} | {'bootargs': bootargs}
     identity['inputs'] = {key: value['sha256'] for key, value in records.items()}
-    image_id = payload.digest(json.dumps(identity, sort_keys=True).encode())[:12]
+    image_id = sha256(json.dumps(identity, sort_keys=True).encode())[:12]
     memory = kernel_memory_size(artifacts['system_map'])
     unpacked, bss, _ = zimage.sizes(kernel)
     require(unpacked + bss == memory, 'System.map does not match the zImage memory size')
     args = bootargs + ' xzii.image=' + image_id
-    return artifacts, dict(spec=str(path), spec_sha256=payload.digest(path.read_bytes()), target=data['target'],
+    return artifacts, dict(spec=str(path), spec_sha256=sha256(path.read_bytes()), target=data['target'],
                           profile=data['profile'], image_id=image_id, bootargs=args,
                           kernel_release=data['kernel_release'], provenance=data['provenance'],
                           kernel_memory_bytes=memory, artifacts=records)
@@ -114,7 +115,7 @@ def package(spec, out, *, mkimage='mkimage', dtc='dtc', fdtput='fdtput', epoch=0
         stage = Path(temporary)
         for name in ('kernel', 'dtb', 'initrd'):
             contents = artifacts[name].read_bytes()
-            require(payload.digest(contents) == inputs['artifacts'][name]['sha256'], f'input changed: {name}')
+            require(sha256(contents) == inputs['artifacts'][name]['sha256'], f'input changed: {name}')
             (stage / f'{name}.bin').write_bytes(contents)
         subprocess.run([tools['fdtput'], '-t', 's', str(stage / 'dtb.bin'), '/chosen', 'bootargs', inputs['bootargs']], check=True, capture_output=True)
         (stage / 'boot.its').write_text(fit_source(inputs['target']))
@@ -130,10 +131,10 @@ def package(spec, out, *, mkimage='mkimage', dtc='dtc', fdtput='fdtput', epoch=0
             require(ADDRESSES[name] + len(part) <= limit, f'{name} exceeds its load reservation')
         require(address + len(admitted.data) <= 0x20000000, 'FIT exceeds load reservation')
         manifest = dict(schema=1, **admitted.record(), inputs=inputs, source_date_epoch=epoch,
-                        tools_sha256={name: payload.digest(Path(path).read_bytes()) for name, path in tools.items()},
-                        packager_sha256={p.name: payload.digest(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')},
+                        tools_sha256={name: sha256(Path(path).read_bytes()) for name, path in tools.items()},
+                        packager_sha256={p.name: sha256(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')},
                         reproducible=True, boot_command=command,
-                        image=dict(file=filename, bytes=len(admitted.data), sha256=payload.digest(admitted.data),
+                        image=dict(file=filename, bytes=len(admitted.data), sha256=sha256(admitted.data),
                                    load=address, configuration='conf-xz',
                                    components=admitted.components))
         (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')

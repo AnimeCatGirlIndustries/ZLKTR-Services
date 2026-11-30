@@ -7,7 +7,6 @@ returns the controller to whatever its boot settings say.
 The image started this way gets no IP address on its command line, so it takes one by DHCP, and is
 then found by its name through the router.
 """
-import hashlib
 import re
 import time
 
@@ -16,6 +15,7 @@ from xzii_services.delivery import quiesce
 from xzii_services.image import payload
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 STAGE = '/tmp/xs-load'
 IMAGE_WORD, SOURCE = 'xzii.image=', 'xzii.source=kexec'
@@ -26,9 +26,6 @@ ADDRESS = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
 START_SECONDS = 180
 
 
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def key(word):

@@ -31,9 +31,9 @@ from xzii_services.delivery.bootloader import (
     writer_done,
 )
 from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
-from xzii_services.image.payload import digest
 from xzii_services.util import journal
 from xzii_services.util.errors import require
+from xzii_services.util.hashing import sha256
 from xzii_services.util.store import store
 
 # The two slots as this controller has them; a package's partition must be one of these, whole.
@@ -72,9 +72,9 @@ def read(path, operation, letter=None):
         found = (path.parent / record['file']).resolve()
         require(found.parent == path.parent, f'{name} is outside the package')
         data = found.read_bytes()
-        require(len(data) == size == record['bytes'] and digest(data) == record['sha256'], f'{name} is not the file the manifest names')
+        require(len(data) == size == record['bytes'] and sha256(data) == record['sha256'], f'{name} is not the file the manifest names')
         files[name] = data
-    require(manifest['snapshot'].get(f"{part['name']}_sha256") == digest(files['before']), 'the snapshot is not the before file')
+    require(manifest['snapshot'].get(f"{part['name']}_sha256") == sha256(files['before']), 'the snapshot is not the before file')
     actions, offsets = manifest['actions'], [step['offset'] for step in manifest['actions']]
     require(offsets == sorted(set(offsets)), 'actions are not in ascending order, once each')
     for step in actions:
@@ -82,7 +82,7 @@ def read(path, operation, letter=None):
         require(isinstance(offset, int) and offset % ERASE == 0 and 0 <= offset < SLOT_SIZE and step['bytes'] == ERASE,
                 f"an action outside {part['name']}'s erase blocks: {offset}")
         require(step['nand_offset'] == part['nand_offset'] + offset, f'nand_offset differs from the slot\'s at {offset:#x}')
-        require(digest(block(files['before'], offset)) == step['before_sha256'] and digest(block(files['after'], offset)) == step['after_sha256'],
+        require(sha256(block(files['before'], offset)) == step['before_sha256'] and sha256(block(files['after'], offset)) == step['after_sha256'],
                 f'action hashes differ from the files at {offset:#x}')
     differing = [offset for offset in range(0, SLOT_SIZE, ERASE) if block(files['before'], offset) != block(files['after'], offset)]
     require(differing == offsets, 'the actions are not exactly the blocks that differ between before and after')
@@ -100,7 +100,7 @@ def protected(part):
     """{name: sha256} of the regions that must not change: everything a capture reads but the slot itself. The
     boot partition raw; the environment and the other slot through ECC, since a factory copy's marginal cells
     can change raw bits between reads."""
-    return {name: digest(raw(number, size)) if name == 'boot' else ecc_digest(number, size)
+    return {name: sha256(raw(number, size)) if name == 'boot' else ecc_digest(number, size)
             for number, name, size in CAPTURED if name != part['name']}
 
 
@@ -136,11 +136,11 @@ def plan(path, operation=None, letter=None):
     # the package is bound to the controller by its boot partition, read raw (the regions read through ECC
     # cannot be compared with a capture's raw hashes)
     want = manifest['snapshot'].get('boot_sha256')
-    require(want is None or want == digest(raw(0, BOOT_SIZE)), 'boot differs from the snapshot the package is bound to')
-    remaining = [step for step in manifest['actions'] if digest(block(current, step['offset'])) != step['after_sha256']]
+    require(want is None or want == sha256(raw(0, BOOT_SIZE)), 'boot differs from the snapshot the package is bound to')
+    remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
     return dict(ready=True, partition=name, operation=operation, remaining=remaining, written=not remaining,
                 resumed=current != files['before'] and bool(remaining),
-                before_sha256=digest(current), after_sha256=digest(files['after']), protected=held)
+                before_sha256=sha256(current), after_sha256=sha256(files['after']), protected=held)
 
 
 def write(path, operation, letter=None, say=print):
@@ -162,7 +162,7 @@ def write(path, operation, letter=None, say=print):
             n += 1
     current = raw(mtd, SLOT_SIZE)
     outside(current, files, manifest)
-    remaining = [step for step in manifest['actions'] if digest(block(current, step['offset'])) != step['after_sha256']]
+    remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
     require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
     (saved / f'{name}-before.raw').write_bytes(current)
     (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
@@ -170,14 +170,14 @@ def write(path, operation, letter=None, say=print):
     for step in review['remaining']:
         data, staged = block(files['after'], step['offset']), f"{STAGE}/block-{step['offset']:x}.raw"
         unit.run(f'cat > {staged}', data, timeout=60)
-        require(unit.text(f'sha256sum {staged}').split()[0] == digest(data), 'a staged block arrived with other bytes')
+        require(unit.text(f'sha256sum {staged}').split()[0] == sha256(data), 'a staged block arrived with other bytes')
     journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
     completed, failure, result = [], None, {}
     try:
         for step in review['remaining']:
             offset = step['offset']
             unit.run(f'/sbin/{WRITER} /dev/mtd{mtd} {offset} {STAGE}/block-{offset:x}.raw', timeout=WRITER_SECONDS)
-            require(digest(raw(mtd, ERASE, offset)) == step['after_sha256'], f'raw read-back differs at {offset:#x}')
+            require(sha256(raw(mtd, ERASE, offset)) == step['after_sha256'], f'raw read-back differs at {offset:#x}')
             completed.append(offset)
         failures, corrected = ecc_counts(part)
         seen = unit.run(f'busybox nanddump --bb=padbad -l {SLOT_SIZE} /dev/mtd{mtd}ro', timeout=180)
@@ -194,7 +194,7 @@ def write(path, operation, letter=None, say=print):
             after = raw(mtd, SLOT_SIZE)
             (saved / f'{name}-after.raw').write_bytes(after)
             held = protected(part)
-            result |= dict(completed=completed, after_sha256=digest(after), complete=after == files['after'],
+            result |= dict(completed=completed, after_sha256=sha256(after), complete=after == files['after'],
                            protected_unchanged=held == review['protected'])
         except Exception as late:
             if failure is None:

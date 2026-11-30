@@ -19,9 +19,9 @@ from xzii_services import unit
 from xzii_services.delivery import kexec
 from xzii_services.image import bootloader as image
 from xzii_services.image.nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, PAGE, RAW_PAGE
-from xzii_services.image.payload import digest
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused, require
+from xzii_services.util.hashing import sha256
 from xzii_services.util.store import store
 
 STAGE = '/tmp/xs-loader'
@@ -74,7 +74,7 @@ def reads(offset, size, expected=None):
 def ecc_digest(number, size):
     """SHA-256 of a whole partition read through ECC. A copy written by the factory has marginal cells whose
     raw bits can differ from one read to the next; through ECC they read the same."""
-    return digest(unit.run(f'busybox nanddump --bb=padbad -l {size} /dev/mtd{number}ro', timeout=180))
+    return sha256(unit.run(f'busybox nanddump --bb=padbad -l {size} /dev/mtd{number}ro', timeout=180))
 
 
 def writer_done(seconds=WRITER_SECONDS):
@@ -97,7 +97,7 @@ def capture(out):
     for name, data in reads.items():
         (out / f'{name}.raw').write_bytes(data)
     record = dict(geometry=info, layout='mainline GPMI raw data then OOB per page', repeated_reads_equal=True,
-                  **{f'{name}_sha256': digest(data) for name, data in reads.items()})
+                  **{f'{name}_sha256': sha256(data) for name, data in reads.items()})
     (out / 'capture.json').write_text(json.dumps(record, indent=2) + '\n')
     return record
 
@@ -150,7 +150,7 @@ def plan(path, operation=None):
         require(reads(COPY_STARTS[copy - 1], COPY_SIZE, files['ecc']),
                 f'loader copy {copy} matches raw but does not read back through ECC as the package says: its parity is wrong')
     return dict(ready=True, copy=copy, operation=manifest['operation'], installed=not remaining, resumed=bool(remaining) and (done > 0 or partial),
-                done=done, partial=partial, steps=remaining, geometry=info, before_sha256=digest(current), after_sha256=digest(files['after']),
+                done=done, partial=partial, steps=remaining, geometry=info, before_sha256=sha256(current), after_sha256=sha256(files['after']),
                 protected=protected(), boot_before=unit.text('cat /proc/sys/kernel/random/boot_id'), selector_changed=False)
 
 
@@ -172,7 +172,7 @@ def write(path, operation, say=print):
         except FileExistsError:
             n += 1
     current, env_start = raw(0, BOOT_SIZE), raw(2, ENV_SIZE)
-    require(digest(current) == review['before_sha256'], 'NAND changed after preflight')
+    require(sha256(current) == review['before_sha256'], 'NAND changed after preflight')
     (saved / 'boot-before.raw').write_bytes(current)
     (saved / 'env-before.raw').write_bytes(env_start)
     (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
@@ -184,7 +184,7 @@ def write(path, operation, say=print):
     for number, step in enumerate(steps[first:], first):
         name, data = f'{STAGE}/step-{number}.raw', image.content(step, files)
         unit.run(f'cat > {name}', data, timeout=60)
-        require(unit.text(f'sha256sum {name}').split()[0] == digest(data), 'block upload hash differs')
+        require(unit.text(f'sha256sum {name}').split()[0] == sha256(data), 'block upload hash differs')
     journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
     images = image.states(files, steps)
     completed, copy_checked, other_checked, failure, result = [], False, False, None, {}
@@ -196,7 +196,7 @@ def write(path, operation, say=print):
             require(env == env_start, 'environment changed during the write')
             done, partial = position(current, files, steps)
             require(done == number and (not partial or (number == first and review['partial'])), f'the boot partition is not at step {number}')
-            require(partial or digest(image.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
+            require(partial or sha256(image.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
             require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during the write')
             require(not kexec.clean_runtime(), 'storage/application state changed')
             if kind == 'fcb-redirect' and not other_checked:
@@ -214,7 +214,7 @@ def write(path, operation, say=print):
             # The recovery helper stops at the first error. General nandwrite
             # can relocate after a program failure even with --noskipbad.
             unit.run(f'/sbin/{WRITER} /dev/mtd0 {offset} {STAGE}/step-{number}.raw', timeout=WRITER_SECONDS)
-            require(digest(raw(0, ERASE, offset)) == step['after_sha256'], f'raw readback differs at {offset:#x}')
+            require(sha256(raw(0, ERASE, offset)) == step['after_sha256'], f'raw readback differs at {offset:#x}')
             completed.append(number)
             say(f'Verified step {number}: {kind} at {offset:#08x}.')
         require(reads(start, COPY_SIZE, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says')
@@ -227,7 +227,7 @@ def write(path, operation, say=print):
             writer_done()
             after, env = raw(0, BOOT_SIZE), raw(2, ENV_SIZE)
             (saved / 'boot-after.raw').write_bytes(after)
-            result |= dict(completed=completed, after_sha256=digest(after), env_unchanged=env == env_start, complete=after == images[-1],
+            result |= dict(completed=completed, after_sha256=sha256(after), env_unchanged=env == env_start, complete=after == images[-1],
                            protected_unchanged=protected() == review['protected'])
         except Exception as late:
             if failure is None:
@@ -251,7 +251,7 @@ def arm(path, *, mode='secondary'):
     unit.run(f'mkdir -p {STAGE} && chmod 700 {STAGE}')
     script = f'#!/bin/sh\nset -eu\nexec /sbin/recovery-reboot {mode}\n'.encode()
     unit.run(f'cat > {STAGE}/restart', script)
-    require(unit.text(f'sha256sum {STAGE}/restart').split()[0] == digest(script), 'restart script upload differs')
+    require(unit.text(f'sha256sum {STAGE}/restart').split()[0] == sha256(script), 'restart script upload differs')
     unit.run(f'chmod 700 {STAGE}/restart')
     return dict(armed=True, mode=mode, script=f'{STAGE}/restart', selector_changed=False,
                 selection='applied by the named warm restart, not by arming', after_sha256=review['after_sha256'])

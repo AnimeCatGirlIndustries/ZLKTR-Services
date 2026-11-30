@@ -8,6 +8,7 @@ import re
 import struct
 
 from xzii_services.util.errors import Refused, require
+from xzii_services.util.hashing import sha256
 
 from . import fdt, zimage
 
@@ -15,9 +16,6 @@ from . import fdt, zimage
 # would be handed to the stock init as an argument.
 STOCK = 'xzii.profile=stock'
 
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def boot_words(text):
@@ -49,7 +47,7 @@ class Payload:
     def record(self):
         return dict(kind='linux', target=self.target, profile=self.profile,
                     image_id=self.image_id, bootargs=self.bootargs,
-                    bytes=len(self.data), sha256=digest(self.data), components=self.components)
+                    bytes=len(self.data), sha256=sha256(self.data), components=self.components)
 
 
 def inspect(data):
@@ -77,7 +75,7 @@ def inspect(data):
         parts[role] = part
         load = tree.get(node, 'load')
         require(len(load) == 4, 'FIT needs 32-bit load addresses')
-        components[role] = dict(bytes=len(part), sha256=digest(part), offset=tree.props[node, 'data'][0], type=kind, load=struct.unpack('>I', load)[0])
+        components[role] = dict(bytes=len(part), sha256=sha256(part), offset=tree.props[node, 'data'][0], type=kind, load=struct.unpack('>I', load)[0])
         if role == 'kernel':
             require(tree.get(node, 'entry') == load, 'FIT kernel entry differs from load')
     kernel = parts['kernel']
@@ -118,7 +116,7 @@ def read(path):
     image = (path.parent / record['file']).resolve()
     require(image.parent == path.parent, 'manifest image must be inside its package directory')
     payload = inspect(image.read_bytes())
-    require(record['sha256'] == digest(payload.data) and record['bytes'] == len(payload.data), 'manifest image hash/size mismatch')
+    require(record['sha256'] == sha256(payload.data) and record['bytes'] == len(payload.data), 'manifest image hash/size mismatch')
     for key in ('target', 'profile', 'image_id', 'bootargs'):
         require(manifest[key] == payload.record()[key], f'manifest {key} differs from payload')
     require(record['components'] == payload.components, 'manifest component records differ')

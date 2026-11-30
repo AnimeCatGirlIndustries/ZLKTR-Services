@@ -7,7 +7,7 @@ import pytest
 from xzii_services import unit
 from xzii_services.delivery import kexec, slot
 from xzii_services.image import nand
-from xzii_services.image.payload import digest
+from xzii_services.util.hashing import sha256
 
 RAW = slot.RAW_SIZE
 SIZE = slot.PARTITIONS['b']['size']
@@ -23,11 +23,11 @@ def package(directory, before, after, ecc, operation='install', letter='b'):
     for file, data in files.values():
         (directory / file).write_bytes(data)
     actions = [dict(offset=o, nand_offset=part['nand_offset'] + o, bytes=nand.ERASE,
-                    before_sha256=digest(slot.block(before, o)), after_sha256=digest(slot.block(after, o)))
+                    before_sha256=sha256(slot.block(before, o)), after_sha256=sha256(slot.block(after, o)))
                for o in range(0, SIZE, nand.ERASE) if slot.block(before, o) != slot.block(after, o)]
     manifest = dict(schema=3, kind='nand-slot', operation=operation, target='emulator', platform='pioneerdj,xdj-xz',
-                    partition=dict(part), snapshot={f'{name}_sha256': digest(before)},
-                    files={k: dict(file=n, bytes=len(d), sha256=digest(d)) for k, (n, d) in files.items()}, actions=actions)
+                    partition=dict(part), snapshot={f'{name}_sha256': sha256(before)},
+                    files={k: dict(file=n, bytes=len(d), sha256=sha256(d)) for k, (n, d) in files.items()}, actions=actions)
     (directory / 'manifest.json').write_text(json.dumps(manifest))
     return directory
 
@@ -84,14 +84,14 @@ class Controller:
             if number != self.slot:                       # a protected region, read through ECC: its data bytes
                 raw_part = bytes(self.mtd[number])
                 return b''.join(raw_part[o:o + nand.PAGE] for o in range(0, len(raw_part), nand.RAW_PAGE))
-            return self.ecc_for.get(digest(bytes(self.mtd[self.slot])), b'not readable')
+            return self.ecc_for.get(sha256(bytes(self.mtd[self.slot])), b'not readable')
         if command.startswith(('mkdir', 'chmod')):
             return b''
         if command.startswith('cat > '):
             self.files[words[2]] = data
             return b''
         if command.startswith('sha256sum /tmp/'):
-            return say(digest(self.files[words[1]]) + '  x')
+            return say(sha256(self.files[words[1]]) + '  x')
         if command.startswith('/sbin/mtd-block-write /dev/mtd'):
             number, offset = int(words[1][8:]), int(words[2])
             assert number == self.slot, 'only the package\'s slot is ever written'
@@ -122,7 +122,7 @@ ECC = b'\x11' * nand.ERASE + b'\x22' * nand.ERASE + b'\x33' * nand.ERASE + b'\xf
 @pytest.mark.parametrize('letter', ['a', 'b'])
 def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, controller, letter):
     path = package(tmp_path / 'install', STOCK, FIT, ECC, letter=letter)
-    unit_ = controller(STOCK, ecc_for={digest(FIT): ECC}, letter=letter)
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, letter=letter)
     written, name = slot.PARTITIONS[letter]['mtd'], slot.PARTITIONS[letter]['name']
     others = [n for n in (0, 2, 3, 4) if n != written]
     before = {n: bytes(unit_.mtd[n]) for n in others}
@@ -148,7 +148,7 @@ def test_a_package_for_the_other_slot_is_refused_before_the_controller_is_asked(
 
 def test_restore_is_the_same_writer_on_another_package(tmp_path, controller):
     path = package(tmp_path / 'restore', FIT, STOCK, b'\x5a' * SIZE, operation='restore')
-    unit_ = controller(FIT, ecc_for={digest(STOCK): b'\x5a' * SIZE})
+    unit_ = controller(FIT, ecc_for={sha256(STOCK): b'\x5a' * SIZE})
     slot.write(path, 'restore', say=lambda line: None)
     assert bytes(unit_.mtd[4]) == STOCK
     with pytest.raises(ValueError, match='a package for restore, not install'):
@@ -181,7 +181,7 @@ def test_a_slot_that_differs_outside_the_packages_blocks_is_refused(tmp_path, co
 
 def test_a_failed_write_keeps_its_error_and_the_same_package_finishes_it(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, ECC)
-    unit_ = controller(STOCK, ecc_for={digest(FIT): ECC}, fail_at=2 * nand.ERASE)
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, fail_at=2 * nand.ERASE)
     with pytest.raises(ValueError, match='program failed'):
         slot.write(path, 'install', say=lambda line: None)
     saved = json.loads(next((slot.store() / 'slots').glob('*/result.json')).read_text())
@@ -200,6 +200,6 @@ def test_a_slot_that_does_not_read_back_through_ecc_is_an_error(tmp_path, contro
 
 def test_a_factory_copys_marginal_cells_inside_the_packages_blocks_do_not_stop_it(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, ECC)
-    unit_ = controller(STOCK, ecc_for={digest(FIT): ECC}, marginal=True)
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, marginal=True)
     result = slot.write(path, 'install', say=lambda line: None)
     assert unit_.raw_reads >= 2 and bytes(unit_.mtd[4]) == FIT and result['complete'] and result['protected_unchanged']

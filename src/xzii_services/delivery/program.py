@@ -13,13 +13,13 @@ it starts the program again after 500 ms and does not count it in its policy. On
 kills outright (before it has blocked its signals at start) counts as a failure. A change to the kernel or
 the root goes through `xs load`.
 """
-import hashlib
 import struct
 import time
 
 from xzii_services import unit
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 DIRECTORY = '/tmp/xs-deck'
 BINARY = DIRECTORY + '/deck'
@@ -29,9 +29,6 @@ START_SECONDS = 20
 EM_ARM = 40
 
 
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def arm_executable(data):

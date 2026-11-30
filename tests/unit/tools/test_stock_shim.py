@@ -18,6 +18,7 @@ from stock import shim
 from stock.package import carrier_tree, kernel_memory, package_spec
 from xzii_services.delivery import kexec
 from xzii_services.image import package, payload, zimage
+from xzii_services.util.hashing import sha256
 
 RECIPE = Path(shim.__file__).parent
 CORE, MEM, REVISION, CMDLINE, INITRD2 = 0x54410001, 0x54410002, 0x54410007, 0x54410009, 0x54420005
@@ -366,7 +367,7 @@ def test_a_stock_build_packages_as_a_stock_fit(tmp_path):
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
     spec = tmp_path / 'package.toml'
-    spec.write_text(package_spec('3.0.101-xz-observe', 'a test', {name: payload.digest(data) for name, data in files.items()}))
+    spec.write_text(package_spec('3.0.101-xz-observe', 'a test', {name: sha256(data) for name, data in files.items()}))
     record = package.package(spec, tmp_path / 'out')
     item, _ = payload.read(tmp_path / 'out')
     assert (item.profile, item.target) == ('stock', 'hardware')

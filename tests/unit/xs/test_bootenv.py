@@ -7,6 +7,7 @@ import pytest
 from xzii_services import unit
 from xzii_services.delivery import bootenv
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 FACTORY = {'bootdelay': '0', 'bootcmd': 'run bootcmd_nand', 'bootcmd_nand': 'run bootargs_base bootargs_nand; bootm',
            'bootargs_base': 'setenv bootargs console=ttymxc0,115200 fec_mac=${ethaddr}', 'loadaddr': '0x10800000',
@@ -56,7 +57,7 @@ class Controller:
             self.files[command.split('/tmp/')[1]] = data
             return b''
         if command.startswith('sha256sum /tmp/'):
-            return bootenv.sha256(self.files[command.split('/tmp/')[1]]).encode() + b'  x\n'
+            return sha256(self.files[command.split('/tmp/')[1]]).encode() + b'  x\n'
         if command.startswith('md5sum /tmp/'):
             return hashlib.md5(self.files[command.split('/tmp/')[1]]).hexdigest().encode() + b'  x\n'
         if command.startswith(('/tmp/xs-flash_erase', '/usr/bin/flash_erase')):

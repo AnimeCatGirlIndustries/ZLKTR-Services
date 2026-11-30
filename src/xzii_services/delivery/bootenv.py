@@ -28,6 +28,7 @@ import zlib
 from xzii_services import unit
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 from xzii_services.util.store import store
 
 SIZE = 0x20000
@@ -47,9 +48,6 @@ FLASH_ERASE_PACKAGE_SHA256 = '21e9b321870a01e0e03f1e33d347ac0590a4c4705ad5481bf2
 FLASH_ERASE_SHA256 = '982e392302d9a0911c3a89ecd1ce61145f585090de3ddce26a885c15a0da2506'
 
 
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def decode(block):

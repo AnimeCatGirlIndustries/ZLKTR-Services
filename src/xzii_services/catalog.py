@@ -17,7 +17,6 @@ and a reader never sees half a file.
 """
 from contextlib import contextmanager
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,6 +26,7 @@ import time
 
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256, sha256_file
 from xzii_services.util.store import store, who
 
 FILE = 'catalog.json'
@@ -49,13 +49,6 @@ def image_path(name):
     _check_name(name)
     return store() / 'images' / name / IMAGE
 
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with open(path, 'rb') as source:
-        while block := source.read(1 << 20):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def read():
@@ -95,7 +88,7 @@ def add(name, source, origin=None, checks=()):
         target.parent.mkdir(parents=True)
         shutil.copyfile(source, target)
         now = time.strftime('%Y-%m-%dT%H:%M:%S%z')
-        entry = {'bytes': target.stat().st_size, 'sha256': sha256(target), 'added': now, 'added_by': who(),
+        entry = {'bytes': target.stat().st_size, 'sha256': sha256_file(target), 'added': now, 'added_by': who(),
                  'origin': origin, 'checks': [{'what': what, 'by': who(), 'at': now} for what in checks]}
         catalog['images'][name] = entry
     journal.record('image add', image=name, sha256=entry['sha256'], bytes=entry['bytes'], origin=origin)
@@ -136,7 +129,7 @@ def problem(name, entry):
     path = image_path(name)
     if not path.is_file():
         return f'{name} has no file in the store'
-    if path.stat().st_size != entry['bytes'] or sha256(path) != entry['sha256']:
+    if path.stat().st_size != entry['bytes'] or sha256_file(path) != entry['sha256']:
         return f'{name} is not the file that was added: its length or SHA-256 differs from the catalog'
     return None
 
@@ -223,10 +216,10 @@ def export(directory):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         names[boot] = dict(image=name, loader=LOADERS[boot], image_id=image_id,
-                           bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                           bytes=len(data), sha256=sha256(data))
     catalog_file = store() / FILE
     manifest = dict(schema=1, kind='tftp-tree', names=names,
-                    catalog_sha256=hashlib.sha256(catalog_file.read_bytes()).hexdigest() if catalog_file.is_file() else None)
+                    catalog_sha256=sha256(catalog_file.read_bytes()) if catalog_file.is_file() else None)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
     journal.record('export tftp', directory=str(directory), names={boot: entry['image'] for boot, entry in names.items()})

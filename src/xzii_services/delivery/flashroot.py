@@ -15,7 +15,6 @@ starts by formatting the whole partition (ubiformat, which keeps the erase count
 It runs from a utility or recovery image whose kernel has the `ubi` partition and does not have it attached.
 The tools (mtd-utils, Alpine's musl build) are put in the controller's RAM, each checked by SHA-256.
 """
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -27,6 +26,7 @@ import urllib.request
 from xzii_services import unit
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused, require
+from xzii_services.util.hashing import sha256
 from xzii_services.util.store import store
 
 PARTITION = 'ubi'
@@ -58,9 +58,6 @@ TOOLS = {
 MUSL = '/lib/ld-musl-armhf.so.1'
 
 
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def tools():

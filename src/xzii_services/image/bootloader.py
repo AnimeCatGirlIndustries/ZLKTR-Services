@@ -24,9 +24,9 @@ import json
 from pathlib import Path
 
 from xzii_services.util.errors import require
+from xzii_services.util.hashing import sha256
 
 from .nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, ERASE, FCB_PAGES, PAGE, RAW_PAGE, check_fcb, physical
-from .payload import digest
 
 RAW_BLOCK = ERASE // PAGE * RAW_PAGE
 RAW_BOOT = BOOT_SIZE // PAGE * RAW_PAGE
@@ -110,9 +110,9 @@ def read(path, operation=None):
         found = (path.parent / record['file']).resolve()
         require(found.parent == path.parent, f'{name} is outside the package')
         data = found.read_bytes()
-        require(len(data) == size == record['bytes'] and digest(data) == record['sha256'], f'{name} is not the file the manifest names')
+        require(len(data) == size == record['bytes'] and sha256(data) == record['sha256'], f'{name} is not the file the manifest names')
         files[name] = data
-    require(manifest['snapshot'].get('boot_sha256') == digest(files['before']) and manifest['snapshot'].get('env_sha256') == digest(files['env']),
+    require(manifest['snapshot'].get('boot_sha256') == sha256(files['before']) and manifest['snapshot'].get('env_sha256') == sha256(files['env']),
             'the snapshot is not the before and environment files')
     start = COPY_STARTS[copy - 1]
     require(manifest.get('ecc') == dict(offset=start, bytes=COPY_SIZE, file=manifest['files']['ecc']['file']),
@@ -123,7 +123,7 @@ def read(path, operation=None):
     for step in steps:
         offset, after = step['offset'], content(step, files)
         before = held.get(offset, block(files['before'], offset))
-        require(digest(before) == step['before_sha256'] and digest(after) == step['after_sha256'], f'step hashes differ from the files at {offset:#x}')
+        require(sha256(before) == step['before_sha256'] and sha256(after) == step['after_sha256'], f'step hashes differ from the files at {offset:#x}')
         require(before != after, f'a step that changes nothing at {offset:#x}')
         if step['kind'] == 'firmware':
             for page in MARKER_PAGES:

@@ -7,6 +7,7 @@ import pytest
 from xzii_services import unit
 from xzii_services.delivery import program
 from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 ARM = b'\x7fELF\x01\x01\x01' + bytes(11) + struct.pack('<H', 40) + bytes(30)
 
@@ -27,7 +28,7 @@ class Controller:
             self.files['/tmp/xs-deck/deck.new'] = data
             return b''
         if command.startswith('sha256sum '):
-            return say(program.sha256(self.files[command.split()[1]]) + '  x')
+            return say(sha256(self.files[command.split()[1]]) + '  x')
         if command.startswith('chmod 755'):
             self.files['/tmp/xs-deck/deck'] = self.files.pop('/tmp/xs-deck/deck.new')
             self.files['/run/deck.path'] = '/tmp/xs-deck/deck'

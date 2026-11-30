@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The TFTP server against a client on localhost, serving the catalog's selection."""
-import hashlib
 import socket
 import struct
 import threading
@@ -70,7 +69,7 @@ def server(tmp_path, monkeypatch):
 
 def test_a_file_is_served_whole_and_recorded(server):
     port, payload, records = server
-    assert hashlib.sha256(fetch(port, BOOT)).digest() == hashlib.sha256(payload).digest()
+    assert fetch(port, BOOT) == payload
     assert fetch(port, 'images/even') == EVEN
     done = recorded(records, BOOT)
     assert done['passed'] and done['bytes'] == len(payload) and done['blocks'] == 151
