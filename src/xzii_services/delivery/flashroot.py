@@ -12,7 +12,9 @@ starts by formatting the whole partition (ubiformat, which keeps the erase count
              volume update, a read-back of the image through UBI, detach
     restore  the way back: erase the partition and write a saved before-state back, then read it back
 
-It runs from a utility or recovery image whose kernel has the `ubi` partition and does not have it attached.
+It runs from an image whose kernel has the `ubi` partition and has nothing attached to it: on a stock unit any utility or
+recovery image (UBI cannot attach stock's contents), on a laid-out one the recovery image, which never attaches it.
+Nothing here detaches UBI: on an image that attached it, the deck has `config` and `data` mounted.
 The tools (mtd-utils, Alpine's musl build) are put in the controller's RAM, each checked by SHA-256.
 """
 import io
@@ -120,7 +122,7 @@ def plan(image=None):
         problems.append(f'the running kernel keeps mtd{number} read-only')
     held = attached(number)
     if held:
-        problems.append(f'UBI is attached to mtd{number} ({", ".join(held)}): run from an image that does not mount the flash root')
+        problems.append(f'UBI is attached to mtd{number} ({", ".join(held)}): run from the recovery image, which never attaches it (a utility image attaches a laid-out partition)')
     if unit.text('test -d /sys/class/ubi && echo yes || echo no') != 'yes':
         problems.append('the running kernel has no UBI')
     if unit.text(f'test -e {MUSL} && echo yes || echo no') != 'yes':
@@ -215,7 +217,7 @@ def restore(before, say=print):
     good = SIZE - (bad or 0) * ERASE
     require(len(data) == good, f'{before} is {len(data)} bytes; the partition has {good} bytes of good blocks now: '
             'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
-    require(not attached(number), f'UBI is attached to mtd{number}: run from an image that does not mount the flash root')
+    require(not attached(number), f'UBI is attached to mtd{number}: run from the recovery image, which never attaches it (a utility image attaches a laid-out partition)')
     named = {name: blob for name, blob in tools().items() if name in ('flash_erase', 'nandwrite', 'nanddump')}
     stage(named, say)
     journal.record('flashroot restore', device=f'mtd{number}', before=digest)

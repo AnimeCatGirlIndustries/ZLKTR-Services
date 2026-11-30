@@ -57,6 +57,8 @@ Every verb exits with one of these, whichever part of `xs` stopped it:
 | Environment | `src/xzii_services/delivery/bootenv.py` | The environment partition, which holds the unit's identity: read, saved, and a saved block written back. |
 | Linux payloads | `src/xzii_services/image/` | One spec/manifest, FIT packaging, bounded admission and extraction. |
 | The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |
+| On the controller | `src/xzii_services/delivery/remote.py` | What every delivery asks first: what the controller is and runs, its RAM scratch; files staged there and checked whole. |
+| NAND I/O | `src/xzii_services/delivery/nand_io.py` | The loader and slot writers' partitions, geometry, raw and ECC reads, the bounded block writer and their preflight. |
 | Leases | `src/xzii_services/lease.py` | One holder at a time for the controller, the emulator, a kernel build. |
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |
 | Stock 3.0 images | `stock/` | The stock and capture builds of the vendor's 3.0 kernel. |

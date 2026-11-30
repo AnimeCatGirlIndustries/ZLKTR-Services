@@ -223,12 +223,14 @@ Writing, arming and restart are separate unit-leased operations.
 | Spec, identity, DTB fixup, FIT packaging; the zImage header | `image/package.py`, `image/zimage.py` |
 | Bounded FDT and FIT hash admission | `image/fdt.py`, `image/payload.py` |
 | Catalog/selection, TFTP | `catalog.py`, `delivery/tftp/server.py` |
-| Read-only load plan, RAM staging and kexec | `delivery/kexec.py` |
+| What the controller is and runs, its RAM scratch, staging checked by hash | `delivery/remote.py` |
+| Read-only load plan and kexec | `delivery/kexec.py` |
 | Disconnected-media application stop | `delivery/quiesce.py` |
 | FIT and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
 | nand-boot package admission; the FCB read | `image/bootloader.py`, `image/nand.py` |
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
 | Kernel slot plan and writer | `delivery/slot.py` |
+| The writers' geometry, raw and ECC reads, bounded block writer, preflight | `delivery/nand_io.py` |
 | Production loader and kernel-slot delivery through emulator SSH | `tests/emulator/bootloader.py`, `tests/emulator/slot.py` |
 
 Paths above are under `src/xzii_services/` except the tests. The ROM/NAND/TFTP
@@ -282,8 +284,10 @@ xs flashroot install IMAGE      # save, ubiformat, attach, the three volumes, th
 xs flashroot restore BEFORE     # the way back: erase the partition, write a saved before-state back, read back
 ```
 
-It runs from a utility or recovery image whose kernel has the `ubi` partition and does not attach it (the
-release image does). A unit's partition is not blank (stock's settings, program and display data, two of them
+It runs from an image whose kernel has the `ubi` partition and has nothing attached to it. On a stock unit that is any
+utility or recovery image: UBI cannot attach stock's contents and leaves the partition alone. Once the partition is laid
+out, the utility and release images attach it and the deck mounts `config` and `data`, so a second install or a restore
+runs from the recovery image, which never attaches it; nothing here detaches UBI. A unit's partition is not blank (stock's settings, program and display data, two of them
 UBI), and an attach alone would take stock's volume for its own, so the install starts by formatting the whole
 partition with `ubiformat`, which keeps the erase counters it can read. Before that it saves the partition's
 good blocks through ECC (`nanddump --bb=skipbad`) under `store/flashroot/<stamp>/before.bin`; the way back
