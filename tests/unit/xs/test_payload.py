@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import json
-import shutil
 import struct
 import subprocess
 
 import pytest
-import test_loader
 from test_zimage import zimage
 
 from xzii_services.delivery import kexec
@@ -32,10 +30,10 @@ def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='
     return spec
 
 
-def test_package_roundtrip_and_policy_identity(tmp_path):
+def test_package_roundtrip_and_policy_identity(tmp_path, loader):
     spec = spec_at(tmp_path)
     out = tmp_path / 'package'
-    record = package.package(spec, out)
+    record = package.package(spec, out, build=loader)
     item, image_path = payload.read(out)
     assert item.profile == 'recovery'
     assert item.bootargs == 'console=ttymxc0,115200 recovery rdinit=/init xzii.image=' + item.image_id
@@ -45,58 +43,42 @@ def test_package_roundtrip_and_policy_identity(tmp_path):
     renamed = tmp_path / 'unrelated.json'
     renamed.write_bytes(original)
     assert payload.read(renamed)[0].image_id == item.image_id
-    assert package.package(spec, out)['image'] == record['image']
+    assert package.package(spec, out, build=loader)['image'] == record['image']
     assert image_path.read_bytes() == original
     other = tmp_path / 'other'
     other.mkdir()
-    changed = package.package(spec_at(other, args='console=ttymxc0,115200 recovery loglevel=8 rdinit=/init'), tmp_path / 'changed')
+    changed = package.package(spec_at(other, args='console=ttymxc0,115200 recovery loglevel=8 rdinit=/init'), tmp_path / 'changed', build=loader)
     assert changed['image_id'] != record['image_id']
     image_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
     with pytest.raises(ValueError):
         payload.read(out)
 
 
-def loader_build(directory, memory):
-    """A loader build directory as xz-uboot lays it out: its contract, its mkimage and dtc (this machine's), all named
-    with their hashes in its manifest."""
-    contract = dict(test_loader.CONTRACT, memory=dict(test_loader.CONTRACT['memory'], **memory))
-    test_loader.build(directory, contract)
-    manifest = json.loads((directory / 'manifest.json').read_text())
-    manifest['artifacts'] = {}
-    for relative, name in (('tools/mkimage', 'mkimage'), ('scripts/dtc/dtc', 'dtc')):
-        (directory / relative).parent.mkdir(parents=True, exist_ok=True)
-        (directory / relative).symlink_to(shutil.which(name))
-        manifest['artifacts'][relative] = dict(sha256=sha256((directory / relative).read_bytes()))
-    (directory / 'manifest.json').write_text(json.dumps(manifest))
-    return directory
-
-
-def test_a_package_for_a_loader_build_takes_its_memory_and_tools(tmp_path):
+def test_a_package_for_a_loader_build_takes_its_memory_and_tools(tmp_path, loader_build, contract, loader):
     spec = spec_at(tmp_path)
-    same = package.package(spec, tmp_path / 'same', build=loader_build(tmp_path / 'b1', {}))
-    assert same['image'] == package.package(spec, tmp_path / 'current')['image']     # 4422dbd0's memory: the same FIT
-    assert same['loader']['build_id'] == 'b1'
-    moved = package.package(spec, tmp_path / 'moved', build=loader_build(tmp_path / 'b2', {'fit': {'addr': 0x20000000, 'size': 0x100000}}))
+    same = package.package(spec, tmp_path / 'same', build=loader_build(tmp_path / 'b1'))
+    assert same['loader']['build_id'] == 'b1' and same['boot_command'] == 'bootm 18000000#conf-xz'
+    contract['memory']['fit'] = {'addr': 0x20000000, 'size': 0x100000}
+    moved = package.package(spec, tmp_path / 'moved', build=loader_build(tmp_path / 'b2', contract))
     assert moved['boot_command'] == 'bootm 20000000#conf-xz' and moved['image']['load'] == 0x20000000
-    small = loader_build(tmp_path / 'b3', {'kernel': {'addr': 0x12000000, 'size': 0x100}})
+    contract['memory']['kernel'] = {'addr': 0x12000000, 'size': 0x100}
     with pytest.raises(Refused, match='kernel exceeds its load reservation'):
-        package.package(spec, tmp_path / 'small', build=small)
-    (tmp_path / 'b1' / 'manifest.json').write_text((tmp_path / 'b1' / 'manifest.json').read_text().replace('"sha256": "', '"sha256": "0', 1))
-    with pytest.raises(Refused):
-        package.package(spec, tmp_path / 'tampered', build=tmp_path / 'b1')
+        package.package(spec, tmp_path / 'small', build=loader_build(tmp_path / 'b3', contract))
+    with pytest.raises(Refused, match='not the one the manifest names'):
+        package.package(spec, tmp_path / 'tampered', build=loader_build(tmp_path / 'b4', named='0' * 64))
 
 
-def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
+def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path, contract):
     spec = spec_at(tmp_path)
     original = spec.read_text()
     for text in (original.replace('hardware', 'emulator'), original.replace('schema = 2', 'schema = 2\nunknown = 1'),
                  original.replace('schema = 2', 'schema = 2\nbootargs = "console=ttymxc0,115200 recovery rdinit=/init"')):
         spec.write_text(text)
         with pytest.raises(ValueError):
-            package.load_spec(spec)
+            package.load_spec(spec, contract)
     spec.write_text(original.replace('schema = 2', 'schema = 2\nformat = "fit"'))
     with pytest.raises(ValueError, match='every package is a FIT'):
-        package.load_spec(spec)
+        package.load_spec(spec, contract)
     spec.write_text(original)
     # the command line is the tree's: the same rules hold for it
     for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init',
@@ -106,14 +88,14 @@ def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path):
         bad = tmp_path / f'bad-{n}'
         bad.mkdir()
         with pytest.raises(ValueError):
-            package.load_spec(spec_at(bad, args=args))
+            package.load_spec(spec_at(bad, args=args), contract)
     (tmp_path / 'kernel.bin').write_bytes(b'changed')
     with pytest.raises(ValueError, match='hash differs'):
-        package.load_spec(spec)
+        package.load_spec(spec, contract)
 
 
-def test_all_fit_component_hashes_and_bounds_are_checked(tmp_path):
-    record = package.package(spec_at(tmp_path), tmp_path / 'out')
+def test_all_fit_component_hashes_and_bounds_are_checked(tmp_path, loader):
+    record = package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)
     data = (tmp_path / 'out/boot.itb').read_bytes()
     for part in record['image']['components'].values():
         wrong = bytearray(data)
@@ -129,9 +111,9 @@ def test_all_fit_component_hashes_and_bounds_are_checked(tmp_path):
         fdt.Tree(bad)
 
 
-def test_manifest_cannot_redirect_or_contradict_payload(tmp_path):
+def test_manifest_cannot_redirect_or_contradict_payload(tmp_path, loader):
     out = tmp_path / 'out'
-    record = package.package(spec_at(tmp_path), out)
+    record = package.package(spec_at(tmp_path), out, build=loader)
     manifest = out / 'manifest.json'
     record['image']['file'] = '../outside.itb'
     manifest.write_text(json.dumps(record))
@@ -159,9 +141,9 @@ def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path):
     assert package.kernel_memory_size(path, 0x1ff8000) == 0x108000
 
 
-def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path):
+def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contract):
     spec = spec_at(tmp_path, args=STOCK_ARGS, profile='stock', system_map=STOCK_MAP)
-    record = package.package(spec, tmp_path / 'package')
+    record = package.package(spec, tmp_path / 'package', build=loader)
     item, _ = payload.read(tmp_path / 'package')
     assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
     assert item.bootargs == STOCK_ARGS + ' xzii.image=' + item.image_id
@@ -176,7 +158,7 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path):
         bad = tmp_path / f'bad-{n}'
         bad.mkdir()
         with pytest.raises(ValueError):
-            package.load_spec(spec_at(bad, args=args, profile=profile, system_map=STOCK_MAP))
+            package.load_spec(spec_at(bad, args=args, profile=profile, system_map=STOCK_MAP), contract)
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
@@ -203,9 +185,9 @@ def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
 
 
 @pytest.mark.parametrize('mounted,deck', [(True, False), (False, True), (True, True)])
-def test_unclean_handoff_is_refused_before_any_mutation(tmp_path, monkeypatch, mounted, deck):
+def test_unclean_handoff_is_refused_before_any_mutation(tmp_path, monkeypatch, mounted, deck, loader):
     out = tmp_path / 'out'
-    package.package(spec_at(tmp_path), out)
+    package.package(spec_at(tmp_path), out, build=loader)
     data = (out / 'boot.itb').read_bytes()
     mutations = controller(monkeypatch, mounted=mounted, deck=deck)
     review = kexec.plan(data)
@@ -215,8 +197,8 @@ def test_unclean_handoff_is_refused_before_any_mutation(tmp_path, monkeypatch, m
     assert not mutations
 
 
-def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatch):
-    package.package(spec_at(tmp_path), tmp_path / 'out')
+def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatch, loader):
+    package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)
     data = (tmp_path / 'out/boot.itb').read_bytes()
     mutations = controller(monkeypatch)
     result = kexec.plan(data)
@@ -225,28 +207,28 @@ def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatc
     assert 'xzii.utility.mac=02:00:00:00:00:01' in result['command_line'].split()
 
 
-def test_map_from_another_kernel_is_refused(tmp_path):
+def test_map_from_another_kernel_is_refused(tmp_path, contract):
     spec = spec_at(tmp_path)
     data = b'c0008000 T _text\nc00081c0 T _stext\nc0208000 B _end\n'
     old = sha256((tmp_path / 'system_map.bin').read_bytes())
     (tmp_path / 'system_map.bin').write_bytes(data)
     spec.write_text(spec.read_text().replace(old, sha256(data)))
     with pytest.raises(ValueError, match='does not match'):
-        package.load_spec(spec)
+        package.load_spec(spec, contract)
 
 
-def test_supervisor_restart_race_is_refused_even_when_deck_is_absent(tmp_path, monkeypatch):
-    package.package(spec_at(tmp_path), tmp_path / 'out')
+def test_supervisor_restart_race_is_refused_even_when_deck_is_absent(tmp_path, monkeypatch, loader):
+    package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)
     mutations = controller(monkeypatch, source_recovery=False)
     result = kexec.plan((tmp_path / 'out/boot.itb').read_bytes())
     assert not result['ready'] and not mutations
     assert any('restart the deck' in problem for problem in result['blockers'])
 
 
-def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path, monkeypatch, capsys):
+def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path, monkeypatch, capsys, loader):
     from xzii_services import catalog, cli
     out = tmp_path / 'package'
-    package.package(spec_at(tmp_path), out)
+    package.package(spec_at(tmp_path), out, build=loader)
     assert cli.main(['image', 'add', 'recovery', str(out)]) == 0
     assert catalog.read()['selected'] == {}
     seen = []
@@ -261,9 +243,9 @@ def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path
     assert 'true' in capsys.readouterr().out
 
 
-def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatch):
+def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatch, loader):
     out = tmp_path / 'out'
-    package.package(spec_at(tmp_path), out)
+    package.package(spec_at(tmp_path), out, build=loader)
     item, _ = payload.read(out)
     monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
     commands, sent = [], {}

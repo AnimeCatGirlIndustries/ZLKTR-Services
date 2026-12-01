@@ -17,13 +17,6 @@ from . import fdt, loader, payload, zimage
 
 # Where each FIT component is loaded: the loader contract's region for it
 REGIONS = dict(kernel='kernel', dtb='fdt', initrd='ramdisk')
-# TEMPORARY: what xs packages for when it is given no loader build (--loader). It is loader 4422dbd0's contract as xs
-# stated it before contracts existed. Removed, with the --mkimage and --dtc flags, by this project's session once
-# xz-uboot's session reports that xzboot/fit.py passes --loader.
-CURRENT = dict(boot=dict(fit_config='conf-xz'), memory=dict(
-    unpack=dict(addr=0x10008000, size=0x1ff8000), kernel=dict(addr=0x12000000, size=0x1000000),
-    fdt=dict(addr=0x13000000, size=0x100000), ramdisk=dict(addr=0x14000000, size=0x2000000),
-    fit=dict(addr=0x18000000, size=0x8000000)))
 
 
 def kernel_memory_size(path, limit):
@@ -41,7 +34,7 @@ def kernel_memory_size(path, limit):
     return size
 
 
-def load_spec(path, contract=CURRENT):
+def load_spec(path, contract):
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
     require('bootargs' not in data, "the command line is the input tree's /chosen/bootargs, its one home: remove bootargs from the spec")
@@ -113,12 +106,11 @@ def fit_source(target, contract):
 '''
 
 
-def package(spec, out, *, build=None, mkimage='mkimage', dtc='dtc', fdtput='fdtput', epoch=0):
+def package(spec, out, *, build, fdtput='fdtput', epoch=0):
     """Package `spec` into `out` for the loader build in directory `build`: its contract's memory and FIT configuration,
     its mkimage and dtc."""
-    contract = loader.read(build) if build else CURRENT
-    if build:
-        mkimage, dtc = loader.tool(build, 'tools/mkimage'), loader.tool(build, 'scripts/dtc/dtc')
+    contract = loader.read(build)
+    mkimage, dtc = loader.tool(build, 'tools/mkimage'), loader.tool(build, 'scripts/dtc/dtc')
     artifacts, inputs = load_spec(spec, contract)
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -148,8 +140,7 @@ def package(spec, out, *, build=None, mkimage='mkimage', dtc='dtc', fdtput='fdtp
                         tools_sha256={name: sha256(Path(path).read_bytes()) for name, path in tools.items()},
                         packager_sha256={p.name: sha256(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')},
                         reproducible=True, boot_command=command,
-                        loader=dict(build_id=contract['build_id'], contract_sha256=sha256((Path(build) / 'contract.json').read_bytes()))
-                        if build else None,
+                        loader=dict(build_id=contract['build_id'], contract_sha256=sha256((Path(build) / 'contract.json').read_bytes())),
                         image=dict(file=filename, bytes=len(admitted.data), sha256=sha256(admitted.data),
                                    load=address, configuration=config,
                                    components=admitted.components))

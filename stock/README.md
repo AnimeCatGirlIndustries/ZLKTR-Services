@@ -114,7 +114,7 @@ alias with its node for loader B to write the address to.
 The build writes `package.toml`, the `xs package` spec for its files (profile `stock`, a FIT):
 
 ```sh
-uv run xs package build/stock-observe-NAME/package.toml --out build/stock-observe-NAME-fit
+uv run xs package build/stock-observe-NAME/package.toml --loader /Volumes/PMD/build/loader/ID --out build/stock-observe-NAME-fit
 uv run xs load build/stock-observe-NAME-fit --plan
 ```
 

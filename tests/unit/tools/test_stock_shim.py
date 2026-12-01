@@ -359,7 +359,7 @@ def test_the_carrier_tree_through_the_shim(lib, tmp_path):
     assert tags(lib, path.read_bytes()) == expected(carried + ' fec_mac=02:aa:bb:33:44:55', root=None)
 
 
-def test_a_stock_build_packages_as_a_stock_fit(tmp_path):
+def test_a_stock_build_packages_as_a_stock_fit(tmp_path, loader):
     """The files a stock build leaves and the spec it writes, through `xs package`."""
     kernel = shim.wrap(fake_shim(), fake_kernel(), 2 * shim.MIB + 0x26000)
     files = {'zImage-shim': kernel, 'carrier.dtb': carrier_tree()[0], 'initramfs.cpio.gz': gzip.compress(b'root', mtime=0),
@@ -368,7 +368,7 @@ def test_a_stock_build_packages_as_a_stock_fit(tmp_path):
         (tmp_path / name).write_bytes(data)
     spec = tmp_path / 'package.toml'
     spec.write_text(package_spec('3.0.101-xz-observe', 'a test', {name: sha256(data) for name, data in files.items()}))
-    record = package.package(spec, tmp_path / 'out')
+    record = package.package(spec, tmp_path / 'out', build=loader)
     item, _ = payload.read(tmp_path / 'out')
     assert (item.profile, item.target) == ('stock', 'hardware')
     assert item.parts['kernel'] == kernel and record['inputs']['kernel_release'] == '3.0.101-xz-observe'

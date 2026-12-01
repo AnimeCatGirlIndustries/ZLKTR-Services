@@ -36,11 +36,10 @@ from xzii_services import catalog, lease, unit
 from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, program, remote, slot
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
-from xzii_services.image import package, payload
+from xzii_services.image import loader, package, payload
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.redact import redact
-from xzii_services.util.store import store
 
 
 def lease_run(args):
@@ -122,8 +121,8 @@ def list_images(args):
         mark = '*' if name in held['selected'].values() else ' '
         checks = f'{len(entry["checks"])} check(s)' if entry['checks'] else 'UNCHECKED'
         print(f'{mark} {name}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  {entry["added"][:16]}  {checks}  {entry["origin"] or ""}'.rstrip())
-    for boot, loader in catalog.LOADERS.items():
-        print(f'{boot}: {held["selected"].get(boot) or "nothing"} ({loader} asks for it)')
+    for boot, asker in catalog.LOADERS.items():
+        print(f'{boot}: {held["selected"].get(boot) or "nothing"} ({asker} asks for it)')
     return 0
 
 
@@ -184,10 +183,6 @@ def load(args):
         path = Path(args.name)
         if not path.exists():
             raise Refused(f'{args.name} is neither a catalog name nor a payload path')
-        if path.suffix == '.toml':
-            _, planned = package.load_spec(path)
-            path = store() / 'trials' / planned['image_id']
-            package.package(args.name, path)
         image, _ = payload.read(path)
     if args.plan:
         result = kexec.plan(image.data, stop_deck=args.stop_deck)
@@ -262,11 +257,11 @@ def loader_action(args):
 
 def package_image(args):
     if args.plan:
-        _, result = package.load_spec(args.spec)
+        _, result = package.load_spec(args.spec, loader.read(args.loader))
     else:
         if not args.out:
             raise Refused('package requires --out DIRECTORY')
-        result = package.package(args.spec, args.out, build=args.loader, mkimage=args.mkimage, dtc=args.dtc, fdtput=args.fdtput, epoch=args.epoch)
+        result = package.package(args.spec, args.out, build=args.loader, fdtput=args.fdtput, epoch=args.epoch)
     print(json.dumps(result, indent=2))
     return 0
 
@@ -333,9 +328,8 @@ def parser():
     packed.add_argument('spec')
     packed.add_argument('--out')
     packed.add_argument('--plan', action='store_true', help='validate inputs and print the resolved spec without packaging')
-    packed.add_argument('--loader', type=Path, help='the loader build to package for: its directory (a build, or /Volumes/PMD/build/loader/ID)')
-    packed.add_argument('--mkimage', default='mkimage', help='TEMPORARY, until xz-uboot passes --loader')
-    packed.add_argument('--dtc', default='dtc')
+    packed.add_argument('--loader', type=Path, required=True, help='the loader build to package for: its directory '
+                        '(/Volumes/PMD/build/loader/ID, or a build directory for xz-uboot\'s suites)')
     packed.add_argument('--fdtput', default='fdtput')
     packed.add_argument('--epoch', type=int, default=0, help='reproducible image timestamp')
     packed.set_defaults(action=package_image)
@@ -350,7 +344,7 @@ def parser():
     chosen.set_defaults(action=select)
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
-    loaded.add_argument('name', help='catalog name, boot file, package directory, manifest.json, or a package spec (packaged first)')
+    loaded.add_argument('name', help='catalog name, boot file, package directory, or manifest.json')
     loaded.add_argument('--stop-deck', action='store_true', help='freeze/stop the application and unmount detached USB media; requires no block devices')
     loaded.add_argument('--plan', action='store_true', help='read-only controller preflight; no upload or kexec')
     loaded.set_defaults(action=load)

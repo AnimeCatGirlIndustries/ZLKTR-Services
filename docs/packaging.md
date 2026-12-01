@@ -8,7 +8,7 @@ the loader and kernel-slot packages `xs` writes to NAND ([loader copies](#loader
 [kernel slots](#kernel-slots)). Neither consumer constructs its own image envelope.
 
 ```sh
-xs package spec.toml --plan
+xs package spec.toml --loader /Volumes/PMD/build/loader/ID --plan
 xs package spec.toml --loader /Volumes/PMD/build/loader/ID --out build/recovery
 xs image inspect build/recovery
 xs image add recovery build/recovery --origin 'producer revision and build record'
@@ -83,8 +83,7 @@ byte for byte.
 
 Oversized layouts fail; nothing is truncated. A FIT is unpacked for kexec. `--fdtput` selects the host tool that
 writes the command line into the tree; `--epoch` supplies the fixed image timestamp (default zero). Tool hashes
-are recorded. Without `--loader`, a package is made for loader 4422dbd0 with `--mkimage` and `--dtc`: that goes
-when xz-uboot's packaging passes `--loader`.
+are recorded.
 
 ## What a utility image provides
 
