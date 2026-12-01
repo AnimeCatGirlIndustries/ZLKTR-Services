@@ -19,21 +19,6 @@ from . import fdt, loader, payload, zimage
 REGIONS = dict(kernel='kernel', dtb='fdt', initrd='ramdisk')
 
 
-def kernel_memory_size(path, limit):
-    """From the kernel's first byte to _end, no more than `limit` (the loader's unpack region). The first byte is the lower of _text and _stext: _text on
-    the modern kernels, _stext on the stock 3.0 one, whose _text follows its init sections."""
-    symbols = {}
-    for line in Path(path).read_text().splitlines():
-        words = line.split()
-        if len(words) == 3 and words[2] in ('_text', '_stext', '_end'):
-            require(words[2] not in symbols, 'duplicate kernel boundary symbol')
-            symbols[words[2]] = int(words[0], 16)
-    require(set(symbols) == {'_text', '_stext', '_end'}, 'System.map lacks _text/_stext/_end')
-    size = symbols['_end'] - min(symbols['_text'], symbols['_stext'])
-    require(0 < size <= limit, 'kernel including BSS exceeds its reservation')
-    return size
-
-
 def load_spec(path, contract):
     path = Path(path).resolve()
     data = tomllib.loads(path.read_text())
@@ -79,7 +64,8 @@ def load_spec(path, contract):
     identity = {key: data[key] for key in ('profile', 'target', 'kernel_release')} | {'bootargs': bootargs}
     identity['inputs'] = {key: value['sha256'] for key, value in records.items()}
     image_id = sha256(json.dumps(identity, sort_keys=True).encode())[:12]
-    memory = kernel_memory_size(artifacts['system_map'], loader.region(contract, 'unpack')[1])
+    memory = zimage.memory(artifacts['system_map'].read_text())
+    require(memory <= loader.region(contract, 'unpack')[1], 'kernel including BSS exceeds its reservation')
     unpacked, bss, _ = zimage.sizes(kernel)
     require(unpacked + bss == memory, 'System.map does not match the zImage memory size')
     args = bootargs + ' xzii.image=' + image_id
@@ -145,8 +131,7 @@ def package(spec, out, *, build, fdtput='fdtput', epoch=0):
                                    load=address, configuration=config,
                                    components=admitted.components))
         (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-        (stage / 'boot.txt').write_text(f"setenv verify yes\nsetenv bootargs {inputs['bootargs']}\n{command}\n")
-        files = [filename, 'manifest.json', 'boot.txt', 'boot.its']
+        files = [filename, 'manifest.json', 'boot.its']
         for name in files:
             (stage / name).replace(out / name)
     return manifest

@@ -33,13 +33,13 @@ def test_add_list_select(tmp_path, store):
     assert held['selected'] == {} and entry['bytes'] == 12 and entry['origin'] == 'xzii e702c8b'
     assert [check['what'] for check in entry['checks']] == ['the emulator check at e702c8b']
     assert xs('select', 'utility-1').returncode == 0
-    assert catalog.selected('xdj/boot.itb') == ('utility-1', store / 'images' / 'utility-1' / 'boot.img')
+    assert catalog.selected() == ('utility-1', store / 'images' / 'utility-1' / 'boot.img')
     assert xs('list').stdout.splitlines()[0].startswith('* utility-1  12 bytes')
 
 
 def test_an_image_is_selected_without_a_check(tmp_path):
     xs('image', 'add', 'raw', image(tmp_path))
-    assert xs('select', 'raw').returncode == 0 and catalog.selected('xdj/boot.itb')[0] == 'raw'
+    assert xs('select', 'raw').returncode == 0 and catalog.selected()[0] == 'raw'
     assert journal.tail(1)[0] == journal.tail(1)[0] | {'verb': 'select', 'image': 'raw', 'before': None}
 
 
@@ -57,7 +57,7 @@ def test_rename_and_remove(tmp_path, store):
     xs('image', 'add', 'two', image(tmp_path, 'b.img', FIT + b'two'), '--check', 'x')
     xs('select', 'one')
     assert xs('image', 'rename', 'one', 'first').returncode == 0
-    assert catalog.selected('xdj/boot.itb')[0] == 'first' and not (store / 'images' / 'one').exists()
+    assert catalog.selected()[0] == 'first' and not (store / 'images' / 'one').exists()
     assert 'already in the catalog' in xs('image', 'rename', 'two', 'first').stderr
     refused = xs('image', 'remove', 'first')
     assert refused.returncode == 1 and 'is selected' in refused.stderr and (store / 'images' / 'first').exists()
@@ -84,7 +84,7 @@ def test_only_a_fit_is_selected(tmp_path, store):
     assert xs('select', 'known-good').stdout.startswith('xdj/boot.itb: known-good')
     chosen = xs('select', 'trial')
     assert chosen.returncode == 0 and chosen.stdout.startswith('xdj/boot.itb: trial (was known-good)')
-    assert catalog.selected('xdj/boot.itb')[0] == 'trial'
+    assert catalog.selected()[0] == 'trial'
     refused = xs('select', 'neither')
     assert refused.returncode == 1 and 'not a FIT' in refused.stderr
     assert 'xdj/boot.itb: trial' in xs('list').stdout
@@ -111,7 +111,8 @@ def test_a_boot_name_can_serve_nothing(tmp_path, store):
     xs('image', 'add', 'trial', image(tmp_path, 'b.itb', FIT + b'a fit'), '--check', 'x')
     xs('select', 'trial')
     cleared = xs('select', '--clear', 'xdj/boot.itb')
-    assert cleared.returncode == 0 and 'was trial' in cleared.stdout and catalog.selected('xdj/boot.itb') is None
+    assert cleared.returncode == 0 and 'was trial' in cleared.stdout and catalog.selected() is None
     assert 'xdj/boot.itb: nothing' in xs('list').stdout
     assert xs('image', 'remove', 'trial').returncode == 0          # no longer selected
-    assert 'not a name a boot loader asks for' in xs('select', '--clear', 'xdj/other').stderr
+    assert '--clear takes no image' in xs('select', '--clear', 'xdj/other').stderr
+    assert xs('select', '--clear').returncode == 0

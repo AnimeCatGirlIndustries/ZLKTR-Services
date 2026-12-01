@@ -15,7 +15,7 @@ import subprocess
 import pytest
 
 from stock import shim
-from stock.package import carrier_tree, kernel_memory, package_spec
+from stock.package import carrier_tree, package_spec
 from xzii_services.delivery import kexec
 from xzii_services.image import package, payload, zimage
 from xzii_services.util.hashing import sha256
@@ -310,12 +310,12 @@ def test_wrap_refusals():
 def test_kernel_memory_is_from_the_first_byte_to_the_end():
     # the 3.0 kernel's _text comes after its init sections: the image begins at _stext
     system_map = '80008000 T _stext\n80008000 T stext\n800a9000 T _text\n807524ec B __bss_start\n807dbf14 B _end\n'
-    assert kernel_memory(system_map) == 0x7d3f14
-    assert kernel_memory('c0008000 T _text\nc0008080 T _stext\nc0110000 B _end\n') == 0x108000  # a modern kernel
+    assert zimage.memory(system_map) == 0x7d3f14
+    assert zimage.memory('c0008000 T _text\nc0008080 T _stext\nc0110000 B _end\n') == 0x108000  # a modern kernel
     for damaged in ('80008000 T _stext\n800a9000 T _text\n', '800a9000 T _text\n807dbf14 B _end\n', '80008000 T _stext\n807dbf14 B _end\n',
                     '807dbf14 T _stext\n807dbf14 T _text\n80008000 B _end\n'):
         with pytest.raises(ValueError, match='does not bound'):
-            kernel_memory(damaged)
+            zimage.memory(damaged)
 
 
 def test_the_sources_agree_on_the_layout():

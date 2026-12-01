@@ -6,7 +6,7 @@ from conftest import mtd_answer
 import pytest
 
 from xzii_services import unit
-from xzii_services.delivery import bootenv
+from xzii_services.delivery import bootenv, flashroot
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
 
@@ -78,7 +78,7 @@ def controller(monkeypatch):
     def make(values, **options):
         made = Controller(bootenv.encode(values), **options)
         monkeypatch.setattr(unit, 'run', made.run)
-        monkeypatch.setattr(bootenv, 'flash_erase', lambda: b'the erase tool')
+        monkeypatch.setattr(flashroot, 'tool', lambda name: b'the erase tool')
         return made
     return make
 

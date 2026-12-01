@@ -63,7 +63,7 @@ read from the running interface (the address the loader gave it), unless the tre
 running command line crosses, so old isolation, development, init, UBI, partition and network arguments are
 never inherited.
 
-Output is `boot.itb`, its source `boot.its`, `manifest.json`, and `boot.txt`. The JSON manifest has `schema = 1`, `kind = linux`,
+Output is `boot.itb`, its source `boot.its` and `manifest.json`. The JSON manifest has `schema = 1`, `kind = linux`,
 input provenance, component hashes, image hash/length, identity, policy, tool and
 packager hashes. Its referenced image must be inside the package directory.
 Reading a manifest rechecks the image and compares its claims with its contents.

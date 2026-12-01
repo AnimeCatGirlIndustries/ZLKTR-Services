@@ -31,9 +31,8 @@ from xzii_services.util.store import store, who
 
 FILE = 'catalog.json'
 IMAGE = 'boot.img'
-# The name the image is served under, and the boot loader that asks for it.
+# The name the boot loader asks for, which the selected image is served under
 BOOT = 'xdj/boot.itb'
-LOADERS = {BOOT: 'the modern U-Boot'}
 FIT = b'\xd0\x0d\xfe\xed'
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]*')
 
@@ -170,21 +169,19 @@ def select(name):
     return boot, before
 
 
-def clear(boot):
-    """Serve nothing under a boot name from the next request: the loader's fetch then fails at once
+def clear():
+    """Serve nothing under the boot name from the next request: the loader's fetch then fails at once
     and it boots from its NAND slots. Returns the image selected before, or None."""
-    if boot not in LOADERS:
-        raise Refused(f'{boot} is not a name a boot loader asks for: {", ".join(LOADERS)}')
     with _change() as catalog:
-        before = catalog['selected'].pop(boot, None)
-    journal.record('select cleared', boot=boot, before=before)
+        before = catalog['selected'].pop(BOOT, None)
+    journal.record('select cleared', boot=BOOT, before=before)
     return before
 
 
-def selected(boot):
-    """(name, path) of the image selected for a boot name, or None when there is none or its file is gone."""
+def selected():
+    """(name, path) of the image selected for the boot name, or None when there is none or its file is gone."""
     catalog = read()
-    name = catalog['selected'].get(boot)
+    name = catalog['selected'].get(BOOT)
     if name is None or name not in catalog['images']:
         return None
     path = image_path(name)
@@ -192,18 +189,16 @@ def selected(boot):
 
 
 def export(directory):
-    """Write each boot name's selected image into a new directory, as `xs serve` gives it, with
-    manifest.json saying what each file is. Refused when an image's file is not the one that was added."""
+    """Write the selected image into a new directory under the boot name, as `xs serve` gives it, with
+    manifest.json saying what it is. Refused when an image's file is not the one that was added."""
     from xzii_services.image import payload
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise Refused(f'{directory} is not empty')
     held = read()
     names = {}
-    for boot in LOADERS:
-        name = held['selected'].get(boot)
-        if name is None:
-            continue
+    for boot in [BOOT] if held['selected'].get(BOOT) else []:
+        name = held['selected'][boot]
         wrong = problem(name, held['images'][name])
         if wrong:
             raise Refused(wrong)
@@ -215,7 +210,7 @@ def export(directory):
         target = directory / boot
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-        names[boot] = dict(image=name, loader=LOADERS[boot], image_id=image_id,
+        names[boot] = dict(image=name, image_id=image_id,
                            bytes=len(data), sha256=sha256(data))
     catalog_file = store() / FILE
     manifest = dict(schema=1, kind='tftp-tree', names=names,

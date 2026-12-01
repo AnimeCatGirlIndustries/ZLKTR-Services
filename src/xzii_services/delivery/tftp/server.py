@@ -2,8 +2,8 @@
 """A read-only TFTP server: what the controller's boot loader fetches its image from.
 
 It serves what a function from a requested name to a file gives it, and nothing else: `selection`
-below gives, for each name a boot loader asks for (catalog.LOADERS), the image selected for it, read
-again at every request, so a selection takes effect with no restart.
+below gives the boot name (catalog.BOOT) the image selected for it, read again at every request, so a
+selection takes effect with no restart.
 Protocol: RFC 1350 read requests in octet mode, with the block size option of RFC 2348 when a client
 asks (the controller's U-Boot does not: 512-byte blocks). One transfer a thread, each on its own port.
 Every transfer is recorded; the client's address never is.
@@ -15,10 +15,6 @@ import threading
 import time
 
 from xzii_services import catalog
-from xzii_services.util.errors import Refused
-
-# A named image, for a check that fetches one that is not selected: images/NAME
-PREFIX = 'images/'
 
 RRQ, DATA, ACK, ERROR, OACK = 1, 3, 4, 5, 6
 BLOCK = 512
@@ -146,20 +142,12 @@ def serve(find, address, port, record, stop=None, idle=None):
 
 
 def selection():
-    """The function `serve` asks: each boot name is the image selected for it; images/NAME is that image;
-    nothing else is served."""
+    """The function `serve` asks: the boot name is the image selected for it; nothing else is served."""
     def find(name):
-        name = name.lstrip('/')
-        if name in catalog.LOADERS:
-            chosen = catalog.selected(name)
-            return chosen[1] if chosen else None
-        if name.startswith(PREFIX):
-            try:
-                path = catalog.image_path(name[len(PREFIX):])
-            except Refused:
-                return None
-            return path if path.is_file() else None
-        return None
+        if name.lstrip('/') != catalog.BOOT:
+            return None
+        chosen = catalog.selected()
+        return chosen[1] if chosen else None
     return find
 
 

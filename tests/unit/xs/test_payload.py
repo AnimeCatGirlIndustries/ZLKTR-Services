@@ -8,6 +8,7 @@ from test_zimage import zimage
 
 from xzii_services.delivery import kexec
 from xzii_services.image import fdt, package, payload
+from xzii_services.image.zimage import memory
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
 
@@ -126,19 +127,16 @@ def test_manifest_cannot_redirect_or_contradict_payload(tmp_path, loader):
         payload.read(out)
 
 
-def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path):
-    path = tmp_path / 'System.map'
+def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path, loader):
     for text in ('c0008000 T _text\n', 'c0008000 T _text\nc0020000 B _end\n', 'c0008000 T _stext\nc0020000 B _end\n',
-                 'c0008000 T _text\nc0008000 T _stext\nc0010000 T _text\nc0020000 B _end\n',
-                 'c0008000 T _text\nc0008000 T _stext\nc3000000 B _end\n'):
-        path.write_text(text)
+                 'c0008000 T _text\nc0008000 T _stext\nc0010000 T _text\nc0020000 B _end\n'):
         with pytest.raises(ValueError):
-            package.kernel_memory_size(path, 0x1ff8000)
+            memory(text)
     # the kernel's first byte is the lower of the two, whichever kernel it is
-    path.write_bytes(MODERN_MAP)
-    assert package.kernel_memory_size(path, 0x1ff8000) == 0x108000
-    path.write_bytes(STOCK_MAP)
-    assert package.kernel_memory_size(path, 0x1ff8000) == 0x108000
+    assert memory(MODERN_MAP.decode()) == memory(STOCK_MAP.decode()) == 0x108000
+    # and it must fit the loader's unpack room
+    with pytest.raises(Refused, match='exceeds its reservation'):
+        package.package(spec_at(tmp_path, system_map=b'c0008000 T _text\nc0008000 T _stext\nc3000000 B _end\n'), tmp_path / 'out', build=loader)
 
 
 def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contract):

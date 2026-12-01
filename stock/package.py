@@ -10,7 +10,7 @@ import struct
 import subprocess
 
 from stock import shim
-from stock.identity import image_id
+from xzii_services.image import zimage
 from xzii_services.util.hashing import sha256
 
 
@@ -36,22 +36,6 @@ def kernel_reservation(elf):
     if not 0 < span < 128 * mib:
         raise ValueError('unexpected legacy kernel footprint')
     return span, ((span + mib + mib - 1) // mib) * mib
-
-
-def kernel_memory(system_map):
-    """What the unpacked kernel occupies with its zeroed data: from its first byte to _end.
-
-    The first byte is the lower of _text and _stext: _stext on a 3.0 kernel, whose _text follows its
-    init sections. Not kernel_reservation's extent, which begins at the start of memory, below the kernel.
-    """
-    symbols = {words[2]: int(words[0], 16) for words in map(str.split, system_map.splitlines())
-               if len(words) == 3 and words[2] in ('_text', '_stext', '_end')}
-    if set(symbols) != {'_text', '_stext', '_end'}:
-        raise ValueError('System.map does not bound the kernel with _text, _stext and _end')
-    size = symbols['_end'] - min(symbols['_text'], symbols['_stext'])
-    if not 0 < size < 128 * 1024 * 1024:
-        raise ValueError('System.map does not bound the kernel with _text, _stext and _end')
-    return size
 
 
 def carrier_tree(dtc='dtc'):
@@ -91,12 +75,12 @@ def main():
             raise SystemExit('wrong profile: missing ' + required)
     span, size = kernel_reservation((build / 'vmlinux').read_bytes())
     # For loader B and kexec, which hand over a device tree: the same zImage behind the shim.
-    memory = kernel_memory((build / 'System.map').read_text())
+    memory = zimage.memory((build / 'System.map').read_text())
     (build / 'zImage-shim').write_bytes(shim.wrap((build / 'shim.bin').read_bytes(), kernel, memory))
     tree, dtc = carrier_tree(args.dtc)
     (build / 'carrier.dtb').write_bytes(tree)
     manifest = {
-        'profile': 'xz-stock-observe-v1', 'image': image_id(kernel, b'', root),
+        'profile': 'xz-stock-observe-v1',
         'memory_base': 0x10000000, 'memory_bytes': 0x40000000,
         'kernel_memory_bytes': size, 'elf_memory_bytes': span, 'physical_nand': False,
         'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
@@ -118,7 +102,8 @@ def main():
     (build / 'package.toml').write_text(package_spec(
         manifest['kernel_release'], f"stock.build at {manifest['source_commit']}, root {(build / 'root-build-id').read_text().strip()}",
         {name: record['sha256'] for name, record in manifest['files'].items()}))
-    print(f'Stock observation image {manifest["image"]}: kernel {len(kernel)} B, root {len(root)} B')
+    # the image's identity is the one `xs package` gives it, from package.toml
+    print(f'Stock observation build: kernel {len(kernel)} B, root {len(root)} B; package it with xs package {build / "package.toml"}')
 
 
 if __name__ == '__main__':

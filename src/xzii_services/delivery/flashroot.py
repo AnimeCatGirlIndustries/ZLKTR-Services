@@ -60,24 +60,27 @@ TOOLS = {
 MUSL = '/lib/ld-musl-armhf.so.1'
 
 
+def tool(name):
+    """The bytes of one controller-side tool (one of TOOLS), from the store; its package fetched once from Alpine,
+    each checked by SHA-256."""
+    directory, (package, digest) = store() / 'tools', TOOLS[name]
+    path = directory / name
+    if not path.is_file():
+        archive = directory / package
+        if not archive.is_file():
+            directory.mkdir(parents=True, exist_ok=True)
+            archive.write_bytes(urllib.request.urlopen(ALPINE + package, timeout=60).read())
+        require(sha256(archive.read_bytes()) == PACKAGES[package], f'{package} is not the package this was written against')
+        with tarfile.open(fileobj=io.BytesIO(archive.read_bytes()), mode='r:gz') as tar:
+            path.write_bytes(tar.extractfile(f'usr/sbin/{name}').read())
+    data = path.read_bytes()
+    require(sha256(data) == digest, f'{path} is not the {name} this was written against')
+    return data
+
+
 def tools():
-    """{name: bytes} of the controller-side tools, from the store; each package fetched once from Alpine and checked."""
-    directory = store() / 'tools'
-    found = {}
-    for name, (package, digest) in TOOLS.items():
-        path = directory / name
-        if not path.is_file():
-            archive = directory / package
-            if not archive.is_file():
-                directory.mkdir(parents=True, exist_ok=True)
-                archive.write_bytes(urllib.request.urlopen(ALPINE + package, timeout=60).read())
-            require(sha256(archive.read_bytes()) == PACKAGES[package], f'{package} is not the package this was written against')
-            with tarfile.open(fileobj=io.BytesIO(archive.read_bytes()), mode='r:gz') as tar:
-                path.write_bytes(tar.extractfile(f'usr/sbin/{name}').read())
-        data = path.read_bytes()
-        require(sha256(data) == digest, f'{path} is not the {name} this was written against')
-        found[name] = data
-    return found
+    """{name: bytes} of every controller-side tool."""
+    return {name: tool(name) for name in TOOLS}
 
 
 def check_image(path):

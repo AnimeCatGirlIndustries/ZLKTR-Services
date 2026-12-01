@@ -121,18 +121,21 @@ def list_images(args):
         mark = '*' if name in held['selected'].values() else ' '
         checks = f'{len(entry["checks"])} check(s)' if entry['checks'] else 'UNCHECKED'
         print(f'{mark} {name}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  {entry["added"][:16]}  {checks}  {entry["origin"] or ""}'.rstrip())
-    for boot, asker in catalog.LOADERS.items():
-        print(f'{boot}: {held["selected"].get(boot) or "nothing"} ({asker} asks for it)')
+    print(f'{catalog.BOOT}: {held["selected"].get(catalog.BOOT) or "nothing"} (the boot loader asks for it)')
     return 0
 
 
 def select(args):
     if args.clear:
-        before = catalog.clear(args.name)
-        print(f'{args.name}: nothing (was {before or "nothing"}); {catalog.LOADERS[args.name]} finds no file at its next boot')
+        if args.name not in (None, catalog.BOOT):
+            raise Refused(f'--clear takes no image: it clears {catalog.BOOT}')
+        before = catalog.clear()
+        print(f'{catalog.BOOT}: nothing (was {before or "nothing"}); the boot loader finds no file at its next boot')
         return 0
+    if args.name is None:
+        raise Refused('select needs an image')
     boot, before = catalog.select(args.name)
-    print(f'{boot}: {args.name} (was {before or "nothing"}); {catalog.LOADERS[boot]} fetches it at its next boot')
+    print(f'{boot}: {args.name} (was {before or "nothing"}); the boot loader fetches it at its next boot')
     return 0
 
 
@@ -269,7 +272,6 @@ def package_image(args):
 def unit_status(args):
     words = {word.partition('=')[0]: word.partition('=')[2] for word in remote.words()}
     print(f'kernel {unit.text("uname -r")}, image {words.get("xzii.image", "not one of ours")}, started by {words.get("xzii.source", "?")}')
-    print('its address: ' + ('fixed, from the boot loader\'s settings' if 'xzii.utility.address' in words else 'its own, by DHCP'))
     return 0
 
 
@@ -339,8 +341,8 @@ def parser():
     listed.set_defaults(action=list_images)
 
     chosen = groups.add_parser('select', help='the image the controller boots at its next power-on')
-    chosen.add_argument('name', help='an image; with --clear, the boot name (xdj/boot.itb)')
-    chosen.add_argument('--clear', action='store_true', help='serve nothing under that boot name: its loader finds no file')
+    chosen.add_argument('name', nargs='?', help='an image')
+    chosen.add_argument('--clear', action='store_true', help='serve nothing under the boot name: the loader finds no file')
     chosen.set_defaults(action=select)
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')

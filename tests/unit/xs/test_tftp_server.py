@@ -70,7 +70,8 @@ def server(tmp_path, monkeypatch):
 def test_a_file_is_served_whole_and_recorded(server):
     port, payload, records = server
     assert fetch(port, BOOT) == payload
-    assert fetch(port, 'images/even') == EVEN
+    with pytest.raises(RuntimeError, match='File not found'):
+        fetch(port, 'images/even')                  # only the boot name is served
     done = recorded(records, BOOT)
     assert done['passed'] and done['bytes'] == len(payload) and done['blocks'] == 151
 
@@ -95,10 +96,6 @@ def test_a_selection_takes_effect_at_the_next_request(server):
     # a leading slash is the same name
     assert fetch(port, '/' + BOOT) == EVEN
 
-
-def test_a_named_image_is_served_without_being_selected(server):
-    port, payload, _ = server
-    assert fetch(port, BOOT) == payload and fetch(port, 'images/trial') == FIT + b'a fit'
 
 
 def test_only_the_boot_names_and_named_images_are_served(server, store):
