@@ -289,30 +289,32 @@ writer runs from stays up in RAM, and the same package finishes an interrupted w
 
 # The flash root
 
-`xs flashroot` lays the partition named `ubi` out on a unit, for the root on the deck's own flash. The design is
-xz-linux's `xz/docs/kernel/notes/flash-root.md`: in the kernel's table from `510055db` on, `ubi` is mtd5, 25 to
-255 MiB, holding UBI with three volumes, `system` (64 MiB, the read-only root; its UBIFS image is zlktr-xz's),
-`config` (8 MiB, the system's configuration only) and `data` (the rest, about 150 MB).
+`xs flashroot` lays a system volume out on a unit, for the root on the deck's own flash. A system volume is
+zlktr-xz's store artifact (kind `system-volume`, in the root store): a UBIFS image and, in its manifest, the layout it
+was made for, from xz-linux's `xz/docs/kernel/notes/flash-root.md`: the partition by name (`ubi`) with its start and
+end, the erase size, and the volumes, `system` (64 MiB, holding the image), `config` (8 MiB) and `data` (the rest).
+`xs` keeps none of that: it reads it from the manifest, and refuses when the running kernel has the partition anywhere
+else or of another size.
 
 ```sh
-xs flashroot plan [IMAGE]       # read-only: the partition, its bad blocks, nothing attached, the tools, the image
-xs flashroot install IMAGE      # save, ubiformat, attach, the three volumes, the system image, read back, detach
-xs flashroot restore BEFORE     # the way back: erase the partition, write a saved before-state back, read back
+xs flashroot plan /Volumes/PMD/build/root/KEY      # read-only: the partition against the layout, its bad blocks,
+                                                   #   nothing attached, the tools, the image
+xs flashroot install /Volumes/PMD/build/root/KEY   # save, ubiformat, attach, the volumes, the image, read back, detach
+xs flashroot restore store/flashroot/STAMP         # the way back from a recorded save: erase, write back, read back
 ```
 
-It runs from an image whose kernel has the `ubi` partition and has nothing attached to it. On a stock unit that is any
-utility or recovery image: UBI cannot attach stock's contents and leaves the partition alone. Once the partition is laid
-out, the utility and release images attach it and the deck mounts `config` and `data`, so a second install or a restore
-runs from the recovery image, which never attaches it; nothing here detaches UBI. A unit's partition is not blank (stock's settings, program and display data, two of them
-UBI), and an attach alone would take stock's volume for its own, so the install starts by formatting the whole
-partition with `ubiformat`, which keeps the erase counters it can read. Before that it saves the partition's
-good blocks through ECC (`nanddump --bb=skipbad`) under `store/flashroot/<stamp>/before.bin`; the way back
-writes them back with `nandwrite`, which skips the same bad blocks, and refuses when the bad blocks have changed
-since. The install's read-back is the system volume read through UBI against the image's SHA-256, and the three
-volumes' names and sizes. The tools are mtd-utils 2.2.1 from Alpine's musl packages, fetched once into
-`store/tools/`, each checked by SHA-256 and put in the controller's RAM. Every write to a unit's NAND needs
+It runs from the recovery image: its kernel has UBI and attaches nothing at boot (kernel `667da933` on), and its root
+carries mtd-utils, which `xs` finds on its PATH and checks answer as mtd-utils. Once the partition is laid out, the
+utility and release images attach it and the deck mounts `config` and `data`; nothing here detaches UBI. A unit's
+partition is not blank (stock's settings, program and display data, two of them UBI), and an attach alone would take
+stock's volume for its own, so the install starts by formatting the whole partition with `ubiformat`, which keeps the
+erase counters it can read. Before that it saves the partition's good blocks through ECC (`nanddump --bb=skipbad`)
+under `store/flashroot/<stamp>/before.bin`, with the record of where they came from in `result.json`. The way back
+takes only such a recorded save: the file must be the one the record names, and the running kernel must have the
+partition where it was saved from, with the same bad blocks; it writes the save back with `nandwrite`, which skips the
+same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's RAM). The install's read-back is the
+image read through UBI against its SHA-256, and the volumes' names and sizes. Every write to a unit's NAND needs
 Colin's word for that write. Stock in full is kept in `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`.
-The way back streams the saved partition into `nandwrite` over SSH: at 230 MiB it does not fit the controller's RAM.
 
 On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the vault's stock NAND file, records in
 `../xz-vault/runs/xzii-services/20261130-flashroot-emulator/`): the install over stock's partition contents passed

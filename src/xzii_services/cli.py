@@ -15,7 +15,7 @@
     xs bootenv show [--all]              the environment on the controller: the unit's identity in it
     xs bootenv write --file BLOCK        write a saved block back: saves what is there, erases, writes, reads back
 
-    xs flashroot plan [IMAGE] | install IMAGE | restore BEFORE   the root on the controller's own flash
+    xs flashroot plan|install VOLUME | restore SAVED   the root on the controller's own flash
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
@@ -219,13 +219,13 @@ def kernel_slot(args):
 
 def flash_root(args):
     if args.verb == 'plan':
-        result = flashroot.plan(args.image)
+        result = flashroot.plan(args.volume)
     elif args.verb == 'install':
-        with lease.taken('unit', f'lay out the flash root from {Path(args.image).name}'):
-            result = flashroot.install(args.image)
+        with lease.taken('unit', f'lay out the flash root from {Path(args.volume).name}'):
+            result = flashroot.install(args.volume)
     else:
-        with lease.taken('unit', f'restore the flash root partition from {Path(args.before).name}'):
-            result = {'restored': flashroot.restore(args.before)}
+        with lease.taken('unit', f'restore the flash root partition from {Path(args.saved).name}'):
+            result = {'restored': flashroot.restore(args.saved)}
     print(redact(render.document(result)), end='')
     return 0
 
@@ -375,14 +375,14 @@ def parser():
             sub.add_argument('--mode', choices=('normal', 'secondary'), default='secondary')
         sub.set_defaults(action=loader_action)
 
-    flash = groups.add_parser('flashroot', help="the root on the controller's own flash: lay the ubi partition out").add_subparsers(dest='verb', required=True)
-    for name, description in (('plan', 'read-only: the partition, its bad blocks, the tools and the image'),
+    flash = groups.add_parser('flashroot', help="the root on the controller's own flash, from the recovery image").add_subparsers(dest='verb', required=True)
+    for name, description in (('plan', 'read-only: the partition against the layout, its bad blocks, the tools and the image'),
                               ('install', 'save the partition, then ubiformat, the volumes and the system image, read back')):
         sub = flash.add_parser(name, help=description)
-        sub.add_argument('image', nargs='?' if name == 'plan' else None, help="the system volume's UBIFS image (zlktr-xz's)")
+        sub.add_argument('volume', help='a system-volume store entry (zlktr-xz\'s: its directory, with the layout in its manifest)')
         sub.set_defaults(action=flash_root)
-    back = flash.add_parser('restore', help='the way back: erase the partition and write a saved before-state back')
-    back.add_argument('before', help="a before.bin saved by install, under store/flashroot/")
+    back = flash.add_parser('restore', help='the way back: erase the partition and write a recorded save back')
+    back.add_argument('saved', help='a save an install recorded: its directory under store/flashroot/, or its before.bin')
     back.set_defaults(action=flash_root)
     kernels = groups.add_parser('kernel', help="a kernel slot on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),

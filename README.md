@@ -18,7 +18,7 @@ uv run xs load NAME|PATH              # run an image on the controller now, by k
 uv run xs unit status                # what the controller is running
 uv run xs unit ssh [-- COMMAND]      # a shell or a command on it
 uv run xs bootenv show               # its identity, in the environment partition
-uv run xs flashroot plan IMAGE       # the root on the controller's own flash: what laying it out would meet
+uv run xs flashroot plan VOLUME      # the root on the controller's own flash: what laying a system volume out would meet
 uv run xs lease status               # who holds the controller, the emulator, a kernel build
 ```
 
@@ -53,7 +53,7 @@ Every verb exits with one of these, whichever part of `xs` stopped it:
 | kexec | `src/xzii_services/delivery/kexec.py` | `xs load`: an image on the controller now; nothing written to NAND. |
 | Loader copies | `src/xzii_services/delivery/bootloader.py` | `xs bootloader`: capture, one loader copy written from an xz-uboot nand-boot package in its step order with read-back, RAM arming and a separate named restart. See [packaging](docs/packaging.md#loader-copies). |
 | Kernel slots | `src/xzii_services/delivery/slot.py` | `xs kernel`: kernel_a or kernel_b written from an xz-uboot nand-slot package, with read-back. See [packaging](docs/packaging.md#kernel-slots). |
-| Flash root | `src/xzii_services/delivery/flashroot.py` | `xs flashroot`: the `ubi` partition laid out (ubiformat, three volumes, the system image) with the partition saved first and a read-back. See [packaging](docs/packaging.md#the-flash-root). |
+| Flash root | `src/xzii_services/delivery/flashroot.py` | `xs flashroot`: a system volume laid out on its partition from the recovery image (ubiformat, the volumes, the image), the layout from the volume's manifest, the partition saved first and a read-back. See [packaging](docs/packaging.md#the-flash-root). |
 | Environment | `src/xzii_services/delivery/bootenv.py` | The environment partition, which holds the unit's identity: read, saved, and a saved block written back. |
 | Linux payloads | `src/xzii_services/image/` | One spec/manifest, FIT packaging, bounded admission and extraction. |
 | The controller | `src/xzii_services/unit.py` | Found by name through the router; SSH. |

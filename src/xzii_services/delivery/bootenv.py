@@ -11,9 +11,9 @@ What is read from it is the unit's identity: loader B takes the Ethernet address
   write     erase the block, write a saved one, read it back and compare
 
 The write runs on the controller under whatever Linux is running there, ours or the factory's, with its
-standard tools: `nanddump`, `flash_erase` and `nandwrite` (mtd-utils or BusyBox). A system without
-`flash_erase` is given one in RAM. The block as it was is saved in the store first; writing that file
-back is the way out.
+standard tools: `nanddump`, `flash_erase` and `nandwrite` (mtd-utils or BusyBox): the factory's system and the
+recovery image have them; a system without `flash_erase` is refused before anything is read or saved. The block as it
+was is saved in the store first; writing that file back is the way out.
 """
 from pathlib import Path
 import re
@@ -22,7 +22,7 @@ import time
 import zlib
 
 from xzii_services import unit
-from xzii_services.delivery import flashroot, remote
+from xzii_services.delivery import remote
 from xzii_services.delivery.device import partition
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
@@ -117,8 +117,8 @@ def losses(before, after):
 def write(block, say=print):
     """Put a block on the controller as its environment. Returns the file holding the block that was there.
 
-    Steps, each said as it happens: save what is there; put the new block and flash_erase in the
-    controller's RAM and check they arrived whole; erase the environment's block; write the new one;
+    Steps, each said as it happens: save what is there; put the new block in the controller's RAM and check it
+    arrived whole; erase the environment's block; write the new one;
     read it back and compare. A read-back that differs is an error that names the saved file: the
     controller is still running, so that file is written back with this same function.
     """
@@ -127,6 +127,9 @@ def write(block, say=print):
     if not writable:
         raise Refused(f'the kernel the controller is running keeps the {PARTITION} partition read-only: '
                       'boot a utility image built from xzii, whose trees leave every partition writable')
+    eraser = unit.text('command -v flash_erase || true')
+    if not eraser:
+        raise Refused('the running system has no flash_erase: write the environment from the recovery image or the factory system')
     before = read()
     kept = save(before, 'before')
     say(f'1. saved the environment as it is: {kept}')
@@ -144,9 +147,7 @@ def write(block, say=print):
     short = remote.scratch(512)
     if short:
         raise Refused(short)
-    eraser = unit.text('command -v flash_erase || true')
-    staged = remote.stage(STAGE, {'env.bin': block} | ({} if eraser else {'flash_erase': flashroot.tool('flash_erase')}), executable=('flash_erase',))
-    eraser = eraser or staged['flash_erase']
+    staged = remote.stage(STAGE, {'env.bin': block})
     say(f'2. the new block is in the controller\'s RAM, checked; the erase is {eraser}')
     journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept), eraser=eraser)
     unit.run(shell(eraser, '-q', target, 0, 1), timeout=60)
