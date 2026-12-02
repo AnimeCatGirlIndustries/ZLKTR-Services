@@ -1,0 +1,608 @@
+{
+  "audit_base": "31bcb273b36fc552acf3bab2761b74823b684b33",
+  "scope": "Read-only source audit, local synthetic reproductions, existing records; no controller operations or new emulator runs.",
+  "evidence_indexed_at_utc": "2026-12-02T02:35:23.241771+00:00",
+  "services_source_files": {
+    ".claude/settings.json": {
+      "bytes": 104,
+      "sha256": "f93fee25129c924fd28aba7004b7116373afbc274e3b154602a41344494bf092"
+    },
+    ".gitignore": {
+      "bytes": 508,
+      "sha256": "8585a973a07e62c0119c1d4905e7b9ef9ddd7ba03cd0d381c928e8cd9ce70890"
+    },
+    ".vscode/settings.json": {
+      "bytes": 1191,
+      "sha256": "70186d607519c526a9eb9bd38cd867d7305d8720a32b809040e09ce59ebb3c46"
+    },
+    "AGENTS.md": {
+      "bytes": 6948,
+      "sha256": "76bef45fca0921a61874e322db1296051bff8fb1ce5d80b041f7868f6854ee2b"
+    },
+    "CLAUDE.md": {
+      "bytes": 11,
+      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
+    },
+    "README.md": {
+      "bytes": 6157,
+      "sha256": "924b1ffeaf5cb644f49f2d285716545250bc3f7323a865fbc5d124513d4ff5f1"
+    },
+    "docs/boot-settings.md": {
+      "bytes": 3293,
+      "sha256": "323c05f0e6e154b8eaf727a789b341f2e3ea289d23e4d4673ce1abb9958d9c6d"
+    },
+    "docs/network.md": {
+      "bytes": 2509,
+      "sha256": "07bb2f95d5bdaa8eea3c87b2de69eb7bd616e98240efcf5978f2519edd43e052"
+    },
+    "docs/packaging.md": {
+      "bytes": 23865,
+      "sha256": "996c6dc4c0b38f94da3eccf62d9d9f269916e1055edddf27ce1923d46f05792b"
+    },
+    "docs/plan.md": {
+      "bytes": 4355,
+      "sha256": "f1dbed19f8fe8f59c7190f0852edd75801f0a1ab4541a6304f7d40bdff927853"
+    },
+    "docs/sittings.md": {
+      "bytes": 9290,
+      "sha256": "d937c498bd86e6e7198b42bc2cb1e9abb4574e7c2175a1d7b5190440c2ba2cf5"
+    },
+    "docs/stock-capture.md": {
+      "bytes": 10210,
+      "sha256": "3b221aa4e99a254d80bc9405d320ee2d35ced6215bd4514c0e6d5b44afbc5334"
+    },
+    "probes/tftpget/tftpget.zig": {
+      "bytes": 4929,
+      "sha256": "872f49f4e93b3a6d806830b1c25d54c3233c94b1fcc1076da4278d9053a0cd49"
+    },
+    "pyproject.toml": {
+      "bytes": 1350,
+      "sha256": "c5c5289b8502f9d9cfda9dc2bed271bf630266fc6d6599f4618a0ebeaced63fa"
+    },
+    "src/xzii_services/__init__.py": {
+      "bytes": 134,
+      "sha256": "ed114446e513b752d968a4b9d8fd4b62dc012d22a08c80107ca2b04ae2c8c02d"
+    },
+    "src/xzii_services/catalog.py": {
+      "bytes": 9054,
+      "sha256": "d98eddaa10d29ddab6733bd9a769f3fc25bdf047de1c7c734e2e0d59c6ca055a"
+    },
+    "src/xzii_services/cli.py": {
+      "bytes": 22463,
+      "sha256": "40d925becdcbc701dbb6f21b5b20fb8fb652df19b70924f4026e949e651515e9"
+    },
+    "src/xzii_services/delivery/__init__.py": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "src/xzii_services/delivery/bootenv.py": {
+      "bytes": 8109,
+      "sha256": "30587d8f746367e30974c7792e6976f62f6dd272238d5ec36b001f9b2634ec62"
+    },
+    "src/xzii_services/delivery/bootloader.py": {
+      "bytes": 11980,
+      "sha256": "32278919e0875d7b94a1cb765a2b13ddc80e663ea7183c4e0f88ad5871dde427"
+    },
+    "src/xzii_services/delivery/device.py": {
+      "bytes": 7051,
+      "sha256": "88861330f226c982743ee6cb9cbd19206c97dbc5e5dfe27af33418919c440d8b"
+    },
+    "src/xzii_services/delivery/flashroot.py": {
+      "bytes": 13299,
+      "sha256": "b333a376d807b7d3fdffa5ec084ec51bd4814c7eff4510b118ade54112f20f36"
+    },
+    "src/xzii_services/delivery/kexec.py": {
+      "bytes": 6681,
+      "sha256": "37f93b74468780d16eb72d6abcfb88d3bbb6c2acfe171599ffe539110118bc86"
+    },
+    "src/xzii_services/delivery/nand_io.py": {
+      "bytes": 5132,
+      "sha256": "74511e30ca7c0832f82e4cded44208a80917c19f940f4ea39eba8f6246332e78"
+    },
+    "src/xzii_services/delivery/program.py": {
+      "bytes": 4522,
+      "sha256": "ca8134285dfb87b673512761d16e5355478435bcf8be9cf3ed48647473af138e"
+    },
+    "src/xzii_services/delivery/quiesce.py": {
+      "bytes": 4364,
+      "sha256": "a90b293a446486c4db9486ab5cf981f406e33df2d9b84bf328cf5be6cf154662"
+    },
+    "src/xzii_services/delivery/remote.py": {
+      "bytes": 2704,
+      "sha256": "b7a67773e2db4b138a354773c3e9444156a99bf23efe87b717c255035589f57c"
+    },
+    "src/xzii_services/delivery/slot.py": {
+      "bytes": 11006,
+      "sha256": "5d7ce5f00763eb2e68a18a527e389ffbf92275dc77e7c8e0644b11ceec98cede"
+    },
+    "src/xzii_services/delivery/tftp/__init__.py": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "src/xzii_services/delivery/tftp/server.py": {
+      "bytes": 7088,
+      "sha256": "9da844011ad338d5ce0154ab6a58f4ca17f03c9c0838c3553c348a9f64971c05"
+    },
+    "src/xzii_services/image/__init__.py": {
+      "bytes": 117,
+      "sha256": "e5592ec615aaf8e7e007eca4ab9d4b1dd331eb6dfcb20cbabb903e0cdbccf1c6"
+    },
+    "src/xzii_services/image/bootloader.py": {
+      "bytes": 10701,
+      "sha256": "4b8675ade91a4382e6b09c3d9faf966e47f538f559163266894d2ee59536480d"
+    },
+    "src/xzii_services/image/fdt.py": {
+      "bytes": 4230,
+      "sha256": "62222c25736dd377a8080021104f07b1e1c6e3d57c681f3170cd3d57700b1be1"
+    },
+    "src/xzii_services/image/loader.py": {
+      "bytes": 4779,
+      "sha256": "062e6c330f28edc45ab917a8a2557394ff6c5b683ddaa976c3f09815fc4f25cf"
+    },
+    "src/xzii_services/image/nand.py": {
+      "bytes": 2585,
+      "sha256": "7f6b7c32064b3e6a68c60cbf23f785b883f507878855cade1efc79cfa1098a51"
+    },
+    "src/xzii_services/image/package.py": {
+      "bytes": 9342,
+      "sha256": "ad98b70fcd26f0f0ed7ea8a4f448de646ad65f77c31a301a27ebac7590696557"
+    },
+    "src/xzii_services/image/payload.py": {
+      "bytes": 5205,
+      "sha256": "45cd1b91eccd2c9aa554960ccc4055c24897a9a5435c98051dc0927d195f95c7"
+    },
+    "src/xzii_services/image/words.py": {
+      "bytes": 4386,
+      "sha256": "e363ae6d277c5cd73b27ca49fc00bb701cbc996fd8a37c0aeb476f5bf1de1c3d"
+    },
+    "src/xzii_services/image/zimage.py": {
+      "bytes": 2345,
+      "sha256": "14900021c0977da2a663887a4c3e16108a18b66026a499b12125ea5eb6a95012"
+    },
+    "src/xzii_services/lease.py": {
+      "bytes": 16573,
+      "sha256": "dd95c6b63e13e15c603742e49e893521f49ff6176d079dd12d5c43780a2cc693"
+    },
+    "src/xzii_services/unit.py": {
+      "bytes": 5008,
+      "sha256": "09ebc7f7d9287b3322dacf0467c48433ad6abce3d42aec87e57cfd119dae3b99"
+    },
+    "src/xzii_services/util/__init__.py": {
+      "bytes": 118,
+      "sha256": "078eedf92b1e1c7fb9a4d817a0a25a782ff6d14cdda8e12c1edcc06fd019146b"
+    },
+    "src/xzii_services/util/errors.py": {
+      "bytes": 587,
+      "sha256": "d986de209d82442c674266510fc96bb60e808c89867810869958be5169127829"
+    },
+    "src/xzii_services/util/hashing.py": {
+      "bytes": 552,
+      "sha256": "9c2925f0e69aa42786a54677077489944a68471b7808fbe39805df7a0a31d557"
+    },
+    "src/xzii_services/util/journal.py": {
+      "bytes": 990,
+      "sha256": "0645eb45b1bcaba4814ba4809683f81dc1c0c2150864b5d168ba9bd40327dbf6"
+    },
+    "src/xzii_services/util/redact.py": {
+      "bytes": 464,
+      "sha256": "4dd7e3d69b7c3021291900050bc41e1eda993a2e34adef793c6124f7e34e42e6"
+    },
+    "src/xzii_services/util/store.py": {
+      "bytes": 1334,
+      "sha256": "b05e681504e03b45d683fbfa9d4a91d390d3203efdbc549ef74ee4960b9ceab0"
+    },
+    "stock/Dockerfile": {
+      "bytes": 1433,
+      "sha256": "79aa59f5a62ebe85a74b403d5db6446d8181b0c616627eb7c4cf63dad99c70ff"
+    },
+    "stock/README.md": {
+      "bytes": 10067,
+      "sha256": "81b4d007d0b421d19a15a6904909c8526a2056277f948585e2dfbee2a1b31d32"
+    },
+    "stock/build.py": {
+      "bytes": 2587,
+      "sha256": "eb7b231b442ba43ba2dd87c92c4ed9056d2b12b8972573830798626fa25859d6"
+    },
+    "stock/build_compat.py": {
+      "bytes": 1285,
+      "sha256": "d0a0d6f3ef1afcb9094be8a4891f87c21af35012b1852dfbfb8328d4331cb079"
+    },
+    "stock/build_kernel.sh": {
+      "bytes": 1255,
+      "sha256": "aab96edb6a3b73841bce22e3bfcfe20bdd0a071b8973755d273cf6db82766bfc"
+    },
+    "stock/build_root.py": {
+      "bytes": 7553,
+      "sha256": "e7ec5de2e2d50df58f84feb14d043c191bc9c4f5cb11f1e03f58b9dfd963fa98"
+    },
+    "stock/build_shim.sh": {
+      "bytes": 1197,
+      "sha256": "cc0500e637566541fb9fd3b765d359f8f14f9fe60120f9bae2054ecd474b7912"
+    },
+    "stock/carrier.dts": {
+      "bytes": 1721,
+      "sha256": "3e00641f48ac85ca33aa48b95f509b5dc1a5e9634e4a460b877e3f4e6a957dd3"
+    },
+    "stock/dhcp_rescue.sh": {
+      "bytes": 2794,
+      "sha256": "722200e2897a6ba9a9305d3a444196180b03bb2e76469dd5c55db6cc9bc1f31d"
+    },
+    "stock/early.sh": {
+      "bytes": 6238,
+      "sha256": "8f1b8305412a9281fdd11a3ab7bac51788ef16238cc4ba83d1aefd5f8998fd7a"
+    },
+    "stock/finish_kernel.sh": {
+      "bytes": 554,
+      "sha256": "599764f67e16460aeec1ac8f5c5ab6ae5a66338268da9ae8f03e88811b0400d3"
+    },
+    "stock/fw_printenv.sh": {
+      "bytes": 589,
+      "sha256": "2a27f7564ffb9708390ea8de22f4d0fdd701fad7cc144a758542f766b2fa5144"
+    },
+    "stock/instrument.py": {
+      "bytes": 4449,
+      "sha256": "70b805cf5904db47fe4ac9366ce8ea2c0d73d8d0e81a582be42c19e488581bdb"
+    },
+    "stock/kernel.config": {
+      "bytes": 573,
+      "sha256": "db40bc878412780555a53a020c1f530f981a663361610ed4799bc90b1458dee9"
+    },
+    "stock/netconsole.py": {
+      "bytes": 2008,
+      "sha256": "19286842eec7fb8be1897629f242c7ede58169841dc1ee1f4badb61b79ebcbf9"
+    },
+    "stock/package.py": {
+      "bytes": 5830,
+      "sha256": "e05003c50fb480afeb96069bf5c8a4c3f20063a075903729f3f73537ca01b223"
+    },
+    "stock/shim.S": {
+      "bytes": 2097,
+      "sha256": "9d414e0a81d5d26851f728a4671c8341d4f26e4ce70c359785ec489d184b00d3"
+    },
+    "stock/shim.c": {
+      "bytes": 12876,
+      "sha256": "838980d4d2151b2416b35efac32fa1772a9557a5aa54a3916d6701122fdf8afb"
+    },
+    "stock/shim.lds": {
+      "bytes": 767,
+      "sha256": "1e049d36166015163e41dd49a0bf4cb4ca3e39769b76bb3daa038d676b77fdf9"
+    },
+    "stock/shim.py": {
+      "bytes": 3637,
+      "sha256": "b84c9addb411d86a15543d363de79fd5b62059a1b6971de5f7be1df4a5073543"
+    },
+    "stock/watchdog.sh": {
+      "bytes": 1243,
+      "sha256": "aa6ba531e660cdead02d7e2f611ab22ff4d280ed7e63cee0c56159bf228cf8ae"
+    },
+    "stock/xz_observe.h": {
+      "bytes": 3244,
+      "sha256": "a0ac5fe2bd5423732ecf81a09316b0ea7aa227359554eaffcbd864afe76116a5"
+    },
+    "tests/conftest.py": {
+      "bytes": 3347,
+      "sha256": "666b6d30474cbb2f20845275114544fbb23edb2dd969bb5a7e4d8806399f9673"
+    },
+    "tests/emulator/__init__.py": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "tests/emulator/bootloader.py": {
+      "bytes": 1762,
+      "sha256": "043b3ba56d244ded273cd1ffd2e9efcda5e16e51c2203f52956f7cebad04e80f"
+    },
+    "tests/emulator/flashroot.py": {
+      "bytes": 1715,
+      "sha256": "8061779343471889ccd36cf30902ff99d7ed3d109d7651cfe54184d3d6f3d685"
+    },
+    "tests/emulator/load.py": {
+      "bytes": 2532,
+      "sha256": "b66e4879aaab0ff86908cf23c4461379c8da5b05d3710aa5e57f73c0cf8f6296"
+    },
+    "tests/emulator/slot.py": {
+      "bytes": 1513,
+      "sha256": "348c48a3d6103cd96dfdba44542fdc0117b733a6a2a987b6f0439676c1147a92"
+    },
+    "tests/unit/tools/test_mii_read.py": {
+      "bytes": 1480,
+      "sha256": "be140f7f45597c1beb4f49943a0dbb8db6c42f139fd71b9837b4d97ade52a9cf"
+    },
+    "tests/unit/tools/test_stock_capture.py": {
+      "bytes": 2891,
+      "sha256": "8b9937f61467d2fc53fb5cc9fdfcec0081bbd5804388818a6473a911d573f5ea"
+    },
+    "tests/unit/tools/test_stock_dhcp_rescue.py": {
+      "bytes": 6235,
+      "sha256": "0fd2a89b6d06f6c6e6068385c85d3ab33bc6c89943daaa51b7f1bdfba18e1f60"
+    },
+    "tests/unit/tools/test_stock_screen.py": {
+      "bytes": 1853,
+      "sha256": "5d2108b0b2c7e0e6d662b2f774a3439573b2e2081f9cc897c199fb054dde3a11"
+    },
+    "tests/unit/tools/test_stock_shim.py": {
+      "bytes": 18921,
+      "sha256": "97355ba84860cc23db96e62ae69bb87f241b1b882f6a398fcff8a864b8cd29c3"
+    },
+    "tests/unit/tools/test_stock_startup.py": {
+      "bytes": 2278,
+      "sha256": "75474e02ebd6bbda447e47c4da4fdea68a442f1fb657f430b909723f713c1c5e"
+    },
+    "tests/unit/xs/conftest.py": {
+      "bytes": 3301,
+      "sha256": "44c411db9ff53f1d77ae6f43eb44e8dc459d509009a1c8345a2beb1a8f7c9522"
+    },
+    "tests/unit/xs/test_bootenv.py": {
+      "bytes": 7930,
+      "sha256": "b3fb2401b53d1934a4bca7f643b0e5675cc30c7a5bba4fde242ce6743718bc7b"
+    },
+    "tests/unit/xs/test_bootloader.py": {
+      "bytes": 22614,
+      "sha256": "a09e4acb380b89df9b24a57ee955c677508318dbcafbf4037e2fcf8684e7f352"
+    },
+    "tests/unit/xs/test_catalog.py": {
+      "bytes": 6065,
+      "sha256": "65f828c1091867189e23b6477b3ece72e0341af673ef291f1f10efb73936b5d4"
+    },
+    "tests/unit/xs/test_cli.py": {
+      "bytes": 1133,
+      "sha256": "207919f2cba2f8ad872235738cb80de30ea33c41766a35658bd70b8b25230323"
+    },
+    "tests/unit/xs/test_device.py": {
+      "bytes": 2757,
+      "sha256": "a53a9793e0805bfa26691a51983abd81d518c3beff503b4f3610983282490c1a"
+    },
+    "tests/unit/xs/test_flashroot.py": {
+      "bytes": 7242,
+      "sha256": "0bf9d67245edea0a631bf6c5411eab87e9a9c7d630155254810601ae285e0f9c"
+    },
+    "tests/unit/xs/test_lease.py": {
+      "bytes": 12467,
+      "sha256": "ef53fd766285440f44d5dd82fee7393403dd50e46a9bbef86ff66ce14eaefe32"
+    },
+    "tests/unit/xs/test_load.py": {
+      "bytes": 1844,
+      "sha256": "d82fd7f0148d47e527ab4f12e9d66e594c09bb4a84c8232aba8d7290d193913f"
+    },
+    "tests/unit/xs/test_loader.py": {
+      "bytes": 2024,
+      "sha256": "fb6306c6640949cd956f64b38f5b80764095720d76e5e4103adf8733e0c5831c"
+    },
+    "tests/unit/xs/test_payload.py": {
+      "bytes": 17682,
+      "sha256": "7a3478b0c2597beb4723c00118680d464432867c541b5ac02fba67bc0df67da3"
+    },
+    "tests/unit/xs/test_program.py": {
+      "bytes": 3436,
+      "sha256": "97ce8ea170aa7fc8543f03ca798472ff726cba376c3db6b952e1a2c236021926"
+    },
+    "tests/unit/xs/test_quiesce.py": {
+      "bytes": 3553,
+      "sha256": "f087658f4055bf9c02eebb382938428177bc93ec4227f09f8a9d84321274bf16"
+    },
+    "tests/unit/xs/test_slot.py": {
+      "bytes": 13806,
+      "sha256": "60550d5c417a250177620c9a453808a70efea1a3cc4f26ab1f0ef7c3c86661cb"
+    },
+    "tests/unit/xs/test_tftp_server.py": {
+      "bytes": 5893,
+      "sha256": "48009a6dc4d262175c2c6882b2a806a00b05d06af696ce236700c51a217a0d64"
+    },
+    "tests/unit/xs/test_zimage.py": {
+      "bytes": 1353,
+      "sha256": "806f5a1fa18bf483d42b8d8f823ae51429eac4878826284c3aa83f5f5206ac0a"
+    },
+    "tools/mii_read/README.md": {
+      "bytes": 1638,
+      "sha256": "9343d44addce3459a813574f3ba3771ee77508641fa5b4bd6b8009749ed158a5"
+    },
+    "tools/mii_read/build.sh": {
+      "bytes": 881,
+      "sha256": "bf8db921f6a980d74cdbb9086c3c83b291288aa9961928aaf098b053d0f10919"
+    },
+    "tools/mii_read/mii_read.c": {
+      "bytes": 4636,
+      "sha256": "6ddecbd001b03b7eb23bb042dfc1c55b8f797840edce6d7e62f6e2cef847fbb4"
+    },
+    "tools/stock_capture.py": {
+      "bytes": 12027,
+      "sha256": "e323af99b915b5995816975f2ec5629e3bbbc9f6330d26fa97d5f7d01987d7ee"
+    },
+    "tools/stock_screen.py": {
+      "bytes": 2794,
+      "sha256": "abf81496c56fd2724371816a8b088b557878f89dbd96f9358ef89a036248f795"
+    },
+    "uv.lock": {
+      "bytes": 10470,
+      "sha256": "d0bb78576284870f603bcf2b4fb915daf8a6b5e2db564dd3be59da3cc6b3eb50"
+    }
+  },
+  "sibling_interfaces_at_index_time": {
+    "xz-linux": {
+      "head": "0c617a430203ef6e0600f8d4f1e6d16e143d2153",
+      "working_changes": "",
+      "files": {
+        "Makefile": {
+          "bytes": 81061,
+          "sha256": "a22fc6cb004a4379d2675514a9b90d3a13798d1d9284690ca80253b54c4a8d77"
+        },
+        "xz/src/xzk/cli.py": {
+          "bytes": 5884,
+          "sha256": "80c46abc8fbbbb0cfc67b6bd4ddf95c03ec64bafd4b767d5dccfedaea2b2c07f"
+        },
+        "xz/src/xzk/store.py": {
+          "bytes": 8553,
+          "sha256": "5248d607c281161f530454a2328b04e6d22d6e5e8ea0fbaab9649c626ce72d18"
+        },
+        "xz/build.sh": {
+          "bytes": 5694,
+          "sha256": "d8963114989de7d55d3af6b27b277a66f809c86f0519c96f5aa6f251d0e77291"
+        },
+        "arch/arm/boot/dts/nxp/imx/imx6q-xdj-xz.dts": {
+          "bytes": 38247,
+          "sha256": "87a24ad34e5e7b9f9923719435d032f76237bad5a1c7a7e88f0f926361981515"
+        },
+        "arch/arm/boot/dts/nxp/imx/imx6q-xdj-xz-emu.dts": {
+          "bytes": 3701,
+          "sha256": "8053cff95b545bb4226d5f051eb8229bec2d9c68c7fb348a09df32a0552b4237"
+        }
+      }
+    },
+    "zlktr-xz": {
+      "head": "0a595198f1ca4329f3cb4201f1b0f32c93bbfde6",
+      "working_changes": "",
+      "files": {
+        "build.zig": {
+          "bytes": 15566,
+          "sha256": "8f1aebc705d9806af50b4e20855e71a75f8d2a61cdc17779091604fc83357734"
+        },
+        "zbuild/root.zig": {
+          "bytes": 24370,
+          "sha256": "cf82e94ef3eff8a8a52b622d2e08bf7e2f8358b211621a4752dae74a986648c1"
+        },
+        "zbuild/system.zig": {
+          "bytes": 11913,
+          "sha256": "36d42841adf238af56752d84dbe5dd8da10916fb2677b2aac94e3f51497299dd"
+        },
+        "zbuild/flash.zig": {
+          "bytes": 6195,
+          "sha256": "6b45a11441f330e5561cf857d7fff476c405c001eebc429bed25721967cba2e5"
+        },
+        "zbuild/recovery.zig": {
+          "bytes": 10554,
+          "sha256": "cac27e22cccb705c6a40a614ce4c3f367d5460e1f4f6e8d2545ec758053e6a37"
+        },
+        "zbuild/emulator.zig": {
+          "bytes": 41103,
+          "sha256": "72f78a67f5a3e140b34ffbf7c85527f45ac01260d23b85904fb7aa22252acc33"
+        },
+        "tools/root_image.zig": {
+          "bytes": 31829,
+          "sha256": "51eea62713c0363da72cf688dff093fbfdc2455a7bf61443bd835fc6dd6d8dd2"
+        },
+        "tools/ubifs.zig": {
+          "bytes": 5509,
+          "sha256": "609497e0926044e0bb0c8a6f8277b2041fabd5fa367c3cbf715de6f9f8769402"
+        },
+        "src/supervisor/plan.zig": {
+          "bytes": 33832,
+          "sha256": "1ba6ccf76ec670f96c692e8433e9c519aa150f6a853550a943d72a73d95bc2be"
+        },
+        "src/supervisor/cmdline.zig": {
+          "bytes": 2782,
+          "sha256": "87cd9c7d4c68794d5efd78673d31565ff8d52dc74d26800b633f428b844b945d"
+        },
+        "src/board/root.zig": {
+          "bytes": 2949,
+          "sha256": "1b023d9d485c34daf1946855b4e2e675edb7ecd3ad1c1bf0e5612ae93e1bd69d"
+        }
+      }
+    },
+    "xz-uboot": {
+      "head": "659f023ec53b8426c796e4a14c12e00f8e53c0d7",
+      "working_changes": "M docs/testing.md\n M docs/toolchain.md\n M reference/validation.json\n M specs/release-emulator.toml\n M xzboot/bootcopy.py\n M xzboot/cli.py\n M xzboot/fit.py\n M xzboot/installation.py\n M xzboot/published.py\n M xzboot/recovery.py\n M xzboot/rehearse.py\n M xzboot/release.py\n M xzboot/slot.py\n?? specs/release-emulator.chip.toml",
+      "files": {
+        "xzboot/fit.py": {
+          "bytes": 4760,
+          "sha256": "2b5757ddec98ebfda3d474f3b908652626da52f3b5a06bd602e51a37d84a2271"
+        },
+        "xzboot/emulator.py": {
+          "bytes": 18075,
+          "sha256": "73943abe374861aab5d7a7fc0dd0f3846b267f317ba5afdcbae4a36ecc5a13b8"
+        },
+        "xzboot/release.py": {
+          "bytes": 8958,
+          "sha256": "4fbb9bcd001b7048e881def686cc7b31aa6de56e50557d265ca881f127cf6007"
+        },
+        "xzboot/recovery.py": {
+          "bytes": 7305,
+          "sha256": "5513f91fb112105fe15b9b3c1f4c3e5a7d78f95e74dcec68acb113640e609c74"
+        },
+        "xzboot/slot.py": {
+          "bytes": 7651,
+          "sha256": "52a1e589449c43c51b2e2f9ba4977e03beae73d3542377a06826661ac9ec50b8"
+        },
+        "xzboot/rehearse.py": {
+          "bytes": 36759,
+          "sha256": "9cb03786307d8451841c30c862d0b2309cfae671a2ddd97935d08e117cccb747"
+        }
+      }
+    },
+    "xz-emu": {
+      "head": "cd973d7cf7b3eaef673cf8825125335c18f41535",
+      "working_changes": "",
+      "files": {}
+    }
+  },
+  "checks_observed_at_audit_base": [
+    {
+      "command": "uv run pytest -q",
+      "exit_code": 0,
+      "result": "263 passed in 46.26s",
+      "evidence": "Observed tool output during audit; not rerun by this indexer."
+    },
+    {
+      "command": "uv run ruff check",
+      "exit_code": 0,
+      "result": "All checks passed!",
+      "evidence": "Observed tool output during audit; not rerun by this indexer."
+    },
+    {
+      "command": "uv build --wheel --out-dir build/audit/dist",
+      "exit_code": 0,
+      "result": "xzii_services-0.0.0-py3-none-any.whl"
+    },
+    {
+      "check": "Isolated extracted wheel import with Python -I -S",
+      "exit_code": 0,
+      "result": "37 wheel members; xzii_services package and dist-info only; import succeeds."
+    },
+    {
+      "command": "uv run python build/audit/probes.py",
+      "exit_code": 0,
+      "observed_results": {
+        "raw_fake_fit_add_exit": 0,
+        "raw_fake_fit_select_exit": 0,
+        "catalog_detects_mutation": true,
+        "tftp_resolver_returns_changed_bytes": true,
+        "24_byte_nonfilesystem_accepted_as_ubifs": true,
+        "overlapping_loader_regions_accepted": true,
+        "overlapping_components_packaged": true,
+        "invalid_gzip_fixture_packaged": true,
+        "altered_loader_and_release_claims_admitted": true,
+        "same_identity_despite_changed_load_addresses": true,
+        "different_fit_hash_despite_same_identity": true
+      },
+      "script": {
+        "file": "probes-20261201.py",
+        "bytes": 3049,
+        "sha256": "3e7e350336692f8209b5a0ff87c323dbb1bf5fd9fcce4a51740b036728b507d4"
+      }
+    }
+  ],
+  "original_report": {
+    "bytes": 37596,
+    "sha256": "a40dbb6a77cd323c50c74dc90fad9552c37d66786ebb9697ab787ec89c3c71b2"
+  },
+  "wheel_built_at_audit_base": {
+    "bytes": 73679,
+    "sha256": "47e6688f6dc3eddd165dda6170cc8957b24fe1724ba5eb4f316067170dcbb4c9"
+  },
+  "older_emulator_evidence": {
+    "date": "2026-11-30",
+    "run_by": "xzii-services session",
+    "route": "xs flashroot on xz-emu started directly, on a copy of stock NAND partition contents",
+    "builds": {
+      "kernel": "510055db",
+      "root": "eb8fb1ac",
+      "system_volume_sha256": "9b97eb3c1ba733dae002e6bfb39068de77cc0b3d1ebb9f29803ed17fc9ac7209",
+      "system_volume_bytes": 3936256
+    },
+    "results": {
+      "plan": "ready; ubi partition 230 MiB; 0 bad blocks",
+      "install": "passed in about 2 minutes; volumes system 67170304, config 8507392, data 152371200 bytes; image read back",
+      "release_boot": "attached UBI, mounted ubi0:system read-only, supervisor started the deck",
+      "restore": "saved partition written back and read back equal, 3 min 49 s"
+    },
+    "scope": "Earlier direct-emulator flash-root install/boot/restore; different inputs; not current full-release or physical qualification."
+  }
+}

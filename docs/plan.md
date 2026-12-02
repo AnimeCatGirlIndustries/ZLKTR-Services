@@ -2,6 +2,9 @@
 
 What works, what is next, and in what order.
 
+The [controller lifecycle development plan](controller-lifecycle-plan.md) tracks the release contract,
+admission, update/restoration, portability and emulator-parity work, with a concrete next-session handoff.
+
 ## Works
 
 | Part | Command |

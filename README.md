@@ -50,6 +50,7 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 | [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock software and of its screen |
 | [docs/sittings.md](docs/sittings.md) | Trips to the controller with someone at the controls |
 | [docs/plan.md](docs/plan.md) | What works, and what comes next |
+| [docs/controller-lifecycle-plan.md](docs/controller-lifecycle-plan.md) | The controller lifecycle refactoring: its work packages, what is done, and what comes next |
 | [AGENTS.md](AGENTS.md) | How work is done in this repository, and how to take a lease |
 
 ## Build and test
