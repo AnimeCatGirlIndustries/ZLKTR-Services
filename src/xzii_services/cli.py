@@ -90,11 +90,9 @@ def lease_status(args):
 
 
 def image_add(args):
-    path = Path(args.file)
-    if path.is_dir() or path.suffix == '.json':
-        _, path = payload.read(path)
-    entry = catalog.add(args.name, path, origin=args.origin, checks=args.check)
-    print(f'{args.name}: {entry["bytes"]} bytes, sha256 {entry["sha256"][:12]}, {len(entry["checks"])} check(s) recorded')
+    entry = catalog.add(args.name, args.file, origin=args.origin, checks=args.check)
+    print(f'{args.name}: {entry["target"]} {entry["profile"]} {entry["image_id"]}, {entry["bytes"]} bytes, '
+          f'sha256 {entry["sha256"][:12]}, {len(entry["checks"])} check(s) recorded')
     return 0
 
 
@@ -126,7 +124,8 @@ def list_images(args):
     for name, entry in sorted(held['images'].items()):
         mark = '*' if name in held['selected'].values() else ' '
         checks = f'{len(entry["checks"])} check(s)' if entry['checks'] else 'UNCHECKED'
-        print(f'{mark} {name}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  {entry["added"][:16]}  {checks}  {entry["origin"] or ""}'.rstrip())
+        print(f'{mark} {name}  {entry["target"]} {entry["profile"]}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  '
+              f'{entry["added"][:16]}  {checks}  {entry["origin"] or ""}'.rstrip())
     print(f'{catalog.BOOT}: {held["selected"].get(catalog.BOOT) or "nothing"} (the boot loader asks for it)')
     return 0
 
@@ -181,17 +180,13 @@ def serve(args):
 
 def load(args):
     """A kexec trial: nothing persistent changes and a power cycle undoes it."""
-    entry = catalog.read()['images'].get(args.name)
-    if entry is not None:
-        wrong = catalog.problem(args.name, entry)
-        if wrong:
-            raise Refused(wrong)
-        image, _ = payload.read(catalog.image_path(args.name))
+    if args.name in catalog.read()['images']:
+        image = payload.inspect(catalog.fetch(args.name))
     else:
         path = Path(args.name)
         if not path.exists():
             raise Refused(f'{args.name} is neither a catalog name nor a payload path')
-        image, _ = payload.read(path)
+        image = payload.read(path)
     if args.plan:
         result = kexec.plan(image.data)
         print(redact(render.document(result)), end='')
@@ -249,8 +244,7 @@ def image_inspect(args):
         _, record = loader_image.read(candidate)
         print(render.document(record), end='')
         return 0
-    image, _ = payload.read(args.file)
-    print(render.document(image.record()), end='')
+    print(render.document(payload.read(args.file).record()), end='')
     return 0
 
 
@@ -315,7 +309,7 @@ def parser():
     groups = top.add_subparsers(dest='group', required=True)
 
     images = groups.add_parser('image', help='the images in the catalog').add_subparsers(dest='verb', required=True)
-    add = images.add_parser('add', help='take a packaged image (what the boot loader fetches) into the store')
+    add = images.add_parser('add', help='take a packaged image into the store: its boot file, its directory or its manifest')
     add.add_argument('name')
     add.add_argument('file')
     add.add_argument('--origin', help='where it came from: a commit, a build key')

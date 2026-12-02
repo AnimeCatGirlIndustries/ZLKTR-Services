@@ -2,18 +2,25 @@
 """The catalog: the images this machine can give the controller, and which one the boot loader boots.
 
 An image is a directory, `images/NAME/` in the store, holding `boot.img`: the one file the boot loader
-fetches, a FIT. The catalog is one file, `catalog.json`: an entry for each image (its length and SHA-256,
-when it was added and by whom, where it came from, the checks it is recorded to have passed) and, for the
-name the boot loader asks the server for, the image selected for it:
+fetches, a FIT, and `manifest.json` when it was added as a package. The catalog is one file,
+`catalog.json`: an entry for each image (its length and SHA-256, what the FIT says it is, the SHA-256 of
+its package's manifest, when it was added and by whom, where it came from, the checks it is recorded to
+have passed) and, for the name the boot loader asks the server for, the image selected for it:
 
   xdj/boot.itb   the modern U-Boot, either loader copy, at every power-on
 
-`select` puts a FIT under that name. Adding, removing and renaming an image is
-moving a file and editing that file; a selection is one edit. The TFTP server reads the catalog at each
-request, so nothing is restarted.
+Only what `payload.read` admits is added, whichever form it is given in (a boot file, a package directory,
+its manifest), and the bytes stored are the bytes that were inspected. Whatever takes an image out again
+(the TFTP server, `export`, `xs load`) is given its bytes by `fetch` or `selected`, which read the file
+once and refuse it unless it is the one that was added: what was checked is what is used.
 
-Every change is made under a lock and written by rename, so two commands at once do not lose an edit
-and a reader never sees half a file.
+`select` puts an image under the boot name: one edit of the catalog. The TFTP server asks at each request,
+so nothing is restarted.
+
+A change holds the catalog's lock alone and a read of an image shares it, so a reader has the catalog and
+the file of one moment. An image's directory is made whole beside the others and renamed into place
+before the catalog names it, and the catalog is written by rename: a command that dies part-way leaves at
+most a directory the catalog does not name, which the next `add` or `rename` to that name clears.
 """
 from contextlib import contextmanager
 import fcntl
@@ -24,18 +31,20 @@ import re
 import shutil
 import time
 
+from xzii_services.image import payload
 from xzii_services.util import journal, render
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256, sha256_file
+from xzii_services.util.errors import Refused, require
+from xzii_services.util.hashing import sha256
 from xzii_services.util.store import store, who
 
 FILE = 'catalog.json'
 IMAGE = 'boot.img'
+MANIFEST = 'manifest.json'
 # The name the boot loader asks for, which the selected image is served under
 BOOT = 'xdj/boot.itb'
-FIT = b'\xd0\x0d\xfe\xed'
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]*')
-
+# Where an image's directory is made before it is renamed into place: no image can have this name
+INCOMING = '.incoming'
 
 
 def _check_name(name):
@@ -49,7 +58,6 @@ def image_path(name):
     return store() / 'images' / name / IMAGE
 
 
-
 def read():
     """The catalog as it is now: {'images': {name: entry}, 'selected': {boot name: image name}}."""
     path = store() / FILE
@@ -59,162 +67,218 @@ def read():
 
 
 @contextmanager
-def _change():
-    """The catalog, for one change: read under the lock, written by rename when the block ends without an error."""
-    root = store()
-    lock = os.open(root / (FILE + '.lock'), os.O_RDWR | os.O_CREAT, 0o644)
+def _lock(mode):
+    """The catalog's lock: fcntl.LOCK_EX for a change, fcntl.LOCK_SH to read the catalog and an image's file together."""
+    lock = os.open(store() / (FILE + '.lock'), os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        catalog = read()
-        yield catalog
-        new = root / (FILE + '.new')
-        new.write_text(render.document(catalog))
-        os.replace(new, root / FILE)
+        fcntl.flock(lock, mode)
+        yield
     finally:
         os.close(lock)
 
 
+def _put(path, data):
+    """A file of the store, on the disk before anything names it, and read-only: it never changes again."""
+    with open(path, 'wb') as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())
+    path.chmod(0o444)
+
+
+def _write(catalog):
+    """The catalog's file, replaced whole. The caller holds the lock."""
+    new = store() / (FILE + '.new')
+    with open(new, 'w') as file:
+        file.write(render.document(catalog))
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(new, store() / FILE)
+
+
+def _incoming():
+    """An empty directory to make an image's in. The caller holds the lock, so one left there is a dead command's."""
+    stage = store() / 'images' / INCOMING
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    return stage
+
+
+def _publish(stage, directory):
+    """Put a finished directory in an image's place. The caller holds the lock and has found the name free in
+    the catalog, so a directory already there is a dead command's."""
+    if directory.exists():
+        shutil.rmtree(directory)
+    os.rename(stage, directory)
+
+
+def _bytes(name, entry):
+    """The bytes of an image, read once; refused unless they are the ones that were added. The caller holds the lock."""
+    require('image_id' in entry, f'{name} was added by an xs that did not inspect it: remove it and add it again')
+    try:
+        data = image_path(name).read_bytes()
+    except FileNotFoundError:
+        raise Refused(f'{name} has no file in the store') from None
+    except OSError as failure:
+        raise Refused(f'the file of {name} cannot be read: {failure.strerror}') from failure
+    require(len(data) == entry['bytes'] and sha256(data) == entry['sha256'],
+            f'{name} is not the file that was added: its length or SHA-256 differs from the catalog')
+    return data
+
+
 def add(name, source, origin=None, checks=()):
-    """Take a packaged image into the store under a name. `origin` says where it came from (a commit, a
-    build key); each of `checks` is what it is recorded to have passed, in the adder's words."""
-    source = Path(source)
-    if not source.is_file():
-        raise Refused(f'{source} is not a file')
-    target = image_path(name)
-    with _change() as catalog:
+    """Take an image into the store under a name: a boot file, a package directory or its manifest, refused
+    unless `payload.read` admits it. `origin` says where it came from (a commit, a build key); each of
+    `checks` is what it is recorded to have passed, in the adder's words."""
+    directory = image_path(name).parent
+    image = payload.read(source)
+    with _lock(fcntl.LOCK_EX):
+        catalog = read()
         if name in catalog['images']:
             raise Refused(f'{name} is already in the catalog; remove it or choose another name')
-        target.parent.mkdir(parents=True)
-        shutil.copyfile(source, target)
+        stage = _incoming()
+        _put(stage / IMAGE, image.data)
+        if image.manifest is not None:
+            _put(stage / MANIFEST, image.manifest)
+        _publish(stage, directory)
         now = time.strftime('%Y-%m-%dT%H:%M:%S%z')
-        entry = {'bytes': target.stat().st_size, 'sha256': sha256_file(target), 'added': now, 'added_by': who(),
-                 'origin': origin, 'checks': [{'what': what, 'by': who(), 'at': now} for what in checks]}
+        entry = {'bytes': len(image.data), 'sha256': sha256(image.data), 'target': image.target, 'profile': image.profile,
+                 'image_id': image.image_id, 'manifest_sha256': None if image.manifest is None else sha256(image.manifest),
+                 'added': now, 'added_by': who(), 'origin': origin,
+                 'checks': [{'what': what, 'by': who(), 'at': now} for what in checks]}
         catalog['images'][name] = entry
-    journal.record('image add', image=name, sha256=entry['sha256'], bytes=entry['bytes'], origin=origin)
+        _write(catalog)
+    journal.record('image add', image=name, sha256=entry['sha256'], bytes=entry['bytes'], image_id=entry['image_id'], origin=origin)
     return entry
 
 
 def remove(name):
     """Take an image out of the catalog and the store. A selected image is not removed."""
-    target = image_path(name)
-    with _change() as catalog:
+    directory = image_path(name).parent
+    with _lock(fcntl.LOCK_EX):
+        catalog = read()
         if name not in catalog['images']:
             raise Refused(f'{name} is not in the catalog')
         if name in catalog['selected'].values():
             raise Refused(f'{name} is selected: select another image first')
         del catalog['images'][name]
-        shutil.rmtree(target.parent)
+        _write(catalog)
+        if directory.exists():
+            shutil.rmtree(directory)
     journal.record('image remove', image=name)
 
 
 def rename(old, new):
-    """Give an image another name; a selection follows it."""
-    source, target = image_path(old).parent, image_path(new).parent
-    with _change() as catalog:
+    """Give an image another name; a selection follows it. The files are linked under the new name before the
+    catalog changes and leave the old one after, so the catalog never names a directory that is not there."""
+    source, directory = image_path(old).parent, image_path(new).parent
+    with _lock(fcntl.LOCK_EX):
+        catalog = read()
         if old not in catalog['images']:
             raise Refused(f'{old} is not in the catalog')
         if new in catalog['images']:
             raise Refused(f'{new} is already in the catalog')
-        os.rename(source, target)
+        require(source.is_dir(), f'{old} has no file in the store')
+        stage = _incoming()
+        for file in sorted(source.iterdir()):
+            os.link(file, stage / file.name)
+        _publish(stage, directory)
         catalog['images'][new] = catalog['images'].pop(old)
         for boot, chosen in catalog['selected'].items():
             if chosen == old:
                 catalog['selected'][boot] = new
+        _write(catalog)
+        shutil.rmtree(source)
     journal.record('image rename', image=old, to=new)
-
-
-def problem(name, entry):
-    """Why an image must not be given to the controller, or None: its file is the one the catalog recorded."""
-    path = image_path(name)
-    if not path.is_file():
-        return f'{name} has no file in the store'
-    if path.stat().st_size != entry['bytes'] or sha256_file(path) != entry['sha256']:
-        return f'{name} is not the file that was added: its length or SHA-256 differs from the catalog'
-    return None
 
 
 def check(name, what):
     """Record that an image passed something, in the recorder's words."""
-    with _change() as catalog:
+    with _lock(fcntl.LOCK_EX):
+        catalog = read()
         if name not in catalog['images']:
             raise Refused(f'{name} is not in the catalog')
         catalog['images'][name]['checks'].append({'what': what, 'by': who(), 'at': time.strftime('%Y-%m-%dT%H:%M:%S%z')})
+        _write(catalog)
     journal.record('image check', image=name, what=what)
 
 
-def is_fit(path):
-    """Whether a file starts as a FIT (a device tree), whatever it is called."""
-    with open(path, 'rb') as file:
-        return file.read(4) == FIT
+def fetch(name):
+    """The bytes of an image in the catalog; refused unless its file is the one that was added."""
+    with _lock(fcntl.LOCK_SH):
+        entry = read()['images'].get(name)
+        if entry is None:
+            raise Refused(f'{name} is not in the catalog')
+        return _bytes(name, entry)
 
 
 def select(name):
     """Make an image the one served as BOOT, from the next request. Returns (BOOT, the image selected before).
 
-    Refused when the file is not the one that was added, or when it is not a FIT.
+    Refused when the file is not the one that was added.
     """
-    with _change() as catalog:
+    with _lock(fcntl.LOCK_EX):
+        catalog = read()
         entry = catalog['images'].get(name)
         if entry is None:
             raise Refused(f'{name} is not in the catalog')
-        wrong = problem(name, entry)
-        if wrong:
-            raise Refused(wrong)
-        if not is_fit(image_path(name)):
-            raise Refused(f'{name} is not a FIT: the boot loader takes nothing else')
-        boot = BOOT
-        before = catalog['selected'].get(boot)
-        catalog['selected'][boot] = name
-    journal.record('select', image=name, boot=boot, sha256=entry['sha256'], before=before)
-    return boot, before
+        _bytes(name, entry)
+        before = catalog['selected'].get(BOOT)
+        catalog['selected'][BOOT] = name
+        _write(catalog)
+    journal.record('select', image=name, boot=BOOT, sha256=entry['sha256'], before=before)
+    return BOOT, before
 
 
 def clear():
     """Serve nothing under the boot name from the next request: the loader's fetch then fails at once
     and it boots from its NAND slots. Returns the image selected before, or None."""
-    with _change() as catalog:
+    with _lock(fcntl.LOCK_EX):
+        catalog = read()
         before = catalog['selected'].pop(BOOT, None)
+        _write(catalog)
     journal.record('select cleared', boot=BOOT, before=before)
     return before
 
 
-def selected():
-    """(name, path) of the image selected for the boot name, or None when there is none or its file is gone."""
-    catalog = read()
+def _selected(catalog):
+    """(name, entry, bytes) of the image `catalog` selects for the boot name, or None when it selects none;
+    refused unless its file is the one that was added. The caller holds the lock."""
     name = catalog['selected'].get(BOOT)
-    if name is None or name not in catalog['images']:
+    if name is None:
         return None
-    path = image_path(name)
-    return (name, path) if path.is_file() else None
+    entry = catalog['images'].get(name)
+    require(entry is not None, f'{name} is selected and not in the catalog')
+    return name, entry, _bytes(name, entry)
+
+
+def selected():
+    """(name, bytes) of the image selected for the boot name, or None when none is; refused unless its file
+    is the one that was added."""
+    with _lock(fcntl.LOCK_SH):
+        chosen = _selected(read())
+    return chosen and (chosen[0], chosen[2])
 
 
 def export(directory):
     """Write the selected image into a new directory under the boot name, as `xs serve` gives it, with
-    manifest.json saying what it is. Refused when an image's file is not the one that was added."""
-    from xzii_services.image import payload
+    manifest.json saying what it is. Refused when the image's file is not the one that was added."""
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise Refused(f'{directory} is not empty')
-    held = read()
+    with _lock(fcntl.LOCK_SH):
+        file = store() / FILE
+        written = file.read_bytes() if file.is_file() else None
+        chosen = _selected(read())
     names = {}
-    for boot in [BOOT] if held['selected'].get(BOOT) else []:
-        name = held['selected'][boot]
-        wrong = problem(name, held['images'][name])
-        if wrong:
-            raise Refused(wrong)
-        data = image_path(name).read_bytes()
-        try:
-            image_id = payload.inspect(data).image_id
-        except ValueError:
-            image_id = None          # a FIT not made by xs package names no identity of ours
-        target = directory / boot
+    if chosen:
+        name, entry, data = chosen
+        target = directory / BOOT
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-        names[boot] = dict(image=name, image_id=image_id,
-                           bytes=len(data), sha256=sha256(data))
-    catalog_file = store() / FILE
-    manifest = dict(schema=1, kind='tftp-tree', names=names,
-                    catalog_sha256=sha256(catalog_file.read_bytes()) if catalog_file.is_file() else None)
+        names[BOOT] = dict(image=name, image_id=entry['image_id'], bytes=entry['bytes'], sha256=entry['sha256'])
+    manifest = dict(schema=1, kind='tftp-tree', names=names, catalog_sha256=None if written is None else sha256(written))
     directory.mkdir(parents=True, exist_ok=True)
     render.write(directory / 'manifest.json', manifest)
     journal.record('export tftp', directory=str(directory), names={boot: entry['image'] for boot, entry in names.items()})

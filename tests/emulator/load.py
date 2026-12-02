@@ -26,7 +26,7 @@ def loads(port, images):
         if remote.target() != 'emulator':
             raise ValueError('load regression requires the QEMU XDJ-XZ model')
         for path in images:
-            image = payload.read(path)[0]
+            image = payload.read(path)
             before = unit.text('cat /proc/sys/kernel/random/boot_id')
             review = kexec.plan(image.data)
             known = kexec.address()

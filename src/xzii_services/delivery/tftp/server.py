@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: MIT
 """A read-only TFTP server: what the controller's boot loader fetches its image from.
 
-It serves what a function from a requested name to a file gives it, and nothing else: `selection`
-below gives the boot name (catalog.BOOT) the image selected for it, read again at every request, so a
-selection takes effect with no restart.
+It serves what a function from a requested name to bytes gives it, and nothing else: `selection`
+below gives the boot name (catalog.BOOT) the bytes of the image selected for it, asked again at every
+request, so a selection takes effect with no restart. Those bytes are the ones the catalog checked against
+its entry, held for the whole transfer: nothing done to the store while a transfer runs changes what it sends.
+An image the catalog refuses (its file is not the one that was added) is answered with an access violation,
+which the boot loader does not retry: it goes on to its NAND slots.
 Protocol: RFC 1350 read requests in octet mode. The options a client asks for are answered with an OACK (RFC 2347):
 the block size (RFC 2348), the window size (RFC 7440: several blocks sent before an acknowledgement, the last one
 acknowledged, a gap answered by sending again from the block after the last one acknowledged) and the transfer size
@@ -18,6 +21,8 @@ import threading
 import time
 
 from xzii_services import catalog
+from xzii_services.util.errors import Refused
+from xzii_services.util.hashing import sha256
 
 RRQ, DATA, ACK, ERROR, OACK = 1, 3, 4, 5, 6
 BLOCK = 512
@@ -55,7 +60,8 @@ def error(code, text):
 
 
 def transfer(find, request, client, address, record, retry=None):
-    """Serve one read request from a new port; record how it went. `find(name)` gives the file a name means, or None."""
+    """Serve one read request from a new port; record how it went. `find(name)` gives the bytes a name means, or
+    None; its refusal is the client's too."""
     retry = RETRY_SECONDS if retry is None else retry
     started = time.monotonic()
     entry = {'client': client[0], 'name': None, 'bytes': 0, 'blocks': 0, 'resent': 0, 'passed': False}
@@ -65,12 +71,18 @@ def transfer(find, request, client, address, record, retry=None):
         try:
             name, options = parse_request(request)
             entry['name'] = name
-            path = find(name)
-            if path is None:
+            try:
+                data = find(name)
+            except Refused as refusal:
+                # codes 1 and 2 are the ones the boot loader gives up on at once; any other it asks again
+                link.sendto(error(2, 'Access violation'), client)
+                entry['error'] = f'refused: {refusal}'
+                return
+            if data is None:
                 link.sendto(error(1, 'File not found'), client)
                 entry['error'] = 'not found'
                 return
-            data = path.read_bytes()
+            entry['sha256'] = sha256(data)
             answer = negotiate(options, len(data))
             size, window = answer.get('blksize', BLOCK), answer.get('windowsize', 1)
             entry |= {'block_size': size, 'window': window}
@@ -173,7 +185,8 @@ def serve(find, address, port, record, stop=None, idle=None):
 
 
 def selection():
-    """The function `serve` asks: the boot name is the image selected for it; nothing else is served."""
+    """The function `serve` asks: the boot name is the bytes of the image selected for it, as the catalog
+    checked them; nothing else is served."""
     def find(name):
         if name.lstrip('/') != catalog.BOOT:
             return None

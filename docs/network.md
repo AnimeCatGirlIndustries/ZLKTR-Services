@@ -33,4 +33,6 @@ applies to it. It keeps serving until that window is closed. When this checkout'
 starts itself again as the same process, so the permission still applies. It waits until the change
 has settled for 5 seconds and nothing is being sent, and only restarts if the new code imports. Every
 request is recorded in the journal as `tftp transfer`, including names it does not serve
-(`error: not found`), so the name a request asked for says which loader made it.
+(`error: not found`), so the name a request asked for says which loader made it. A transfer's record
+carries the SHA-256 of the bytes it sent. A selected image whose file is not the one that was added is
+not sent (`error: refused: ...`): [what the catalog gives out](packaging.md#what-the-catalog-admits-and-gives-out).

@@ -19,11 +19,33 @@ xs load recovery
 
 `--plan` on `package` validates local inputs. On `load` it also reads the running
 controller and reports blockers; it uploads nothing and does not call kexec.
-`load` accepts a catalog name, boot file, package directory, `manifest.json`, or a
-package spec, which it packages into `store/trials/<image id>` first. A load is a
+`image add` and `load` accept a boot file, a package directory or its `manifest.json`; `load` also
+a catalog name. A load is a
 kexec trial: nothing persistent changes and a power cycle returns the controller to
 what it boots at power-on. `xs image check` records what an image passed, as a note in the
 catalog; nothing gates on it.
+
+### What the catalog admits and gives out
+
+`xs image add` takes only what inspection passes, whichever form it is given: a FIT and nothing after it,
+every component's hash, an ARM zImage, a tree for this controller, a command line the
+rules below (`image/words.py`) accept and that agrees with the FIT about an initramfs. Through a package
+directory or its manifest, the manifest must also say what the image is, and is kept beside the image
+(`images/NAME/manifest.json`, its SHA-256 in the entry). A refusal says what is wrong with the file.
+No recorded check and no emulator result is asked for: admission is about the bytes.
+
+The entry records the image's length and SHA-256, and what inspection found: its target, profile and
+image identity. The bytes stored are the ones inspected, written read-only. `xs select`, the TFTP server,
+`xs export-tftp` and `xs load NAME` each take an image's bytes from the catalog in one read, checked
+against the entry, and use those bytes: a file changed or gone since it was added is refused
+(`... is not the file that was added`, `... has no file in the store`), and nothing done to the store
+while a transfer runs changes what it sends. An entry that records no inspection (one an older `xs`
+added) is refused the same way: remove it and add it again.
+
+When the selected image is refused at a request, the server answers with a TFTP access violation and
+records `error: refused: ...` in the journal. The boot loader does not retry that answer (it retries
+any but "file not found" and "access violation"); it goes on to its NAND slots, as it does when nothing
+is selected.
 
 A load costs about 30 s from a package: the upload (about 1.2 MB/s over this
 network, so 8 s for a 10 MB utility image), the preflight and checks through one

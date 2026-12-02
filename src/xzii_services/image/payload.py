@@ -21,6 +21,8 @@ class Payload:
     target: str
     profile: str
     image_id: str
+    # the bytes of the package manifest it was read through, when it was
+    manifest: bytes = None
 
     def record(self):
         return dict(kind='linux', target=self.target, profile=self.profile,
@@ -32,6 +34,7 @@ def inspect(data):
     components = {}
     require(data[:4] == struct.pack('>I', fdt.MAGIC), 'not a FIT')
     tree = fdt.Tree(data)
+    require(tree.total == len(data), 'bytes after the end of the FIT')
     config = tree.string('/configurations', 'default')
     require('/' not in config, 'invalid FIT configuration')
     config = '/configurations/' + config
@@ -73,13 +76,15 @@ def inspect(data):
 
 
 def read(path):
-    """Accept a boot file, package directory or its manifest; never trust sidecar claims alone."""
+    """The payload a boot file, a package directory or its manifest holds; never trust sidecar claims alone.
+    Through a manifest, the payload carries the manifest's bytes too."""
     path = Path(path).resolve()
     if path.is_dir():
         path /= 'manifest.json'
+    require(path.is_file(), f'{path} is not a file')
     data = path.read_bytes()
     if data[:4] == struct.pack('>I', fdt.MAGIC):
-        return inspect(data), path
+        return inspect(data)
     try:
         manifest = json.loads(data)
     except (ValueError, UnicodeError) as error:
@@ -91,9 +96,11 @@ def read(path):
     require(isinstance(record['file'], str), 'manifest image path must be a string')
     image = (path.parent / record['file']).resolve()
     require(image.parent == path.parent, 'manifest image must be inside its package directory')
+    require(image.is_file(), f'{image} is not a file')
     payload = inspect(image.read_bytes())
     require(record['sha256'] == sha256(payload.data) and record['bytes'] == len(payload.data), 'manifest image hash/size mismatch')
     for key in ('target', 'image_id', 'bootargs'):
         require(manifest[key] == payload.record()[key], f'manifest {key} differs from payload')
     require(record['components'] == payload.components, 'manifest component records differ')
-    return payload, image
+    payload.manifest = data
+    return payload

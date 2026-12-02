@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
 import json
 import struct
-import subprocess
 
+from conftest import MODERN_MAP, spec_at
 import pytest
-from test_zimage import zimage
 
 from xzii_services.delivery import kexec
 from xzii_services.image import fdt, package, payload, words
@@ -12,32 +11,16 @@ from xzii_services.image.zimage import memory
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
 
-MODERN_MAP = b'c0008000 T _text\nc00081c0 T _stext\nc0110000 B _end\n'
 # the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
 STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
 STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
-
-
-def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP, initrd=True):
-    source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "' + args + '"; }; };'
-    dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
-    parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=system_map)
-    if not initrd:
-        del parts['initrd']
-    text = f'schema = 2\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
-    for name, data in parts.items():
-        (path / (name + '.bin')).write_bytes(data)
-        text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{sha256(data)}"\n'
-    spec = path / 'spec.toml'
-    spec.write_text(text)
-    return spec
 
 
 def test_package_roundtrip_and_policy_identity(tmp_path, loader):
     spec = spec_at(tmp_path)
     out = tmp_path / 'package'
     record = package.package(spec, out, build=loader)
-    item, image_path = payload.read(out)
+    item, image_path = payload.read(out), out / "boot.itb"
     assert item.profile == 'recovery'
     assert item.bootargs == 'console=ttymxc0,115200 recovery rdinit=/init zlktr.image=' + item.image_id
     assert item.parts['kernel'] == (tmp_path / 'kernel.bin').read_bytes()
@@ -45,7 +28,7 @@ def test_package_roundtrip_and_policy_identity(tmp_path, loader):
     original = image_path.read_bytes()
     renamed = tmp_path / 'unrelated.json'
     renamed.write_bytes(original)
-    assert payload.read(renamed)[0].image_id == item.image_id
+    assert payload.read(renamed).image_id == item.image_id
     assert package.package(spec, out, build=loader)['image'] == record['image']
     assert image_path.read_bytes() == original
     other = tmp_path / 'other'
@@ -141,7 +124,7 @@ def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path, loader):
 def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contract):
     spec = spec_at(tmp_path, args=STOCK_ARGS, profile='stock', system_map=STOCK_MAP)
     record = package.package(spec, tmp_path / 'package', build=loader)
-    item, _ = payload.read(tmp_path / 'package')
+    item = payload.read(tmp_path / 'package')
     assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
     assert item.bootargs == STOCK_ARGS + ' zlktr.image=' + item.image_id
     # over a kexec the source is named, as for any image (the address goes in the tree)
@@ -233,7 +216,7 @@ def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path
 def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatch, loader):
     out = tmp_path / 'out'
     package.package(spec_at(tmp_path), out, build=loader)
-    item, _ = payload.read(out)
+    item = payload.read(out)
     monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs, hand_over='kexec -e'))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):
@@ -271,7 +254,7 @@ def test_a_release_from_flash_is_a_fit_without_an_initramfs(tmp_path, loader, lo
     """Its tree mounts ubi0:system and starts the supervisor: kernel and tree only, for a loader that boots that."""
     spec = spec_at(tmp_path, args=RELEASE_ARGS, profile='release', initrd=False)
     record = package.package(spec, tmp_path / 'out', build=loader)
-    item, _ = payload.read(tmp_path / 'out')
+    item = payload.read(tmp_path / 'out')
     assert item.profile == 'release' and set(item.parts) == {'kernel', 'dtb'} and 'initrd' not in record['image']['components']
     contract['boot']['ramdisk'] = 'required'
     with pytest.raises(Refused, match='boots no FIT without an initramfs'):
@@ -282,7 +265,7 @@ def test_a_release_from_flash_is_a_fit_without_an_initramfs(tmp_path, loader, lo
 def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monkeypatch, loader, release):
     spec = spec_at(tmp_path, args=RELEASE_ARGS, profile='release', initrd=False) if release else spec_at(tmp_path)
     package.package(spec, tmp_path / 'out', build=loader)
-    item, _ = payload.read(tmp_path / 'out')
+    item = payload.read(tmp_path / 'out')
     monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs, hand_over='kexec -e'))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):

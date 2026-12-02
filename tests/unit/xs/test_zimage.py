@@ -2,20 +2,11 @@
 """The zImage header reader (xzii_services.image.zimage): its sizes, and what it refuses."""
 import struct
 
+from conftest import zimage
 import pytest
 
 from xzii_services.image import zimage as header
 from xzii_services.util.errors import Refused
-
-
-def zimage(length=0x4000, unpacked=0x100000, bss=0x8000, heap=0x10000):
-    """A file with an ARM zImage's header and size table and nothing else."""
-    z = bytearray(length)
-    struct.pack_into('<3I', z, 0x24, header.MAGIC, 0, length)
-    struct.pack_into('<3I', z, 0x30, 0x04030201, header.TABLE_MARK, 0x100)
-    struct.pack_into('<7I', z, 0x100, 6, header.TABLE_MAGIC, 0x200, bss, 0x8000, heap, 0)
-    struct.pack_into('<I', z, 0x200, unpacked)
-    return bytes(z)
 
 
 def test_the_sizes_are_the_tables():

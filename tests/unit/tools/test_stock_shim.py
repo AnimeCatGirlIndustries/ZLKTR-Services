@@ -353,7 +353,7 @@ def test_a_stock_build_packages_as_a_stock_fit(tmp_path, loader):
     spec = tmp_path / 'package.toml'
     spec.write_text(package_spec('3.0.101-xz-observe', 'a test', {name: sha256(data) for name, data in files.items()}))
     record = package.package(spec, tmp_path / 'out', build=loader)
-    item, _ = payload.read(tmp_path / 'out')
+    item = payload.read(tmp_path / 'out')
     assert (item.profile, item.target) == ('stock', 'hardware')
     assert item.parts['kernel'] == kernel and record['inputs']['kernel_release'] == '3.0.101-xz-observe'
     assert item.bootargs.split()[-1] == 'zlktr.image=' + item.image_id

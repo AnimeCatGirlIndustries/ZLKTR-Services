@@ -2,9 +2,15 @@
 """Every test of the package runs against a store of its own, never this machine's."""
 from pathlib import Path
 import struct
+import subprocess
 import sys
 
+from loaderkit import make_loader
 import pytest
+
+from xzii_services.image import package
+from xzii_services.image import zimage as header
+from xzii_services.util.hashing import sha256
 
 XS = [sys.executable, '-m', 'xzii_services.cli']
 
@@ -68,3 +74,49 @@ def mtd_answer(table=TABLE, erase=0x20000, flags='0x400', bad='0'):
     rows = ''.join(f'mtd{n}: {size:08x} {erase:08x} "{label}"\n' for label, (n, _, size) in table.items())
     sysfs = ''.join(f'{n} {flags} {bad}\n' for n, _, _ in table.values())
     return ('dev:    size   erasesize  name\n' + rows + '--\n' + sysfs).encode()
+
+
+def zimage(length=0x4000, unpacked=0x100000, bss=0x8000, heap=0x10000):
+    """A file with an ARM zImage's header and size table and nothing else."""
+    z = bytearray(length)
+    struct.pack_into('<3I', z, 0x24, header.MAGIC, 0, length)
+    struct.pack_into('<3I', z, 0x30, 0x04030201, header.TABLE_MARK, 0x100)
+    struct.pack_into('<7I', z, 0x100, 6, header.TABLE_MAGIC, 0x200, bss, 0x8000, heap, 0)
+    struct.pack_into('<I', z, 0x200, unpacked)
+    return bytes(z)
+
+
+MODERN_MAP = b'c0008000 T _text\nc00081c0 T _stext\nc0110000 B _end\n'
+
+
+def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP, initrd=True):
+    source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "' + args + '"; }; };'
+    dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
+    parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=system_map)
+    if not initrd:
+        del parts['initrd']
+    text = f'schema = 2\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
+    for name, data in parts.items():
+        (path / (name + '.bin')).write_bytes(data)
+        text += f'\n[inputs.{name}]\npath = "{name}.bin"\nsha256 = "{sha256(data)}"\n'
+    spec = path / 'spec.toml'
+    spec.write_text(text)
+    return spec
+
+
+@pytest.fixture(scope='session')
+def fits(tmp_path_factory):
+    """`fits(label)`: the directory of a package `xs package` made, a different image for each label. Made once
+    a run; a test changes a copy, never these."""
+    root, made = tmp_path_factory.mktemp('fits'), {}
+    loader = make_loader(root / 'loader')
+
+    def fit(label='a'):
+        if label not in made:
+            source = root / label
+            source.mkdir()
+            spec = spec_at(source, args=f'console=ttymxc0,115200 recovery loglevel={len(made)} rdinit=/init')
+            package.package(spec, source / 'package', build=loader)
+            made[label] = source / 'package'
+        return made[label]
+    return fit

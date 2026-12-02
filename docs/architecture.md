@@ -143,17 +143,24 @@ inputs, the tools' hashes, the loader build and its contract's hash.
 
 `src/xzii_services/catalog.py`.
 
-The catalog is `catalog.json` in the store: for each image its length, SHA-256, when it was added, by whom,
+The catalog is `catalog.json` in the store: for each image its length, SHA-256, what inspection found it
+to be (target, profile, image identity), the SHA-256 of its package's manifest, when it was added, by whom,
 where it came from and the checks it is recorded to have passed; and which image is selected for the one
 name the boot loader asks for, `xdj/boot.itb`.
 
-- `xs image add NAME FILE` copies a FIT into `images/NAME/boot.img`. Given a package directory or its
-  manifest, it checks the package first. Given a bare file, it adds it as it is today; checking every form
-  on admission is planned.
-- `xs select NAME` refuses an image whose file changed since it was added, or that does not start as a
-  FIT. `xs select --clear` serves nothing, so the loader's fetch fails and it boots from its NAND slots.
-- Every change is made under a lock and written by rename, so two commands at once lose nothing and a
-  reader never sees half a file. `xs select` does not take the `unit` lease.
+- `xs image add NAME FILE|DIR` takes a boot file, a package directory or its manifest, and only what the
+  admission code passes, whichever form it is given. The bytes inspected are the bytes stored, read-only, in
+  `images/NAME/boot.img`; a package's manifest is kept beside them. No recorded check is asked for.
+- `xs select NAME` refuses an image whose file is not the one that was added. `xs select --clear` serves
+  nothing, so the loader's fetch fails and it boots from its NAND slots.
+- Whatever takes an image out again (`xs select`, the TFTP server, `xs export-tftp`, `xs load NAME`) is
+  given its bytes by the catalog in one read, checked against the entry, and uses those bytes.
+- A change holds the catalog's lock alone and a read of an image shares it; an image's directory is made
+  whole and renamed into place before the catalog names it, and the catalog is written by rename. Two
+  commands at once lose nothing, and a reader has the catalog and the file of one moment. `xs select` does
+  not take the `unit` lease.
+
+The details: [what the catalog admits and gives out](packaging.md#what-the-catalog-admits-and-gives-out).
 
 ## The TFTP server and its journal
 
@@ -167,11 +174,13 @@ one Ethernet frame), the window size (RFC 7440: that many blocks before an ackno
 sending again from the block after the last acknowledged) and the transfer size (RFC 2349). A client that asks for
 none gets 512-byte blocks, one at a time. Each transfer runs in its own thread on its own port, and a window is
 sent again after a second with no progress, up to eight times in a row.
-The server sends the selected file as it is on disk; checking it against the catalog's SHA-256 on every
-request is planned.
+At every request the catalog reads the selected file once and checks it against its entry; the server
+sends those bytes from memory, so nothing done to the store while a transfer runs changes what it sends.
+A file that is not the one that was added is answered with a TFTP access violation, which the boot loader
+does not retry: it goes on to its NAND slots.
 
 Every transfer is written to the journal as a `tftp transfer` entry: the name, whether it passed, the
-bytes, the blocks and how many were sent again. The client's address is never written. When this
+bytes and their SHA-256, the blocks and how many were sent again, or why it was refused. The client's address is never written. When this
 checkout's code changes, the server restarts itself as the same process once nothing is being sent and only
 if the new code imports; that keeps macOS's local network permission
 ([network.md](network.md#macos-local-network-permission)).

@@ -35,10 +35,8 @@ Choose a directory that does not exist yet; preserve any earlier clone's work. F
 new main commits before implementation, and update this plan's status rather than redoing completed
 work. Changes in sibling repositories must be read again before assuming an interface is unchanged.
 
-**First implementation slice: P1, catalog admission and TFTP integrity.** Add targeted regressions for
-malformed raw FIT admission and modification after selection; make them fail on this base, fix the shared
-path, and run the catalog/TFTP/payload/CLI tests followed by the full checks. Update the associated docs
-in the same commit. P1 is independent of the larger release-schema design.
+**P1, catalog admission and TFTP integrity, is done** (see its section and the handoff table).
+**Next slice: P2, local package and filesystem preflight**, which needs no producer coordination either.
 
 ## What changed after the audit
 
@@ -89,6 +87,12 @@ Each package is a reviewable series of commits with its own regression checks. S
 P1 and P2 can be completed before producer coordination; P3 defines the contracts needed by P4–P6.
 
 ### P1 Unify admission and immutable catalog delivery
+
+**Done.** How it works now: [what the catalog admits and gives out](packaging.md#what-the-catalog-admits-and-gives-out).
+The custom TFTP server stays and is built on (Colin, 2026-12-02; it may be split out later): a standard
+server serves a directory and can neither check the catalog at a request nor record a transfer without the
+client's address. A transfer is served from memory, the bytes the catalog checked. Left for P3: the release
+manifest that the kept package manifest becomes part of. Left for P2: a package directory published whole (F12).
 
 Audit: F1, parts of F4/F12. Files: `cli.py`, `catalog.py`, `image/payload.py`,
 `delivery/tftp/server.py`, and their unit tests.
@@ -249,11 +253,11 @@ artifact hashes. Do not reset main or replace another session's work to make the
 |---|---|
 | Branch / implementation base | `refactor/controller-lifecycle` / `5cfd7d8` |
 | Completed in this handoff | Plan, baseline audit, portable evidence files, source reconciliation |
-| Runtime implementation | Unchanged by this branch's handoff commit |
-| Validation at current base | `uv run pytest -q`: 271 passed in 47.42 s; `uv run ruff check`: passed. No new emulator/physical qualification |
-| Next concrete task | P1 regression tests and catalog/TFTP admission fix |
-| P1–P7 | Pending |
-| Hardware / emulator trials in this handoff | None |
+| P1 | Done: `catalog.py`, `delivery/tftp/server.py`, `image/payload.py`, `cli.py` (image add, list, load), their tests and docs |
+| P1 validation | `uv run pytest -q`: 404 passed; `uv run ruff check`: passed. The request path is tested with a TFTP client on localhost against the server `xs serve` runs. The live catalog's entries were inspected again and given their inspection record when this landed. No emulator or physical qualification: `xs export-tftp`'s tree, which the emulator suites boot from, is unchanged in form |
+| Next concrete task | P2: loader memory overlap and partition agreement in `image/loader.py`; manifest schema and path confinement; UBIFS and initramfs validation |
+| P2–P7 | Pending |
+| Hardware / emulator trials | None |
 
 After each implementation commit, update this table with the completed package/slice, commit, test
 commands/results, exact qualification artifacts, remaining issue and next executable step. Record

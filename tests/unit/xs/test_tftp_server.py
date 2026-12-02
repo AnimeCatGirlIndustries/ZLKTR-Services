@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The TFTP server against a client on localhost, serving the catalog's selection."""
+"""The TFTP server against a client on localhost: the protocol over bytes a test gives it, then the catalog's
+selection as `xs serve` serves it."""
 import socket
 import struct
 import threading
@@ -8,10 +9,12 @@ import pytest
 
 from xzii_services import catalog
 from xzii_services.delivery.tftp import server as serve
+from xzii_services.util.hashing import sha256
 
 
-def fetch(port, name, options=b'', block=512, drop_first_ack_of=None):
-    """A minimal TFTP client: the file's bytes, or the server's error text raised."""
+def fetch(port, name, options=b'', block=512, drop_first_ack_of=None, before_ack_of=None):
+    """A minimal TFTP client: the file's bytes, or the server's error text raised. `before_ack_of`: (block number,
+    function): what to do once, with the transfer under way, before that block is acknowledged."""
     link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     link.settimeout(5)
     link.sendto(b'\0\1' + name.encode() + b'\0octet\0' + options, ('127.0.0.1', port))
@@ -27,6 +30,9 @@ def fetch(port, name, options=b'', block=512, drop_first_ack_of=None):
         if number == drop_first_ack_of and not dropped:
             dropped = True          # say nothing: the server must send the block again
             continue
+        if before_ack_of and number == before_ack_of[0]:
+            before_ack_of[1]()
+            before_ack_of = None
         if number == (len(data) // block + 1) & 0xffff:
             data += packet[4:]
         link.sendto(struct.pack('>HH', 4, number), sender)
@@ -47,61 +53,89 @@ def recorded(records, name, seconds=3):
 
 
 BOOT = 'xdj/boot.itb'
-FIT = b'\xd0\x0d\xfe\xed'
-EVEN = FIT + b'x' * 1020
+PAYLOAD = bytes(range(256)) * 300            # 76,800 bytes: 150 blocks of 512, then an empty one
+ODD = PAYLOAD + b'the end'
 
 
 @pytest.fixture
-def server(tmp_path, monkeypatch):
+def serving(monkeypatch):
+    """`serving(find)`: (port, records) of a server answering from `find`, stopped when the test ends."""
     monkeypatch.setattr(serve, 'RETRY_SECONDS', 0.2)
-    payload = FIT + bytes(range(256)) * 300            # 76,804 bytes: 151 blocks of 512
-    (tmp_path / 'first.img').write_bytes(payload)
-    (tmp_path / 'even.img').write_bytes(EVEN)             # a whole number of blocks: ends with an empty one
-    (tmp_path / 'trial.itb').write_bytes(FIT + b'a fit')
-    for name in ('first', 'even', 'trial'):
-        catalog.add(name, next(tmp_path.glob(name + '.*')), checks=['a test'])
-    catalog.select('first')
-    records, stop = [], threading.Event()
-    port = serve.serve(serve.selection(), '127.0.0.1', 0, records.append, stop)
-    yield port, payload, records
-    stop.set()
+    stops = []
+
+    def start(find):
+        records, stop = [], threading.Event()
+        stops.append(stop)
+        return serve.serve(find, '127.0.0.1', 0, records.append, stop), records
+    yield start
+    for stop in stops:
+        stop.set()
 
 
-def test_a_file_is_served_whole_and_recorded(server):
-    port, payload, records = server
-    assert fetch(port, BOOT) == payload
+@pytest.fixture
+def named(serving):
+    """A server of two names: `odd`, and `whole`, a whole number of blocks."""
+    return serving({'odd': ODD, 'whole': PAYLOAD}.get)
+
+
+@pytest.fixture
+def selecting(serving, fits):
+    """The server `xs serve` runs, with images a and b in the catalog and a selected: (port, records, {name: bytes})."""
+    images = {name: (fits(name) / 'boot.itb').read_bytes() for name in ('a', 'b')}
+    for name in images:
+        catalog.add(name, fits(name), checks=['a test'])
+    catalog.select('a')
+    return *serving(serve.selection()), images
+
+
+def replace(path, data):
+    """Another file where an image's was: the store's files are read-only, so it is replaced, not written."""
+    path.unlink()
+    path.write_bytes(data)
+
+
+def test_bytes_are_served_whole_and_recorded(named):
+    port, records = named
+    assert fetch(port, 'odd') == ODD
+    done = recorded(records, 'odd')
+    assert done['passed'] and done['bytes'] == len(ODD) and done['blocks'] == 151 and done['sha256'] == sha256(ODD)
     with pytest.raises(RuntimeError, match='File not found'):
-        fetch(port, 'images/even')                  # only the boot name is served
-    done = recorded(records, BOOT)
-    assert done['passed'] and done['bytes'] == len(payload) and done['blocks'] == 151
+        fetch(port, 'other')
+    assert recorded(records, 'other') == recorded(records, 'other') | {'passed': False, 'bytes': 0, 'error': 'not found'}
 
 
-def test_a_lost_acknowledgement_is_answered_by_the_block_again(server):
-    port, payload, records = server
-    assert fetch(port, BOOT, drop_first_ack_of=7) == payload
-    assert recorded(records, BOOT)['resent'] >= 1
+def test_a_whole_number_of_blocks_ends_with_an_empty_one(named):
+    port, records = named
+    assert fetch(port, 'whole') == PAYLOAD
+    assert recorded(records, 'whole')['blocks'] == 151
 
 
-def test_the_block_size_a_client_asks_for_is_used(server):
-    port, payload, records = server
-    assert fetch(port, BOOT, options=b'blksize\0' + b'1400\0', block=1400) == payload
-    assert recorded(records, BOOT)['block_size'] == 1400
+def test_a_lost_acknowledgement_is_answered_by_the_block_again(named):
+    port, records = named
+    assert fetch(port, 'odd', drop_first_ack_of=7) == ODD
+    assert recorded(records, 'odd')['resent'] >= 1
 
 
-def test_a_selection_takes_effect_at_the_next_request(server):
-    port, payload, _ = server
-    assert fetch(port, BOOT) == payload
-    catalog.select('even')
-    assert fetch(port, BOOT) == EVEN
+def test_the_block_size_a_client_asks_for_is_used(named):
+    port, records = named
+    assert fetch(port, 'odd', options=b'blksize\0' + b'1400\0', block=1400) == ODD
+    assert recorded(records, 'odd')['block_size'] == 1400
+
+
+def test_a_selection_takes_effect_at_the_next_request(selecting):
+    port, records, images = selecting
+    assert fetch(port, BOOT) == images['a']
+    assert recorded(records, BOOT)['sha256'] == catalog.read()['images']['a']['sha256']
+    catalog.select('b')
+    assert fetch(port, BOOT) == images['b']
     # a leading slash is the same name
-    assert fetch(port, '/' + BOOT) == EVEN
+    assert fetch(port, '/' + BOOT) == images['b']
 
 
-
-def test_only_the_boot_names_and_named_images_are_served(server, store):
-    port, _, records = server
+def test_only_the_boot_name_is_served(selecting, store):
+    port, records, _ = selecting
     (store / 'secret.txt').write_text('not served')
-    for name in ('catalog.json', 'secret.txt', '../secret.txt', 'images/first/boot.img', 'images/../secret.txt',
+    for name in ('catalog.json', 'secret.txt', '../secret.txt', 'images/a/boot.img', 'images/a/manifest.json', 'images/../secret.txt',
                  'images/none', 'images/', '/etc/passwd', 'xdj'):
         with pytest.raises(RuntimeError, match='File not found'):
             fetch(port, name)
@@ -109,14 +143,48 @@ def test_only_the_boot_names_and_named_images_are_served(server, store):
     assert not any(r['passed'] for r in records)
 
 
-def test_nothing_selected_serves_nothing(tmp_path):
-    stop = threading.Event()
-    port = serve.serve(serve.selection(), '127.0.0.1', 0, lambda entry: None, stop)
-    try:
-        with pytest.raises(RuntimeError, match='File not found'):
+def test_nothing_selected_serves_nothing(serving):
+    port, _ = serving(serve.selection())
+    with pytest.raises(RuntimeError, match='File not found'):
+        fetch(port, BOOT)
+
+
+def test_a_file_changed_after_it_was_selected_is_not_served(selecting, store):
+    """The request, not only the selection: what the catalog did not record is refused with the code the boot
+    loader gives up on at once, and the record says why."""
+    port, records, images = selecting
+    stored = store / 'images' / 'a' / 'boot.img'
+    for data, why in ((b'changed after selection', 'not the file that was added'),
+                      (images['b'], 'not the file that was added'),          # a good image, but not the one added as a
+                      (None, 'no file in the store')):
+        if data is None:
+            stored.unlink()
+        else:
+            replace(stored, data)
+        records.clear()
+        with pytest.raises(RuntimeError, match='Access violation'):
             fetch(port, BOOT)
-    finally:
-        stop.set()
+        refused = recorded(records, BOOT)
+        assert not refused['passed'] and refused['bytes'] == 0 and 'sha256' not in refused
+        assert refused['error'].startswith('refused: a ') and why in refused['error']
+    replace(stored, images['a']) if stored.exists() else stored.write_bytes(images['a'])
+    assert fetch(port, BOOT) == images['a']
+
+
+def test_a_transfer_under_way_sends_what_it_started_with(selecting, store):
+    """Whatever is done to the store meanwhile: the file replaced, another image selected, this one renamed and removed."""
+    port, records, images = selecting
+
+    def meanwhile():
+        replace(store / 'images' / 'a' / 'boot.img', b'changed under the transfer')
+        catalog.select('b')
+        catalog.rename('a', 'gone')
+        catalog.remove('gone')
+
+    assert fetch(port, BOOT, before_ack_of=(3, meanwhile)) == images['a']
+    done = recorded(records, BOOT)
+    assert done['passed'] and done['sha256'] == sha256(images['a'])
+    assert fetch(port, BOOT) == images['b']
 
 
 def test_only_read_requests_in_octet_mode():
@@ -189,18 +257,26 @@ def windowed(port, name, block, window, tsize=False, drop_block=None):
             since = 0
 
 
-def test_a_window_of_large_blocks_is_served_whole_with_its_options_answered(server):
-    port, payload, records = server
+def test_a_window_of_large_blocks_is_served_whole_with_its_options_answered(named):
+    port, records = named
+    data, answered = windowed(port, 'odd', 1468, 8, tsize=True)
+    assert data == ODD and answered == {'blksize': 1468, 'windowsize': 8, 'tsize': len(ODD)}
+    done = recorded(records, 'odd')
+    assert done['passed'] and done['block_size'] == 1468 and done['window'] == 8 and done['blocks'] == len(ODD) // 1468 + 1
+
+
+def test_the_selection_is_served_in_windows_as_the_loader_asks(selecting):
+    """The loader asks for 1468-byte blocks in a window: the bytes are still the ones the catalog checked."""
+    port, records, images = selecting
     data, answered = windowed(port, BOOT, 1468, 8, tsize=True)
-    assert data == payload and answered == {'blksize': 1468, 'windowsize': 8, 'tsize': len(payload)}
-    done = recorded(records, BOOT)
-    assert done['passed'] and done['block_size'] == 1468 and done['window'] == 8 and done['blocks'] == len(payload) // 1468 + 1
+    assert data == images['a'] and answered['tsize'] == len(images['a'])
+    assert recorded(records, BOOT)['sha256'] == catalog.read()['images']['a']['sha256']
 
 
-def test_a_block_lost_in_a_window_is_sent_again_from_the_gap(server):
-    port, payload, records = server
-    data, _ = windowed(port, BOOT, 1468, 8, drop_block=11)
-    assert data == payload and recorded(records, BOOT)['resent'] >= 1
+def test_a_block_lost_in_a_window_is_sent_again_from_the_gap(named):
+    port, records = named
+    data, _ = windowed(port, 'odd', 1468, 8, drop_block=11)
+    assert data == ODD and recorded(records, 'odd')['resent'] >= 1
 
 
 def test_options_out_of_range_are_left_out_of_the_answer():
