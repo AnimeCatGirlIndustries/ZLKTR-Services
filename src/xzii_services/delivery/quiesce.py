@@ -5,11 +5,11 @@ The supervisor, SSH and watchdog remain outside this group. Freeze holds childre
 once the supervisor places them here; cgroup.kill releases old descriptors. Only detached USB
 mounts may be unmounted here. This is not an application save or a NAND operation.
 """
-import shlex
 import time
 
 from xzii_services import unit
 from xzii_services.util.errors import Refused
+from xzii_services.util.render import shell
 
 GROUP = '/sys/fs/cgroup/rt'
 RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'devpts', 'cgroup2', 'debugfs', 'tracefs', 'configfs'}
@@ -26,7 +26,7 @@ def mounts():
 
 
 def frozen():
-    return unit.text(f'cat {GROUP}/cgroup.freeze 2>/dev/null || true') == '1' and 'frozen 1' in unit.text(f'cat {GROUP}/cgroup.events 2>/dev/null || true').splitlines()
+    return unit.text(shell('cat', f'{GROUP}/cgroup.freeze') + ' 2>/dev/null || true') == '1' and 'frozen 1' in unit.text(shell('cat', f'{GROUP}/cgroup.events') + ' 2>/dev/null || true').splitlines()
 
 
 def deck_held():
@@ -34,7 +34,7 @@ def deck_held():
     if not frozen():
         return False
     for pid in unit.text('pidof deck || true').split():
-        if not pid.isdecimal() or unit.text(f'cat /proc/{pid}/cgroup 2>/dev/null || true') != '0::/rt':
+        if not pid.isdecimal() or unit.text(shell('cat', f'/proc/{pid}/cgroup') + ' 2>/dev/null || true') != '0::/rt':
             return False
     return True
 
@@ -46,7 +46,7 @@ def plan():
         problems.append('disconnect all block storage before stopping the application for recovery')
     if unit.text('readlink /proc/1/exe') != '/sbin/supervisor':
         problems.append('this stop method requires the xzii supervisor')
-    if unit.text(f'test -w {GROUP}/cgroup.freeze -a -w {GROUP}/cgroup.kill && echo available || true') != 'available':
+    if unit.text(shell('test', '-w', f'{GROUP}/cgroup.freeze', '-a', '-w', f'{GROUP}/cgroup.kill') + ' && echo available || true') != 'available':
         problems.append('application cgroup freeze/kill controls are unavailable')
     for command in ('cat /proc/1/cgroup', 'cat /proc/self/cgroup'):
         group = unit.text(command)
@@ -68,15 +68,15 @@ def stop():
         raise Refused('; '.join(review['blockers']))
     changed = not frozen()
     try:
-        unit.run(f'echo 1 > {GROUP}/cgroup.freeze')
+        unit.run('echo 1 > ' + shell(f'{GROUP}/cgroup.freeze'))
         deadline = time.monotonic() + 5
         while not frozen():
             if time.monotonic() >= deadline:
                 raise Refused('application cgroup did not freeze')
             time.sleep(.1)
-        unit.run(f'echo 1 > {GROUP}/cgroup.kill')
+        unit.run('echo 1 > ' + shell(f'{GROUP}/cgroup.kill'))
         for path in review['detached_mounts']:
-            unit.run('umount ' + shlex.quote(path), timeout=10)
+            unit.run(shell('umount', path), timeout=10)
         # cgroup.kill delivers SIGKILL but does not wait for task exit/reaping.
         # A supervisor replacement also briefly changes cgroup.events while it
         # joins the frozen group. Wait for the required state, never bypass it.
@@ -96,4 +96,4 @@ def stop():
 
 def resume():
     """On a failed load, let the existing supervisor resume its normal restart policy."""
-    unit.run(f'echo 0 > {GROUP}/cgroup.freeze')
+    unit.run('echo 0 > ' + shell(f'{GROUP}/cgroup.freeze'))

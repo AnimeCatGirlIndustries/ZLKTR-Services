@@ -27,6 +27,7 @@ from xzii_services.delivery.device import partition
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
+from xzii_services.util.render import shell
 from xzii_services.util.store import store
 
 SIZE = 0x20000
@@ -88,7 +89,7 @@ def device():
 
 def read():
     """The environment's block as it is on the controller now."""
-    block = unit.run(f'nanddump --bb=padbad -l {SIZE} {device()[0]} 2>/dev/null', timeout=120)
+    block = unit.run(shell('nanddump', '--bb=padbad', '-l', SIZE, device()[0]) + ' 2>/dev/null', timeout=120)
     if len(block) != SIZE:
         raise unit.Unreachable(f'read {len(block)} bytes of the environment, not {SIZE}')
     return block
@@ -148,12 +149,12 @@ def write(block, say=print):
     eraser = eraser or staged['flash_erase']
     say(f'2. the new block is in the controller\'s RAM, checked; the erase is {eraser}')
     journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept), eraser=eraser)
-    unit.run(f'{eraser} -q {target} 0 1', timeout=60)
+    unit.run(shell(eraser, '-q', target, 0, 1), timeout=60)
     say('3. erased the environment\'s block')
-    unit.run(f'nandwrite -p {target} {staged["env.bin"]}', timeout=60)
+    unit.run(shell('nandwrite', '-p', target, staged['env.bin']), timeout=60)
     say('4. wrote the new block')
     after = read()
-    unit.run(f'rm -rf {STAGE}', check=False)
+    unit.run(shell('rm', '-rf', STAGE), check=False)
     if after != block:
         journal.record('bootenv write FAILED', read_back=sha256(after), saved=str(kept))
         raise Refused('the environment does NOT read back as written. Do not power the controller off. '

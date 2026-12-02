@@ -37,7 +37,7 @@ from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, progra
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import loader, package, payload
-from xzii_services.util import journal
+from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused
 from xzii_services.util.redact import redact
 
@@ -73,7 +73,7 @@ def lease_release(args):
 def lease_status(args):
     held = {args.resource: lease.state(args.resource)} if args.resource else lease.status()
     if args.json:
-        print(json.dumps(held, indent=2, sort_keys=True))
+        print(render.document(held), end='')
     else:
         for name, value in held.items():
             notes = value['holders'] if isinstance(value, dict) and 'holders' in value else [value] if value else []
@@ -113,7 +113,7 @@ def image_remove(args):
 def list_images(args):
     held = catalog.read()
     if args.json:
-        print(json.dumps(held, indent=2, sort_keys=True))
+        print(render.document(held), end='')
         return 0
     if not held['images']:
         print('no images')
@@ -189,7 +189,7 @@ def load(args):
         image, _ = payload.read(path)
     if args.plan:
         result = kexec.plan(image.data, stop_deck=args.stop_deck)
-        print(redact(json.dumps(result, indent=2)))
+        print(redact(render.document(result)), end='')
         return 0 if result['ready'] else 1
     with lease.taken('unit', f'load {image.image_id} by kexec'):
         kexec.load(image.data, stop_deck=args.stop_deck)
@@ -213,7 +213,7 @@ def kernel_slot(args):
     else:
         with lease.taken('unit', f'kernel slot {args.slot}: {args.verb} {args.package}'):
             result = slot.write(args.package, args.verb, args.slot)
-    print(redact(json.dumps(result, indent=2)))
+    print(redact(render.document(result)), end='')
     return 0
 
 
@@ -226,7 +226,7 @@ def flash_root(args):
     else:
         with lease.taken('unit', f'restore the flash root partition from {Path(args.before).name}'):
             result = {'restored': flashroot.restore(args.before)}
-    print(redact(json.dumps(result, indent=2)))
+    print(redact(render.document(result)), end='')
     return 0
 
 
@@ -236,10 +236,10 @@ def image_inspect(args):
         candidate /= 'manifest.json'
     if candidate.read_bytes().lstrip().startswith(b'{') and json.loads(candidate.read_text()).get('kind') == 'nand-boot':
         _, record = loader_image.read(candidate)
-        print(json.dumps(record, indent=2))
+        print(render.document(record), end='')
         return 0
     image, _ = payload.read(args.file)
-    print(json.dumps(image.record(), indent=2))
+    print(render.document(image.record()), end='')
     return 0
 
 
@@ -254,7 +254,7 @@ def loader_action(args):
     else:
         with lease.taken('unit', f'bootloader {args.verb}'):
             result = getattr(bootloader, args.verb)(args.package, mode=args.mode)
-    print(json.dumps(result, indent=2))
+    print(render.document(result), end='')
     return 0
 
 
@@ -265,7 +265,7 @@ def package_image(args):
         if not args.out:
             raise Refused('package requires --out DIRECTORY')
         result = package.package(args.spec, args.out, build=args.loader, fdtput=args.fdtput, epoch=args.epoch)
-    print(json.dumps(result, indent=2))
+    print(render.document(result), end='')
     return 0
 
 

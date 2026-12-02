@@ -7,6 +7,7 @@ from xzii_services.delivery import device, kexec, remote
 from xzii_services.image.nand import BOOT_SIZE, ENV_SIZE, ERASE, PAGE, RAW_PAGE
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
+from xzii_services.util.render import shell
 
 WRITER = 'mtd-block-write'
 WRITER_SECONDS = 120
@@ -28,7 +29,7 @@ def geometry(parts=INSTALLED):
     for name, size in parts:
         number = device.partition(name, table).number
         fields = 'name type size erasesize writesize oobsize bad_blocks flags'
-        lines = unit.text(f'for f in {fields}; do cat /sys/class/mtd/mtd{number}/$f || exit; done').splitlines()
+        lines = unit.text(f'for f in {fields}; do cat {shell(f"/sys/class/mtd/mtd{number}")}/$f || exit; done').splitlines()
         require(len(lines) == len(fields.split()), 'MTD geometry is incomplete')
         values = dict(zip(fields.split(), lines, strict=True))
         require(values['name'] == name and values['type'] == 'nand', 'MTD device/name/type differs')
@@ -43,14 +44,14 @@ def raw(label, size, offset=0):
     """`size` data bytes of the partition from `offset`, raw: each page's data then its OOB."""
     # BusyBox -o means include OOB; mtd-utils -o means OMIT it. Name the applet
     # explicitly so installing mtd-utils cannot silently change capture layout.
-    data = unit.run(f'busybox nanddump -n -o --bb=padbad -s {offset} -l {size} /dev/mtd{number(label)}ro', timeout=120)
+    data = unit.run(shell('busybox', 'nanddump', '-n', '-o', '--bb=padbad', '-s', offset, '-l', size, f'/dev/mtd{number(label)}ro'), timeout=120)
     require(len(data) == size // PAGE * RAW_PAGE, 'short raw NAND read')
     return data
 
 
 def ecc(label, size, offset=0):
     """`size` bytes of the partition from `offset`, read through ECC."""
-    return unit.run(f'busybox nanddump --bb=padbad -s {offset} -l {size} /dev/mtd{number(label)}ro', timeout=180)
+    return unit.run(shell('busybox', 'nanddump', '--bb=padbad', '-s', offset, '-l', size, f'/dev/mtd{number(label)}ro'), timeout=180)
 
 
 def ecc_digest(label, size):
@@ -62,20 +63,20 @@ def ecc_digest(label, size):
 def ecc_counts(label):
     """(uncorrectable, corrected bits) of the partition's own reads: mtdcore keeps a count per partition."""
     n = number(label)
-    failures, corrected = unit.text(f'cat /sys/class/mtd/mtd{n}/ecc_failures /sys/class/mtd/mtd{n}/corrected_bits').split()
+    failures, corrected = unit.text(shell('cat', f'/sys/class/mtd/mtd{n}/ecc_failures', f'/sys/class/mtd/mtd{n}/corrected_bits')).split()
     return int(failures), int(corrected)
 
 
 def writer_done(seconds=WRITER_SECONDS):
     """Wait until no block writer runs on the controller: a timed-out ssh leaves it running there."""
-    done = unit.text(f'i=0; while pidof {WRITER} >/dev/null; do [ $i -ge {seconds} ] && echo running && exit; '
+    done = unit.text(f'i=0; while pidof {shell(WRITER)} >/dev/null; do [ $i -ge {shell(seconds)} ] && echo running && exit; '
                      f'i=$((i + 1)); sleep 1; done; echo done', timeout=seconds + 30)
     require(done == 'done', f'{WRITER} is still running on the controller; read nothing and retry nothing until it exits')
 
 
 def write_block(label, offset, staged, after_sha256):
     """Write one staged erase block at `offset` of the partition with the bounded writer, and read it back raw."""
-    unit.run(f'/sbin/{WRITER} /dev/mtd{number(label)} {offset} {staged}', timeout=WRITER_SECONDS)
+    unit.run(shell(f'/sbin/{WRITER}', f'/dev/mtd{number(label)}', offset, staged), timeout=WRITER_SECONDS)
     require(sha256(raw(label, ERASE, offset)) == after_sha256, f'raw read-back differs at {offset:#x}')
 
 
@@ -88,6 +89,6 @@ def preflight(target, what):
     running = remote.target()
     require(running == target, f'the package is for {target}, the controller is {running}')
     info = geometry(CAPTURED)
-    require(unit.text(f'/sbin/{WRITER} --version') == f'{WRITER} v1', 'the bounded raw MTD writer is required')
+    require(unit.text(shell(f'/sbin/{WRITER}', '--version')) == f'{WRITER} v1', 'the bounded raw MTD writer is required')
     writer_done()
     return info

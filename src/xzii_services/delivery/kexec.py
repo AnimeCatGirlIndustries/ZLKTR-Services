@@ -16,6 +16,7 @@ from xzii_services.image import payload, words
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
+from xzii_services.util.render import shell
 
 STAGE = '/tmp/xs-load'
 SOURCE = f'{words.SOURCE}=kexec'
@@ -89,9 +90,9 @@ def load(image, say=print, *, stop_deck=False):
     files = dict(kernel=item.parts['kernel'], tree=item.parts['dtb'], cmdline=line.encode()) | (
         dict(root=item.parts['initrd']) if 'initrd' in item.parts else {})
     remote.stage(STAGE, files)
-    initrd = f' --initrd={STAGE}/root' if 'root' in files else ''
+    initrd = [f'--initrd={STAGE}/root'] if 'root' in files else []
     say('2. kernel, device tree and root are in the controller\'s RAM, checked by SHA-256')
-    unit.run(f'kexec -l {STAGE}/kernel --dtb={STAGE}/tree{initrd} --command-line="$(cat {STAGE}/cmdline)"', timeout=60)
+    unit.run(shell('kexec', '-l', f'{STAGE}/kernel', f'--dtb={STAGE}/tree', *initrd) + f' --command-line="$(cat {shell(STAGE + "/cmdline")})"', timeout=60)
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':
         raise Refused('kexec did not take the image; nothing was started')
     resume = False

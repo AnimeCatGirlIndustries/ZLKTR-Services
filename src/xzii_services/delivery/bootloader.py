@@ -11,7 +11,6 @@ environment as snapshotted; a resumed one only needs it unchanged while it runs.
 kernel slots are read before and after and must not change. Install and restore are the same operation on
 different packages.
 """
-import json
 from pathlib import Path
 
 from xzii_services import unit
@@ -19,9 +18,10 @@ from xzii_services.delivery import device, kexec, nand_io, remote
 from xzii_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, geometry, raw, writer_done
 from xzii_services.image import bootloader as image
 from xzii_services.image.nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, PAGE, RAW_PAGE
-from xzii_services.util import journal
+from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
+from xzii_services.util.render import shell
 from xzii_services.util.store import run_directory
 
 STAGE = '/tmp/xs-loader'
@@ -58,7 +58,7 @@ def capture(out):
         (out / f'{name}.raw').write_bytes(data)
     record = dict(geometry=info, layout='mainline GPMI raw data then OOB per page', repeated_reads_equal=True,
                   **{f'{name}_sha256': sha256(data) for name, data in reads.items()})
-    (out / 'capture.json').write_text(json.dumps(record, indent=2) + '\n')
+    render.write(out / 'capture.json', record)
     return record
 
 
@@ -92,7 +92,7 @@ def plan(path, operation=None):
     short = remote.scratch(2048)
     require(not short, short)
     for name, command in (('writer', 'mtd-block-write'), ('reboot', 'recovery-reboot')):
-        require(unit.text(f'sha256sum /sbin/{command}').split()[0] == manifest['tools_sha256'][name], f'{command} differs from qualified input')
+        require(unit.text(shell('sha256sum', f'/sbin/{command}')).split()[0] == manifest['tools_sha256'][name], f'{command} differs from qualified input')
     require('secondary' in unit.text('cat /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes').split(), 'secondary reboot mode unavailable')
     current, env = raw('boot', BOOT_SIZE), raw('env', ENV_SIZE)
     done, partial = position(current, files, steps)
@@ -120,7 +120,7 @@ def write(path, operation, say=print):
     require(sha256(current) == review['before_sha256'], 'NAND changed after preflight')
     (saved / 'boot-before.raw').write_bytes(current)
     (saved / 'env-before.raw').write_bytes(env_start)
-    (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    render.write(saved / 'manifest.json', manifest)
     # Stage and check every block before the first erase. No network dependency
     # is introduced between an erase and its program operation. An offset can
     # repeat (copy 1's FCBs: redirected, then returned), so a staged block is named by its step.
@@ -173,7 +173,7 @@ def write(path, operation, say=print):
             result |= dict(completed=completed, readback_error=str(late))
         if failure is not None:
             result['error'] = str(failure)
-        (saved / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+        render.write(saved / 'result.json', result)
     require(result['complete'] and result['protected_unchanged'], 'final NAND bytes differ: the boot partition, or a region that must not change')
     say(f'Loader copy {copy} and FCBs verified; the other copy, the remaining boot bytes, the environment and both kernel slots are byte-identical.')
     journal.record(f'loader {operation} written', copy=copy, after=result['after_sha256'], saved=str(saved))
@@ -186,7 +186,7 @@ def arm(path, *, mode='secondary'):
     require(mode in ('normal', 'secondary'), 'unknown restart mode')
     require(review['installed'], 'the package\'s loader copy must be written and fully verified before arming')
     require(unit.text('test -x /sbin/recovery-reboot && echo available') == 'available', 'named restart tool absent')
-    script = f'#!/bin/sh\nset -eu\nexec /sbin/recovery-reboot {mode}\n'.encode()
+    script = ('#!/bin/sh\nset -eu\n' + shell('exec', '/sbin/recovery-reboot', mode) + '\n').encode()
     remote.stage(STAGE, {'restart': script}, executable=('restart',))
     return dict(armed=True, mode=mode, script=f'{STAGE}/restart', selector_changed=False,
                 selection='applied by the named warm restart, not by arming', after_sha256=review['after_sha256'])
@@ -195,5 +195,5 @@ def arm(path, *, mode='secondary'):
 def restart(path, *, mode='secondary'):
     """Revalidate the installed package, then execute the armed named warm restart."""
     result = arm(path, mode=mode)
-    unit.run(f"nohup sh -c 'sleep 1; {STAGE}/restart' >/tmp/xs-loader/restart.log 2>&1 &")
+    unit.run(shell('nohup', 'sh', '-c', f'sleep 1; {STAGE}/restart') + f' >{shell(STAGE + "/restart.log")} 2>&1 &')
     return result | dict(restart_requested=True, selector_changed=mode == 'secondary')

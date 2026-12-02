@@ -21,6 +21,7 @@ from xzii_services.delivery import remote
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
+from xzii_services.util.render import shell
 
 DIRECTORY = '/tmp/xs-deck'
 BINARY = DIRECTORY + '/deck'
@@ -41,7 +42,7 @@ def running():
     pids = unit.text('pidof deck || true').split()
     if not pids:
         return None, None
-    return pids[0], unit.text(f'readlink /proc/{pids[0]}/exe || true')
+    return pids[0], unit.text(shell('readlink', f'/proc/{pids[0]}/exe') + ' || true')
 
 
 def restart(want, say):
@@ -49,7 +50,7 @@ def restart(want, say):
     pid, _ = running()
     started = time.monotonic()
     if pid:
-        unit.run(f'kill -TERM {pid}')
+        unit.run(shell('kill', '-TERM', pid))
     while time.monotonic() - started < START_SECONDS:
         time.sleep(1)
         now, binary = running()
@@ -76,8 +77,8 @@ def run(data, say=print):
     development()
     # the directory is kept: the running program's binary is in it
     new = remote.stage(DIRECTORY, {'deck.new': data}, clear=False, executable=('deck.new',))['deck.new']
-    unit.run(f'mv {new} {BINARY} && '
-             f'printf %s {BINARY} > {PATH_FILE}.new && mv {PATH_FILE}.new {PATH_FILE}')
+    unit.run(shell('mv', new, BINARY) + ' && ' + shell('printf', '%s', BINARY) + ' > ' + shell(PATH_FILE + '.new')
+             + ' && ' + shell('mv', PATH_FILE + '.new', PATH_FILE))
     say(f'1. the program is in the controller\'s RAM as {BINARY}, checked by SHA-256, and named in {PATH_FILE}')
     seconds = restart(BINARY, say)
     say(f'2. the deck program runs from {BINARY}, {seconds} s after it was asked to stop')
@@ -88,7 +89,7 @@ def run(data, say=print):
 def back(say=print):
     """The image's own program again."""
     development()
-    unit.run(f'rm -f {PATH_FILE} {BINARY}')
+    unit.run(shell('rm', '-f', PATH_FILE, BINARY))
     seconds = restart(IMAGE_PROGRAM, say)
     say(f'the deck program runs from {IMAGE_PROGRAM} again, {seconds} s after it was asked to stop')
     journal.record('deck program', binary=IMAGE_PROGRAM, seconds=seconds)

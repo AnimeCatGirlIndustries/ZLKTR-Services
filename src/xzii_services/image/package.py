@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import tomllib
 
+from xzii_services.util import render
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
 
@@ -74,20 +75,22 @@ def load_spec(path, contract):
 
 def fit_source(target, contract, names):
     """The FIT's source for the components `names` (kernel, dtb and, when the image has one, initrd)."""
-    images = []
-    for name, kind in [(n, k) for n, k in (('kernel', 'kernel'), ('initrd', 'ramdisk'), ('dtb', 'flat_dt')) if n in names]:
+    images = {}
+    for name, kind in (('kernel', 'kernel'), ('initrd', 'ramdisk'), ('dtb', 'flat_dt')):
+        if name not in names:
+            continue
         address = loader.region(contract, REGIONS[name])[0]
-        extra = 'os = "linux";' if name != 'dtb' else ''
+        image = {'description': f'XZ {target} {name}', 'data': render.Incbin(f'{name}.bin'), 'type': kind, 'arch': 'arm',
+                 'compression': 'none', 'load': address}
+        if name != 'dtb':
+            image['os'] = 'linux'
         if name == 'kernel':
-            extra += f' entry = <{address:#x}>;'
-        images.append(f'''{name} {{ description = "XZ {target} {name}";
-            data = /incbin/("{name}.bin"); type = "{kind}"; arch = "arm";
-            compression = "none"; load = <{address:#x}>; {extra}
-            hash-1 {{ algo = "sha256"; }}; }};''')
-    config, ramdisk = contract['boot']['fit_config'], 'ramdisk = "initrd"; ' if 'initrd' in names else ''
-    return '/dts-v1/;\n/ { description = "XDJ-XZ"; #address-cells = <1>; images {\n' + '\n'.join(images) + f'''
-    }}; configurations {{ default = "{config}"; {config} {{ kernel = "kernel"; {ramdisk}fdt = "dtb"; }}; }}; }};
-'''
+            image['entry'] = address
+        images[name] = image | {'hash-1': {'algo': 'sha256'}}
+    config = contract['boot']['fit_config']
+    chosen = {'kernel': 'kernel'} | ({'ramdisk': 'initrd'} if 'initrd' in names else {}) | {'fdt': 'dtb'}
+    return render.its({'description': 'XDJ-XZ', '#address-cells': 1, 'images': images,
+                       'configurations': {'default': config, config: chosen}})
 
 
 def package(spec, out, *, build, fdtput='fdtput', epoch=0):
@@ -129,7 +132,7 @@ def package(spec, out, *, build, fdtput='fdtput', epoch=0):
                         image=dict(file=filename, bytes=len(admitted.data), sha256=sha256(admitted.data),
                                    load=address, configuration=config,
                                    components=admitted.components))
-        (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        render.write(stage / 'manifest.json', manifest)
         files = [filename, 'manifest.json', 'boot.its']
         for name in files:
             (stage / name).replace(out / name)

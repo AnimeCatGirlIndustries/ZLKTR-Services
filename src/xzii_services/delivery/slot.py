@@ -21,7 +21,7 @@ from pathlib import Path
 from xzii_services.delivery import device, nand_io, remote
 from xzii_services.delivery.nand_io import CAPTURED, SLOT_SIZE, ecc, ecc_counts, ecc_digest, raw, writer_done
 from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
-from xzii_services.util import journal
+from xzii_services.util import journal, render
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
 from xzii_services.util.store import run_directory
@@ -139,7 +139,7 @@ def write(path, operation, letter=None, say=print):
     remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
     require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
     (saved / f'{name}-before.raw').write_bytes(current)
-    (saved / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    render.write(saved / 'manifest.json', manifest)
     staged = remote.stage(STAGE, {f"block-{step['offset']:x}.raw": block(files['after'], step['offset']) for step in review['remaining']})
     journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
     completed, failure, result = [], None, {}
@@ -171,7 +171,7 @@ def write(path, operation, letter=None, say=print):
             result |= dict(completed=completed, readback_error=str(late))
         if failure is not None:
             result['error'] = str(failure)
-        (saved / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+        render.write(saved / 'result.json', result)
     require(result['complete'] and result['protected_unchanged'], f'final bytes differ: {name}, or a region that must not change')
     journal.record(f'slot {operation} written', partition=name, after=result['after_sha256'], saved=str(saved))
     return dict(written=True, partition=name, saved=str(saved), **result)

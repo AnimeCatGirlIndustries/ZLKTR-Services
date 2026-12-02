@@ -24,7 +24,7 @@ import re
 import shutil
 import time
 
-from xzii_services.util import journal
+from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256, sha256_file
 from xzii_services.util.store import store, who
@@ -68,7 +68,7 @@ def _change():
         catalog = read()
         yield catalog
         new = root / (FILE + '.new')
-        new.write_text(json.dumps(catalog, indent=2, sort_keys=True) + '\n')
+        new.write_text(render.document(catalog))
         os.replace(new, root / FILE)
     finally:
         os.close(lock)
@@ -216,6 +216,6 @@ def export(directory):
     manifest = dict(schema=1, kind='tftp-tree', names=names,
                     catalog_sha256=sha256(catalog_file.read_bytes()) if catalog_file.is_file() else None)
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    render.write(directory / 'manifest.json', manifest)
     journal.record('export tftp', directory=str(directory), names={boot: entry['image'] for boot, entry in names.items()})
     return manifest

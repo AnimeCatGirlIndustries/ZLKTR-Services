@@ -5,6 +5,7 @@ import hashlib
 
 from xzii_services import unit
 from xzii_services.util.errors import Refused, require
+from xzii_services.util.render import shell
 
 EMULATOR_MODEL = '(QEMU xdj-xz)'
 # A file on the controller is checked by sha256sum, or by md5sum where that is all it has (the factory's BusyBox)
@@ -35,7 +36,7 @@ def scratch(need_kib=0):
 
 def holds(path, data):
     """Whether the file at `path` on the controller holds exactly `data`."""
-    found = unit.text(f'sha256sum {path} 2>/dev/null || md5sum {path}').split()
+    found = unit.text(shell('sha256sum', path) + ' 2>/dev/null || ' + shell('md5sum', path)).split()
     check = CHECKS.get(len(found[0])) if found else None
     if check is None:
         raise Refused('the controller has neither sha256sum nor md5sum: what arrives there cannot be checked')
@@ -45,13 +46,13 @@ def holds(path, data):
 def stage(directory, files, *, clear=True, executable=()):
     """Put {name: bytes} in `directory` on the controller, each checked there, before anything uses one; the names in
     `executable` are made executable. `clear` empties the directory first. Returns {name: path}."""
-    unit.run(f'rm -rf {directory} && mkdir -m 700 {directory}' if clear else f'mkdir -p -m 700 {directory}')
+    unit.run(shell('rm', '-rf', directory) + ' && ' + shell('mkdir', '-m', 700, directory) if clear else shell('mkdir', '-p', '-m', 700, directory))
     paths = {}
     for name, data in files.items():
         path = paths[name] = f'{directory}/{name}'
-        unit.run(f'cat > {path}', data, timeout=60 + len(data) // BYTES_PER_SECOND)
+        unit.run('cat > ' + shell(path), data, timeout=60 + len(data) // BYTES_PER_SECOND)
         if not holds(path, data):
             raise unit.Unreachable(f'{name} arrived on the controller with other bytes; nothing was changed')
         if name in executable:
-            unit.run(f'chmod 755 {path}')
+            unit.run(shell('chmod', 755, path))
     return paths

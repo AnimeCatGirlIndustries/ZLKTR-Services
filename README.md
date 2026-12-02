@@ -61,6 +61,7 @@ Every verb exits with one of these, whichever part of `xs` stopped it:
 | Partitions | `src/xzii_services/delivery/device.py` | The NAND partitions by label: the running kernel's table, where each starts from its own tree, and the table an image's tree declares; a writer refuses when they differ in what it touches. |
 | NAND I/O | `src/xzii_services/delivery/nand_io.py` | The loader and slot writers' partitions, geometry, raw and ECC reads, the bounded block writer and their preflight. |
 | Leases | `src/xzii_services/lease.py` | One holder at a time for the controller, the emulator, a kernel build. |
+| Rendering | `src/xzii_services/util/render.py` | The one way text for another program is written: JSON documents, shell words for the controller (every value quoted), device-tree source for mkimage. |
 | Journal | `src/xzii_services/util/journal.py` | One line of JSON for everything `xs` did or refused: `store/journal.jsonl`. |
 | Stock 3.0 images | `stock/` | The stock and capture builds of the vendor's 3.0 kernel. |
 | Capture tools | `tools/stock_capture.py`, `tools/stock_screen.py` | Bus captures from the stock program; the stock screen as a PNG. |
