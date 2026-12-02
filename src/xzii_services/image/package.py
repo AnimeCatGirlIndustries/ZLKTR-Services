@@ -13,7 +13,7 @@ import tomllib
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
 
-from . import fdt, loader, payload, zimage
+from . import fdt, loader, payload, words, zimage
 
 # Where each FIT component is loaded: the loader contract's region for it
 REGIONS = dict(kernel='kernel', dtb='fdt', initrd='ramdisk')
@@ -26,10 +26,10 @@ def load_spec(path, contract):
     require('format' not in data, 'every package is a FIT: remove format from the spec')
     require(set(data) == {'schema', 'profile', 'target', 'kernel_release', 'inputs', 'provenance'}, 'unknown/missing package spec keys')
     require(data['schema'] == 2 and data['target'] in ('emulator', 'hardware'), 'unsupported package schema/target')
-    require(data['profile'] in ('recovery', 'utility', 'release', 'diagnostic', 'stock'), 'unknown profile')
+    require(data['profile'] in words.PROFILES, 'unknown profile')
     require(isinstance(data['provenance'], str) and data['provenance'], 'describe input build provenance')
     require(isinstance(data['kernel_release'], str) and re.fullmatch('[A-Za-z0-9_.+-]+', data['kernel_release']), 'invalid kernel release')
-    require(set(data['inputs']) == {'kernel', 'dtb', 'initrd', 'system_map'}, 'spec needs kernel, dtb, initrd and system_map')
+    require(set(data['inputs']) - {'initrd'} == {'kernel', 'dtb', 'system_map'}, 'spec needs kernel, dtb and system_map, and an initrd when the tree starts from one')
     artifacts, records = {}, {}
     for name, record in data['inputs'].items():
         require(set(record) == {'path', 'sha256'}, f'invalid input fields: {name}')
@@ -50,16 +50,13 @@ def load_spec(path, contract):
     require(emu == (data['target'] == 'emulator'), 'DTB target disagrees with spec')
     # The command line is the tree's own; the same rules hold for it as for any image.
     bootargs = tree.string('/chosen', 'bootargs')
-    words = payload.boot_words(bootargs)
-    require(not any(w.startswith(('xzii.image=', 'xzii.source=')) for w in words), 'identity and delivery source are assigned by packaging/delivery, not the tree')
-    require(('emu' in words) == (data['target'] == 'emulator'), "the tree's emu word disagrees with the target")
-    require(('recovery' in words) == (data['profile'] == 'recovery'), "the tree's recovery word disagrees with the profile")
-    require(('dev' in words) == (data['profile'] in ('utility', 'diagnostic')), "the tree's dev word disagrees with the profile")
-    require(('rdinit=/bin/sh' in words) == (data['profile'] == 'diagnostic'), 'the diagnostic profile needs a tree with rdinit=/bin/sh')
-    require((payload.STOCK in words) == (data['profile'] == 'stock'), f"the tree's {payload.STOCK} word disagrees with the profile")
-    if data['profile'] != 'diagnostic':
-        require('rdinit=/init' in words, 'normal profiles need a tree with rdinit=/init')
-    require(artifacts['initrd'].read_bytes().startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
+    line = words.split(bootargs)
+    words.tree_line(line)
+    require(words.target(line) == data['target'], "the tree's emu word disagrees with the target")
+    require(words.profile(line) == data['profile'], f"the tree's line is a {words.profile(line)} image's, not {data['profile']}")
+    require(words.initramfs(line) == ('initrd' in artifacts), 'an initrd is given exactly when the tree starts from one (rdinit=)')
+    require('initrd' not in artifacts or artifacts['initrd'].read_bytes().startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
+    require('initrd' in artifacts or contract['boot']['ramdisk'] == 'optional', 'this loader build boots no FIT without an initramfs')
     # Identity covers content AND boot policy; it is computed before inserting itself in the DTB.
     identity = {key: data[key] for key in ('profile', 'target', 'kernel_release')} | {'bootargs': bootargs}
     identity['inputs'] = {key: value['sha256'] for key, value in records.items()}
@@ -68,16 +65,17 @@ def load_spec(path, contract):
     require(memory <= loader.region(contract, 'unpack')[1], 'kernel including BSS exceeds its reservation')
     unpacked, bss, _ = zimage.sizes(kernel)
     require(unpacked + bss == memory, 'System.map does not match the zImage memory size')
-    args = bootargs + ' xzii.image=' + image_id
+    args = bootargs + f' {words.IMAGE}=' + image_id
     return artifacts, dict(spec=str(path), spec_sha256=sha256(path.read_bytes()), target=data['target'],
                           profile=data['profile'], image_id=image_id, bootargs=args,
                           kernel_release=data['kernel_release'], provenance=data['provenance'],
                           kernel_memory_bytes=memory, artifacts=records)
 
 
-def fit_source(target, contract):
+def fit_source(target, contract, names):
+    """The FIT's source for the components `names` (kernel, dtb and, when the image has one, initrd)."""
     images = []
-    for name, kind in [('kernel', 'kernel'), ('initrd', 'ramdisk'), ('dtb', 'flat_dt')]:
+    for name, kind in [(n, k) for n, k in (('kernel', 'kernel'), ('initrd', 'ramdisk'), ('dtb', 'flat_dt')) if n in names]:
         address = loader.region(contract, REGIONS[name])[0]
         extra = 'os = "linux";' if name != 'dtb' else ''
         if name == 'kernel':
@@ -86,9 +84,9 @@ def fit_source(target, contract):
             data = /incbin/("{name}.bin"); type = "{kind}"; arch = "arm";
             compression = "none"; load = <{address:#x}>; {extra}
             hash-1 {{ algo = "sha256"; }}; }};''')
-    config = contract['boot']['fit_config']
+    config, ramdisk = contract['boot']['fit_config'], 'ramdisk = "initrd"; ' if 'initrd' in names else ''
     return '/dts-v1/;\n/ { description = "XDJ-XZ"; #address-cells = <1>; images {\n' + '\n'.join(images) + f'''
-    }}; configurations {{ default = "{config}"; {config} {{ kernel = "kernel"; ramdisk = "initrd"; fdt = "dtb"; }}; }}; }};
+    }}; configurations {{ default = "{config}"; {config} {{ kernel = "kernel"; {ramdisk}fdt = "dtb"; }}; }}; }};
 '''
 
 
@@ -105,12 +103,13 @@ def package(spec, out, *, build, fdtput='fdtput', epoch=0):
     env = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch), PATH=str(Path(tools['dtc']).parent) + os.pathsep + os.environ.get('PATH', ''))
     with tempfile.TemporaryDirectory(prefix='.package-', dir=out) as temporary:
         stage = Path(temporary)
-        for name in ('kernel', 'dtb', 'initrd'):
+        names = [name for name in ('kernel', 'dtb', 'initrd') if name in artifacts]
+        for name in names:
             contents = artifacts[name].read_bytes()
             require(sha256(contents) == inputs['artifacts'][name]['sha256'], f'input changed: {name}')
             (stage / f'{name}.bin').write_bytes(contents)
         subprocess.run([tools['fdtput'], '-t', 's', str(stage / 'dtb.bin'), '/chosen', 'bootargs', inputs['bootargs']], check=True, capture_output=True)
-        (stage / 'boot.its').write_text(fit_source(inputs['target'], contract))
+        (stage / 'boot.its').write_text(fit_source(inputs['target'], contract, names))
         for name in ('boot.itb', 'repeat.itb'):
             subprocess.run([tools['mkimage'], '-f', 'boot.its', name], cwd=stage, env=env, check=True, capture_output=True)
         require((stage / 'boot.itb').read_bytes() == (stage / 'repeat.itb').read_bytes(), 'FIT generation is not reproducible')

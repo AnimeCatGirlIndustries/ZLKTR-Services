@@ -4,34 +4,12 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
-import re
 import struct
 
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
 
-from . import fdt, zimage
-
-# The word a stock 3.0 image's tree marks itself with (stock/carrier.dts). It has a value: a bare word
-# would be handed to the stock init as an argument.
-STOCK = 'xzii.profile=stock'
-
-
-
-def boot_words(text):
-    require(isinstance(text, str) and re.fullmatch(r'[a-zA-Z0-9_=/,.:+ -]+', text), 'bootargs must be literal words')
-    words = text.split()
-    keys = [w.partition('=')[0] for w in words]
-    require(len(set(keys)) == len(keys), 'duplicate boot argument')
-    require(any(w.startswith('console=') for w in words) and any(w.startswith('rdinit=') for w in words),
-            'payload must specify console and rdinit')
-    # The kernel passes each bare word (no "=", not a kernel parameter) to init as an argument, and rdinit= or
-    # init= discards those before it: a bare word after one is what init is started with (`/bin/sh dev`).
-    first = next(i for i, w in enumerate(words) if w.startswith(('rdinit=', 'init=')))
-    late = [w for w in words[first + 1:] if '=' not in w]
-    require(not late, f'bare words after {words[first].split("=")[0]}= would be passed to init as its arguments: '
-                      f'{" ".join(late)}; put them before it')
-    return words
+from . import fdt, words, zimage
 
 
 @dataclass
@@ -59,6 +37,8 @@ def inspect(data):
     config = '/configurations/' + config
     parts = {}
     for role, prop, kind in [('kernel', 'kernel', 'kernel'), ('dtb', 'fdt', 'flat_dt'), ('initrd', 'ramdisk', 'ramdisk')]:
+        if role == 'initrd' and (config, prop) not in tree.props:
+            continue                # an image that mounts its root from a device has no initramfs
         name = tree.string(config, prop)
         require('/' not in name, 'invalid FIT image name')
         node = '/images/' + name
@@ -82,18 +62,15 @@ def inspect(data):
     require(len(kernel) >= 48 and struct.unpack_from('<I', kernel, 0x24)[0] == zimage.MAGIC, 'expected ARM zImage')
     start, end = struct.unpack_from('<2I', kernel, 0x28)
     require(end - start == len(kernel), 'zImage size mismatch')
-    require(parts['initrd'].startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
+    require('initrd' not in parts or parts['initrd'].startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
     board = fdt.Tree(parts['dtb'])
     require('pioneerdj,xdj-xz' in board.strings('/', 'compatible'), 'payload is not for XDJ-XZ')
     args = board.string('/chosen', 'bootargs')
-    words = boot_words(args)
+    line = words.split(args)
     target = 'emulator' if any(b'virtio,mmio\0' in board.get(n, p) for n, p in board.props if p == 'compatible') else 'hardware'
-    require(('emu' in words) == (target == 'emulator'), 'DTB and bootargs targets differ')
-    profile = ('stock' if STOCK in words else 'diagnostic' if 'rdinit=/bin/sh' in words else 'recovery' if 'recovery' in words
-               else 'utility' if 'dev' in words else 'release')
-    ids = [w.partition('=')[2] for w in words if w.startswith('xzii.image=')]
-    require(len(ids) == 1 and re.fullmatch('[0-9a-f]{12,64}', ids[0]), 'payload needs one xzii.image identity')
-    return Payload(data, parts, components, args, target, profile, ids[0])
+    require(words.target(line) == target, 'DTB and bootargs targets differ')
+    require(words.initramfs(line) == ('initrd' in parts), 'the command line and the FIT disagree about an initramfs')
+    return Payload(data, parts, components, args, target, words.profile(line), words.identity(line))
 
 
 def read(path):

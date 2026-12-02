@@ -43,17 +43,19 @@ fields and ambiguous command lines:
 | `target` | `hardware` or `emulator`; must agree with the DTB and `emu` word |
 | `kernel_release` | Expected Linux release; emulator acceptance checks it |
 | `provenance` | Producer revision, changes and build evidence |
-| `inputs.kernel`, `.dtb`, `.initrd`, `.system_map` | Each has `path` relative to the spec and an exact `sha256`. The map bounds the kernel from the lower of `_text` and `_stext` to `_end`, and that must be the memory the zImage's size table states |
+| `inputs.kernel`, `.dtb`, `.system_map`, and `.initrd` when the tree starts from one | Each has `path` relative to the spec and an exact `sha256`. The map bounds the kernel from the lower of `_text` and `_stext` to `_end`, and that must be the memory the zImage's size table states |
 
 The command line has one home: the input tree's `/chosen/bootargs`, as the kernel project builds it.
-A spec that still names `bootargs` is refused. The tree's words must be literal, with `console` and
-`rdinit`, and no shell syntax, duplicate keys, image identity or delivery source.
-`recovery` requires the `recovery` word and `/init`; `utility` requires `dev` and
-`/init`; `release` uses `/init` without either word. `diagnostic` uses the utility
-root with `dev` and `rdinit=/bin/sh`. `stock` requires `xzii.profile=stock` (a word with a value: a bare
-word would reach the stock init as an argument), `/init`, and none of the supervisor's words. The emulator
-additionally requires `emu`.
-The supervisor reads these words from `/proc/cmdline`.
+A spec that still names `bootargs` is refused. One set of rules, `image/words.py`, reads the line for
+packaging, admission and kexec alike. The words must be literal, with a `console`, and no shell syntax,
+duplicate keys, image identity or delivery source. The line starts the image one of two ways: `rdinit=/init`
+from an initramfs (the spec then gives an `initrd`), or `init=` with `root=` from a root device and no
+initramfs: a release from flash (`ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait
+init=/sbin/supervisor`), for a loader whose contract boots a FIT without one. The profile is what the words
+say, and the spec's must match: `recovery` has the `recovery` word, `utility` has `dev`, `release` has
+neither, `diagnostic` has `dev` and `rdinit=/bin/sh`, and `stock` has `xzii.profile=stock` (a word with a
+value: a bare word would reach the stock init as an argument). A line marking more than one of these is
+refused. The emulator's has `emu`. The supervisor reads these words from `/proc/cmdline`.
 
 Identity covers the input hashes (the tree's command line with them), target, profile and release.
 Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
@@ -69,8 +71,8 @@ packager hashes. Its referenced image must be inside the package directory.
 Reading a manifest rechecks the image and compares its claims with its contents.
 A renamed image remains recognizable from its contents, never its filename.
 
-FIT contains inline ARM/Linux zImage, gzip initramfs and DTB components with
-SHA-256 hashes. The default configuration selects all three; external data,
+FIT contains inline ARM/Linux zImage and DTB components, and a gzip initramfs when the line starts from
+one, with SHA-256 hashes. The default configuration selects them all; external data,
 unsupported compression/hash types, invalid references, missing hashes and
 corruption are refused. These hashes detect damage; signed boot is not enabled.
 The FIT is made for one loader build, named by its directory (`--loader`: a published build,

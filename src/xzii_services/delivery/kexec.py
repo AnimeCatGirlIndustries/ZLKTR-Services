@@ -12,13 +12,13 @@ import time
 
 from xzii_services import unit
 from xzii_services.delivery import quiesce, remote
-from xzii_services.image import payload
+from xzii_services.image import payload, words
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
 
 STAGE = '/tmp/xs-load'
-IMAGE_WORD, SOURCE = 'xzii.image=', 'xzii.source=kexec'
+SOURCE = f'{words.SOURCE}=kexec'
 # The Ethernet address a new image is told: the one the running interface has, which the loader gave it.
 # The modern kernels take it from their tree; the stock 3.0 shim turns this word into fec_mac=.
 ADDRESS_WORD = 'xzii.utility.mac='
@@ -26,16 +26,13 @@ ADDRESS = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
 START_SECONDS = 180
 
 
-def key(word):
-    return word.partition('=')[0]
-
 
 def command_line(tree_words, address):
     """The target owns its policy; nothing of the running line crosses. Delivery adds the unit's Ethernet
     address (unless the tree names one) and the source."""
-    own = {key(word) for word in tree_words}
-    told = [ADDRESS_WORD + address] if address and key(ADDRESS_WORD) not in own else []
-    return ' '.join([word for word in tree_words if key(word) != 'xzii.source'] + told + [SOURCE])
+    own = {words.key(word) for word in tree_words}
+    told = [ADDRESS_WORD + address] if address and words.key(ADDRESS_WORD) not in own else []
+    return ' '.join([word for word in tree_words if words.key(word) != words.SOURCE] + told + [SOURCE])
 
 
 def address():
@@ -87,12 +84,14 @@ def load(image, say=print, *, stop_deck=False):
     review = plan(image, stop_deck=stop_deck)
     if not review['ready']:
         raise Refused('; '.join(review['blockers']))
-    kernel, tree, root = (item.parts[name] for name in ('kernel', 'dtb', 'initrd'))
     wanted, boot_before, line = item.image_id, review['boot_before'], review['command_line']
     say(f'1. the controller can load an image; this one is {wanted}')
-    remote.stage(STAGE, dict(kernel=kernel, tree=tree, root=root, cmdline=line.encode()))
+    files = dict(kernel=item.parts['kernel'], tree=item.parts['dtb'], cmdline=line.encode()) | (
+        dict(root=item.parts['initrd']) if 'initrd' in item.parts else {})
+    remote.stage(STAGE, files)
+    initrd = f' --initrd={STAGE}/root' if 'root' in files else ''
     say('2. kernel, device tree and root are in the controller\'s RAM, checked by SHA-256')
-    unit.run(f'kexec -l {STAGE}/kernel --dtb={STAGE}/tree --initrd={STAGE}/root --command-line="$(cat {STAGE}/cmdline)"', timeout=60)
+    unit.run(f'kexec -l {STAGE}/kernel --dtb={STAGE}/tree{initrd} --command-line="$(cat {STAGE}/cmdline)"', timeout=60)
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':
         raise Refused('kexec did not take the image; nothing was started')
     resume = False
@@ -124,7 +123,7 @@ def load(image, say=print, *, stop_deck=False):
         except unit.Unreachable:
             continue
         boot_id, _, now = answer.partition('\n')
-        if boot_id.strip() != boot_before and IMAGE_WORD + wanted in now.split() and SOURCE in now.split():
+        if boot_id.strip() != boot_before and f'{words.IMAGE}={wanted}' in now.split() and SOURCE in now.split():
             seconds = round(time.monotonic() - started)
             say(f'5. {wanted} answers by name, {seconds} s after the start, at an address it took by DHCP')
             journal.record('loaded', image=wanted, seconds=seconds)

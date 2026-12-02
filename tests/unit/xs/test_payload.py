@@ -7,7 +7,7 @@ import pytest
 from test_zimage import zimage
 
 from xzii_services.delivery import kexec
-from xzii_services.image import fdt, package, payload
+from xzii_services.image import fdt, package, payload, words
 from xzii_services.image.zimage import memory
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
@@ -18,10 +18,12 @@ STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
 STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
 
 
-def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP):
+def spec_at(path, args='console=ttymxc0,115200 recovery rdinit=/init', profile='recovery', system_map=MODERN_MAP, initrd=True):
     source = '/dts-v1/; / { compatible = "pioneerdj,xdj-xz", "fsl,imx6q"; chosen { bootargs = "' + args + '"; }; };'
     dtb = subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb'], input=source.encode(), capture_output=True, check=True).stdout
     parts = dict(kernel=zimage(), dtb=dtb, initrd=b'\x1f\x8b\x08' + bytes(40), system_map=system_map)
+    if not initrd:
+        del parts['initrd']
     text = f'schema = 2\nprofile = "{profile}"\ntarget = "hardware"\nkernel_release = "7.3.4"\nprovenance = "synthetic bounded inputs"\n'
     for name, data in parts.items():
         (path / (name + '.bin')).write_bytes(data)
@@ -267,8 +269,57 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
 
 
 def test_words_with_a_value_may_follow_rdinit_but_bare_words_may_not():
-    assert payload.boot_words('console=ttymxc0,115200 dev rdinit=/bin/sh loglevel=7')
+    assert words.split('console=ttymxc0,115200 dev rdinit=/bin/sh loglevel=7')
     with pytest.raises(ValueError, match='passed to init'):
-        payload.boot_words('console=ttymxc0,115200 rdinit=/bin/sh dev')
+        words.split('console=ttymxc0,115200 rdinit=/bin/sh dev')
     with pytest.raises(ValueError, match='passed to init'):
-        payload.boot_words('console=ttymxc0,115200 init=/sbin/init rdinit=/init emu')
+        words.split('console=ttymxc0,115200 init=/sbin/init rdinit=/init emu')
+
+
+RELEASE_ARGS = 'console=ttymxc0,115200 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor'
+
+
+def test_a_release_from_flash_is_a_fit_without_an_initramfs(tmp_path, loader, loader_build, contract):
+    """Its tree mounts ubi0:system and starts the supervisor: kernel and tree only, for a loader that boots that."""
+    spec = spec_at(tmp_path, args=RELEASE_ARGS, profile='release', initrd=False)
+    record = package.package(spec, tmp_path / 'out', build=loader)
+    item, _ = payload.read(tmp_path / 'out')
+    assert item.profile == 'release' and set(item.parts) == {'kernel', 'dtb'} and 'initrd' not in record['image']['components']
+    contract['boot']['ramdisk'] = 'required'
+    with pytest.raises(Refused, match='boots no FIT without an initramfs'):
+        package.package(spec, tmp_path / 'other', build=loader_build(tmp_path / 'b2', contract))
+
+
+@pytest.mark.parametrize('args, initrd, why', [
+    (RELEASE_ARGS, True, 'an initrd is given exactly when the tree starts from one'),
+    ('console=ttymxc0,115200 recovery rdinit=/init', False, 'an initrd is given exactly when the tree starts from one'),
+    ('console=ttymxc0,115200 init=/sbin/supervisor', False, 'starts nothing'),
+    ('console=ttymxc0,115200 root=ubi0:system rdinit=/init', True, 'both an initramfs'),
+])
+def test_an_initramfs_is_there_exactly_when_the_line_starts_from_one(tmp_path, contract, args, initrd, why):
+    with pytest.raises(Refused, match=why):
+        package.load_spec(spec_at(tmp_path, args=args, profile='release' if 'recovery' not in args else 'recovery', initrd=initrd), contract)
+
+
+@pytest.mark.parametrize('release', [False, True])
+def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monkeypatch, loader, release):
+    spec = spec_at(tmp_path, args=RELEASE_ARGS, profile='release', initrd=False) if release else spec_at(tmp_path)
+    package.package(spec, tmp_path / 'out', build=loader)
+    item, _ = payload.read(tmp_path / 'out')
+    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
+    commands, sent = [], {}
+    def run(command, data=None, **kwargs):
+        commands.append(command)
+        if data is not None:
+            sent[command.split('/')[-1]] = data
+    def text(command, **kwargs):
+        if command.startswith('sha256sum '):
+            return sha256(sent[command.split()[1].split('/')[-1]]) + ' file'
+        return '1'
+    monkeypatch.setattr(kexec.unit, 'run', run)
+    monkeypatch.setattr(kexec.unit, 'text', text)
+    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['stop here'])
+    with pytest.raises(Refused, match='stop here'):
+        kexec.load(item.data, say=lambda text: None)
+    loaded = next(command for command in commands if command.startswith('kexec -l '))
+    assert ('--initrd=' in loaded) == (not release) and ('root' in sent) == (not release)
