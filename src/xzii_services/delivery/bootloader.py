@@ -13,11 +13,11 @@ different packages.
 """
 from pathlib import Path
 
-from xzii_services import unit
+from xzii_services import catalog, unit
 from xzii_services.delivery import device, kexec, nand_io, remote
 from xzii_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, geometry, raw, writer_done
 from xzii_services.image import bootloader as image
-from xzii_services.image.nand import BOOT_SIZE, COPY_SIZE, COPY_STARTS, ENV_SIZE, PAGE, RAW_PAGE
+from xzii_services.image import loader
 from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
@@ -25,10 +25,6 @@ from xzii_services.util.render import shell
 from xzii_services.util.store import run_directory
 
 STAGE = '/tmp/xs-loader'
-
-
-
-
 
 
 def reads(offset, size, expected=None):
@@ -40,18 +36,14 @@ def reads(offset, size, expected=None):
     return len(data) == size and ecc_counts('boot')[0] == failures and (expected is None or data == expected)
 
 
-
-
-
-
 def capture(out):
     out = Path(out)
     require(not out.exists(), 'capture directory already exists')
-    info = geometry(CAPTURED)
+    g, info = nand_io.running(CAPTURED)
     reads = {}
-    for name, size in CAPTURED:
-        first = raw(name, size)
-        require(first == raw(name, size), f'repeated reads of {name} differ')
+    for name in CAPTURED:
+        first = raw(g, name, g.sizes[name])
+        require(first == raw(g, name, g.sizes[name]), f'repeated reads of {name} differ')
         reads[name] = first
     out.mkdir(parents=True)
     for name, data in reads.items():
@@ -62,61 +54,64 @@ def capture(out):
     return record
 
 
-def position(current, files, steps):
+def position(g, current, files, steps):
     """(steps done, whether the next step's block is partial): where the partition is in the package's steps.
     It must equal the image after some number of steps, or differ from one only in the next step's block."""
-    require(len(current) == image.RAW_BOOT, 'boot raw length differs')
-    images = image.states(files, steps)
+    require(len(current) == g.raw(g.sizes['boot']), 'boot raw length differs')
+    images = image.states(g, files, steps)
     for done in range(len(steps), -1, -1):
         if current == images[done]:
             return done, False
     for done, step in enumerate(steps):
-        at = step['offset'] // PAGE * RAW_PAGE
-        if current[:at] == images[done][:at] and current[at + image.RAW_BLOCK:] == images[done][at + image.RAW_BLOCK:]:
+        at = g.raw(step['offset'])
+        if current[:at] == images[done][:at] and current[at + g.raw_block:] == images[done][at + g.raw_block:]:
             return done, True
     raise Refused('the boot partition is at none of the package\'s steps: bytes differ outside the next step\'s block')
 
 
-def protected():
+def protected(g):
     """{name: sha256} of what a loader write must not change: the environment and both kernel slots, read
     through ECC (a factory copy's marginal cells can change raw bits between reads)."""
-    return {name: ecc_digest(name, size) for name, size in CAPTURED if name != 'boot'}
+    return {name: ecc_digest(name, g.sizes[name]) for name in CAPTURED if name != 'boot'}
 
 
 def plan(path, operation=None):
     """Read-only admission on the controller: where the partition is in the package's steps, what is left."""
-    files, manifest = image.read(path, operation)
+    files, manifest, g = image.read(path, operation)
     copy, steps = manifest['copy'], manifest['steps']
-    info = nand_io.preflight(manifest['target'], 'a loader')
+    fetched = loader.of(manifest['contract'])['boot']['file']
+    require(fetched == catalog.BOOT, f'this loader fetches {fetched}; xs serves {catalog.BOOT}')
+    info = nand_io.preflight(manifest['target'], 'a loader', g)
     device.placed(manifest['partition'])
     short = remote.scratch(2048)
     require(not short, short)
     for name, command in (('writer', 'mtd-block-write'), ('reboot', 'recovery-reboot')):
         require(unit.text(shell('sha256sum', f'/sbin/{command}')).split()[0] == manifest['tools_sha256'][name], f'{command} differs from qualified input')
     require('secondary' in unit.text('cat /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes').split(), 'secondary reboot mode unavailable')
-    current, env = raw('boot', BOOT_SIZE), raw('env', ENV_SIZE)
-    done, partial = position(current, files, steps)
+    current, env = raw(g, 'boot', g.sizes['boot']), raw(g, 'env', g.sizes['env'])
+    done, partial = position(g, current, files, steps)
     remaining = steps[done:]
     if remaining and done == 0 and not partial:
         require(env == files['env'], 'environment differs from the bound snapshot')
     if not remaining:
-        require(reads(COPY_STARTS[copy - 1], COPY_SIZE, files['ecc']),
+        require(reads(*g.copies[copy - 1], files['ecc']),
                 f'loader copy {copy} matches raw but does not read back through ECC as the package says: its parity is wrong')
     return dict(ready=True, copy=copy, operation=manifest['operation'], installed=not remaining, resumed=bool(remaining) and (done > 0 or partial),
                 done=done, partial=partial, steps=remaining, geometry=info, before_sha256=sha256(current), after_sha256=sha256(files['after']),
-                protected=protected(), boot_before=unit.text('cat /proc/sys/kernel/random/boot_id'), selector_changed=False)
+                protected=protected(g), boot_before=unit.text('cat /proc/sys/kernel/random/boot_id'), selector_changed=False)
 
 
 def write(path, operation, say=print):
     """Write a nand-boot package's remaining steps. Returns the result, as saved in the store."""
-    files, manifest = image.read(path, operation)
-    copy, steps, start = manifest['copy'], manifest['steps'], COPY_STARTS[manifest['copy'] - 1]
+    files, manifest, g = image.read(path, operation)
+    copy, steps = manifest['copy'], manifest['steps']
+    start, copy_size = g.copies[copy - 1]
     review = plan(path, operation)
     if review['installed']:
         say(f'Loader copy {copy} and all FCB copies already match; nothing written.')
         return review
     saved = run_directory('bootloader')
-    current, env_start = raw('boot', BOOT_SIZE), raw('env', ENV_SIZE)
+    current, env_start = raw(g, 'boot', g.sizes['boot']), raw(g, 'env', g.sizes['env'])
     require(sha256(current) == review['before_sha256'], 'NAND changed after preflight')
     (saved / 'boot-before.raw').write_bytes(current)
     (saved / 'env-before.raw').write_bytes(env_start)
@@ -125,37 +120,37 @@ def write(path, operation, say=print):
     # is introduced between an erase and its program operation. An offset can
     # repeat (copy 1's FCBs: redirected, then returned), so a staged block is named by its step.
     first = review['done']
-    staged = remote.stage(STAGE, {f'step-{number}.raw': image.content(step, files) for number, step in enumerate(steps[first:], first)})
+    staged = remote.stage(STAGE, {f'step-{number}.raw': image.content(g, step, files) for number, step in enumerate(steps[first:], first)})
     journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
-    images = image.states(files, steps)
+    images = image.states(g, files, steps)
     completed, copy_checked, other_checked, failure, result = [], False, False, None, {}
     try:
         for number, step in enumerate(steps[first:], first):
             offset, kind = step['offset'], step['kind']
-            geometry()
-            current, env = raw('boot', BOOT_SIZE), raw('env', ENV_SIZE)
+            geometry(g)
+            current, env = raw(g, 'boot', g.sizes['boot']), raw(g, 'env', g.sizes['env'])
             require(env == env_start, 'environment changed during the write')
-            done, partial = position(current, files, steps)
+            done, partial = position(g, current, files, steps)
             require(done == number and (not partial or (number == first and review['partial'])), f'the boot partition is not at step {number}')
-            require(partial or sha256(image.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
+            require(partial or sha256(g.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
             require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during the write')
             require(not kexec.clean_runtime(), 'storage/application state changed')
             if kind == 'fcb-redirect' and not other_checked:
                 # From the first redirect until the FCBs return, the ROM starts the other copy: it has to read now.
                 other = manifest['other_copy']
-                require(reads(COPY_STARTS[other['copy'] - 1], other['pages'] * PAGE),
+                require(reads(g.copies[other['copy'] - 1][0], other['pages'] * g.page),
                         f"loader copy {other['copy']} does not read through ECC; copy {copy} is left as it is")
                 other_checked = True
             if kind == 'fcb' and not copy_checked:
                 # What the FCBs are about to describe: this copy, all of it.
-                span = slice(start // PAGE * RAW_PAGE, (start + COPY_SIZE) // PAGE * RAW_PAGE)
+                span = slice(g.raw(start), g.raw(start + copy_size))
                 require(current[span] == files['after'][span], f'loader copy {copy} must be complete before the FCBs change')
-                require(reads(start, COPY_SIZE, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says; no FCB is changed')
+                require(reads(start, copy_size, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says; no FCB is changed')
                 copy_checked = True
-            nand_io.write_block('boot', offset, staged[f'step-{number}.raw'], step['after_sha256'])
+            nand_io.write_block(g, 'boot', offset, staged[f'step-{number}.raw'], step['after_sha256'])
             completed.append(number)
             say(f'Verified step {number}: {kind} at {offset:#08x}.')
-        require(reads(start, COPY_SIZE, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says')
+        require(reads(start, copy_size, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says')
     except BaseException as error:
         failure = error
         raise
@@ -163,10 +158,10 @@ def write(path, operation, say=print):
         # Read back what is there, but never let a failure of this read hide the one that stopped the write.
         try:
             writer_done()
-            after, env = raw('boot', BOOT_SIZE), raw('env', ENV_SIZE)
+            after, env = raw(g, 'boot', g.sizes['boot']), raw(g, 'env', g.sizes['env'])
             (saved / 'boot-after.raw').write_bytes(after)
             result |= dict(completed=completed, after_sha256=sha256(after), env_unchanged=env == env_start, complete=after == images[-1],
-                           protected_unchanged=protected() == review['protected'])
+                           protected_unchanged=protected(g) == review['protected'])
         except Exception as late:
             if failure is None:
                 raise

@@ -38,3 +38,13 @@ def test_an_image_tree_must_have_the_loaders_partitions_where_it_has_them(contra
         loader.agrees(contract, table | {'env': (0x400000, 0x80000)})
     with pytest.raises(Refused, match='no such partition'):
         loader.agrees(contract, {k: v for k, v in table.items() if k != 'kernel_a'})
+
+
+def test_a_package_resolves_its_contract_in_the_store_by_build_and_hash(published):
+    assert loader.of(published)['build_id'] == 'b1'
+    with pytest.raises(Refused, match='not published'):
+        loader.of(dict(published, build_id='b2'))
+    with pytest.raises(Refused, match='another contract'):
+        loader.of(dict(published, sha256='0' * 64))
+    with pytest.raises(Refused, match='names no loader build'):
+        loader.of(None)

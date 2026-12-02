@@ -3,20 +3,27 @@
 import json
 
 from conftest import TABLE, fdt, mtd_answer, tree
+from loaderkit import CONTRACT, G
 import pytest
 
 from xzii_services import unit
 from xzii_services.delivery import kexec, slot
-from xzii_services.image import nand
 from xzii_services.util import store as stores
 from xzii_services.util.hashing import sha256
 
-RAW = slot.RAW_SIZE
-SIZE = slot.SLOT_SIZE
+SIZE = G.sizes['kernel_b']
+RAW = G.raw(SIZE)
 # a package's partition as xzboot writes it: the slot as the controller has it
-PARTITIONS = {letter: dict(slot.GEOMETRY, name=name, mtd=TABLE[name][0], nand_offset=TABLE[name][1])
+PARTITIONS = {letter: dict(G.sysfs(name), name=name, mtd=TABLE[name][0], nand_offset=TABLE[name][1])
               for letter, name in slot.SLOTS.items()}
-BLOCKS = SIZE // nand.ERASE
+# The loader build the packages name: the test contract, published by the fixture below
+RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(CONTRACT).encode())}
+
+
+@pytest.fixture(autouse=True)
+def loader_store(published):
+    assert published == RECORD
+BLOCKS = SIZE // G.erase
 
 
 def package(directory, before, after, ecc, operation='install', letter='b'):
@@ -27,11 +34,11 @@ def package(directory, before, after, ecc, operation='install', letter='b'):
     files = {'before': (f'{name}-before.raw', before), 'after': (f'{name}-after.raw', after), 'ecc': ('slot-ecc.bin', ecc)}
     for file, data in files.values():
         (directory / file).write_bytes(data)
-    actions = [dict(offset=o, nand_offset=part['nand_offset'] + o, bytes=nand.ERASE,
-                    before_sha256=sha256(slot.block(before, o)), after_sha256=sha256(slot.block(after, o)))
-               for o in range(0, SIZE, nand.ERASE) if slot.block(before, o) != slot.block(after, o)]
+    actions = [dict(offset=o, nand_offset=part['nand_offset'] + o, bytes=G.erase,
+                    before_sha256=sha256(G.block(before, o)), after_sha256=sha256(G.block(after, o)))
+               for o in range(0, SIZE, G.erase) if G.block(before, o) != G.block(after, o)]
     manifest = dict(schema=3, kind='nand-slot', operation=operation, target='emulator', platform='pioneerdj,xdj-xz',
-                    partition=dict(part), snapshot={f'{name}_sha256': sha256(before)},
+                    partition=dict(part), contract=RECORD, snapshot={f'{name}_sha256': sha256(before)},
                     files={k: dict(file=n, bytes=len(d), sha256=sha256(d)) for k, (n, d) in files.items()}, actions=actions)
     (directory / 'manifest.json').write_text(json.dumps(manifest))
     return directory
@@ -41,8 +48,8 @@ def with_blocks(base, changes):
     """A copy of raw slot bytes with whole erase blocks replaced: {block number: fill byte}."""
     data = bytearray(base)
     for number, fill in changes.items():
-        at = number * nand.ERASE // nand.PAGE * nand.RAW_PAGE
-        data[at:at + slot.RAW_BLOCK] = bytes([fill]) * slot.RAW_BLOCK
+        at = number * G.erase // G.page * G.raw_page
+        data[at:at + G.raw_block] = bytes([fill]) * G.raw_block
     return bytes(data)
 
 
@@ -50,9 +57,9 @@ class Controller:
     """mtd0 (boot), mtd2 (env), mtd3 (kernel_a), mtd4 (kernel_b) as raw bytes; the block writer; RAM scratch."""
 
     def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b', marginal=False):
-        sizes = {0: nand.BOOT_SIZE, 2: nand.ENV_SIZE, 3: SIZE, 4: SIZE}
+        sizes = {0: G.sizes['boot'], 2: G.sizes['env'], 3: SIZE, 4: SIZE}
         self.slot = PARTITIONS[letter]['mtd']
-        self.mtd = {n: bytearray(bytes([n]) * (size // nand.PAGE * nand.RAW_PAGE)) for n, size in sizes.items()}
+        self.mtd = {n: bytearray(bytes([n]) * (size // G.page * G.raw_page)) for n, size in sizes.items()}
         self.mtd[self.slot] = bytearray(kernel)
         self.files, self.writes, self.ecc_for, self.fail_at, self.reads = {}, [], ecc_for or {}, fail_at, 0
         self.running_table = TABLE
@@ -72,8 +79,8 @@ class Controller:
             return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
         if command.startswith('for f in name'):
             number = int(command.split('/sys/class/mtd/mtd')[1][0])
-            size = {0: nand.BOOT_SIZE, 2: 0x100000, 3: 0xa00000, 4: 0xa00000}[number]
-            return say('\n'.join([names[number], 'nand', str(size), str(nand.ERASE), str(nand.PAGE), '64', '0', '0x400']))
+            size = {0: G.sizes['boot'], 2: 0x100000, 3: 0xa00000, 4: 0xa00000}[number]
+            return say('\n'.join([names[number], 'nand', str(size), str(G.erase), str(G.page), '64', '0', '0x400']))
         if command == '/sbin/mtd-block-write --version':
             return say('mtd-block-write v1')
         if command.startswith('i=0; while pidof'):
@@ -83,8 +90,8 @@ class Controller:
             return say(f'0 {3 * (self.reads // 2)}')
         if command.startswith('busybox nanddump -n -o'):
             offset, size, number = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), int(words[-1][8])
-            at = offset // nand.PAGE * nand.RAW_PAGE
-            data = bytearray(self.mtd[number][at:at + size // nand.PAGE * nand.RAW_PAGE])
+            at = offset // G.page * G.raw_page
+            data = bytearray(self.mtd[number][at:at + size // G.page * G.raw_page])
             if self.marginal and number == self.slot and offset == 0 and 0 not in self.writes:
                 self.raw_reads += 1
                 data[100] ^= self.raw_reads & 1           # one bit that reads differently from one read to the next
@@ -93,7 +100,7 @@ class Controller:
             number = int(words[-1][8])
             if number != self.slot:                       # a protected region, read through ECC: its data bytes
                 raw_part = bytes(self.mtd[number])
-                return b''.join(raw_part[o:o + nand.PAGE] for o in range(0, len(raw_part), nand.RAW_PAGE))
+                return b''.join(raw_part[o:o + G.page] for o in range(0, len(raw_part), G.raw_page))
             return self.ecc_for.get(sha256(bytes(self.mtd[self.slot])), b'not readable')
         if command.startswith(('rm -rf', 'mkdir', 'chmod')):
             return b''
@@ -107,8 +114,8 @@ class Controller:
             assert number == self.slot, 'only the package\'s slot is ever written'
             if offset == self.fail_at:
                 raise ValueError('program failed')
-            at = offset // nand.PAGE * nand.RAW_PAGE
-            self.mtd[self.slot][at:at + slot.RAW_BLOCK] = self.files[words[3]]
+            at = offset // G.page * G.raw_page
+            self.mtd[self.slot][at:at + G.raw_block] = self.files[words[3]]
             self.writes.append(offset)
             return b''
         raise AssertionError(command)
@@ -126,7 +133,7 @@ def controller(monkeypatch, store):
 
 STOCK = b'\x5a' * RAW
 FIT = with_blocks(STOCK, {0: 0x11, 1: 0x22, 2: 0x33, BLOCKS - 1: 0xff})
-ECC = b'\x11' * nand.ERASE + b'\x22' * nand.ERASE + b'\x33' * nand.ERASE + b'\xff' * (SIZE - 3 * nand.ERASE)
+ECC = b'\x11' * G.erase + b'\x22' * G.erase + b'\x33' * G.erase + b'\xff' * (SIZE - 3 * G.erase)
 
 
 @pytest.mark.parametrize('letter', ['a', 'b'])
@@ -137,7 +144,7 @@ def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, c
     others = [n for n in (0, 2, 3, 4) if n != written]
     before = {n: bytes(unit_.mtd[n]) for n in others}
     result = slot.write(path, 'install', letter, say=lambda line: None)
-    assert bytes(unit_.mtd[written]) == FIT and unit_.writes == [0, nand.ERASE, 2 * nand.ERASE, (BLOCKS - 1) * nand.ERASE]
+    assert bytes(unit_.mtd[written]) == FIT and unit_.writes == [0, G.erase, 2 * G.erase, (BLOCKS - 1) * G.erase]
     assert result['complete'] and result['protected_unchanged'] and all(bytes(unit_.mtd[n]) == before[n] for n in others)
     assert result['partition'] == name and set(slot.plan(path)['protected']) == {'boot', 'env', 'kernel_a', 'kernel_b'} - {name}
     assert result['corrected_bits'] == 3
@@ -204,14 +211,14 @@ def test_a_slot_that_differs_outside_the_packages_blocks_is_refused(tmp_path, co
 
 def test_a_failed_write_keeps_its_error_and_the_same_package_finishes_it(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, ECC)
-    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, fail_at=2 * nand.ERASE)
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC}, fail_at=2 * G.erase)
     with pytest.raises(ValueError, match='program failed'):
         slot.write(path, 'install', say=lambda line: None)
     saved = json.loads(next((stores.store() / 'slots').glob('*/result.json')).read_text())
-    assert saved['error'] == 'program failed' and saved['completed'] == [0, nand.ERASE]
+    assert saved['error'] == 'program failed' and saved['completed'] == [0, G.erase]
     unit_.fail_at = None
     slot.write(path, 'install', say=lambda line: None)
-    assert bytes(unit_.mtd[4]) == FIT and unit_.writes[-2:] == [2 * nand.ERASE, (BLOCKS - 1) * nand.ERASE]
+    assert bytes(unit_.mtd[4]) == FIT and unit_.writes[-2:] == [2 * G.erase, (BLOCKS - 1) * G.erase]
 
 
 def test_a_slot_that_does_not_read_back_through_ecc_is_an_error(tmp_path, controller):

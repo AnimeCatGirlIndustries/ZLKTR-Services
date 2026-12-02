@@ -19,31 +19,22 @@ import json
 from pathlib import Path
 
 from xzii_services.delivery import device, nand_io, remote
-from xzii_services.delivery.nand_io import CAPTURED, SLOT_SIZE, ecc, ecc_counts, ecc_digest, raw, writer_done
-from xzii_services.image.nand import BOOT_SIZE, ERASE, PAGE, RAW_PAGE
+from xzii_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, raw, writer_done
+from xzii_services.image import loader
 from xzii_services.util import journal, render
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
 from xzii_services.util.store import run_directory
 
 SLOTS = {'a': 'kernel_a', 'b': 'kernel_b'}
-# A slot's geometry as a package must state it; where it is comes from the running kernel's table
-GEOMETRY = dict(size=SLOT_SIZE, erasesize=ERASE, writesize=PAGE, oobsize=RAW_PAGE - PAGE, bad_blocks=0)
-RAW_SIZE = SLOT_SIZE // PAGE * RAW_PAGE
-RAW_BLOCK = ERASE // PAGE * RAW_PAGE
 STAGE = '/tmp/xs-slot'
 
 
-def block(data, offset):
-    """The raw bytes of the erase block at `offset` (in data bytes from the slot's start)."""
-    at = offset // PAGE * RAW_PAGE
-    return data[at:at + RAW_BLOCK]
-
-
 def read(path, operation, letter=None):
-    """(files, manifest) of a nand-slot package, checked against itself. Refused unless it is for one of the
-    two kernel slots (slot `letter`, when given) and for `operation`, its files are the ones it names, and
-    its actions are exactly the blocks that differ. manifest['partition'] is then the slot to write."""
+    """(files, manifest, geometry) of a nand-slot package, checked against itself and the contract of the loader build
+    it names. Refused unless it is for one of the two kernel slots (slot `letter`, when given) and for `operation`, its
+    files are the ones it names, and its actions are exactly the blocks that differ. manifest['partition'] is then the
+    slot to write."""
     path = Path(path).resolve()
     if path.is_dir():
         path /= 'manifest.json'
@@ -52,49 +43,51 @@ def read(path, operation, letter=None):
             'not an XDJ-XZ nand-slot package')
     require(manifest.get('operation') == operation, f'a package for {manifest.get("operation")}, not {operation}')
     require(manifest.get('target') in ('hardware', 'emulator'), 'unknown target')
+    g = loader.geometry(loader.of(manifest.get('contract')))
     part = manifest.get('partition')
-    require(isinstance(part, dict) and part.get('name') in SLOTS.values() and all(part.get(k) == v for k, v in GEOMETRY.items()),
+    require(isinstance(part, dict) and part.get('name') in SLOTS.values() and all(part.get(k) == v for k, v in g.sysfs(part['name']).items()),
             f'the package is not for a whole kernel slot: {part}')
     require(letter is None or part['name'] == SLOTS[letter], f"the package is for {part['name']}, not for slot {letter}")
     files = {}
-    for name, size in (('before', RAW_SIZE), ('after', RAW_SIZE), ('ecc', SLOT_SIZE)):
+    size = g.sizes[part['name']]
+    for name, length in (('before', g.raw(size)), ('after', g.raw(size)), ('ecc', size)):
         record = manifest['files'][name]
         found = (path.parent / record['file']).resolve()
         require(found.parent == path.parent, f'{name} is outside the package')
         data = found.read_bytes()
-        require(len(data) == size == record['bytes'] and sha256(data) == record['sha256'], f'{name} is not the file the manifest names')
+        require(len(data) == length == record['bytes'] and sha256(data) == record['sha256'], f'{name} is not the file the manifest names')
         files[name] = data
     require(manifest['snapshot'].get(f"{part['name']}_sha256") == sha256(files['before']), 'the snapshot is not the before file')
     actions, offsets = manifest['actions'], [step['offset'] for step in manifest['actions']]
     require(offsets == sorted(set(offsets)), 'actions are not in ascending order, once each')
     for step in actions:
         offset = step['offset']
-        require(isinstance(offset, int) and offset % ERASE == 0 and 0 <= offset < SLOT_SIZE and step['bytes'] == ERASE,
+        require(isinstance(offset, int) and offset % g.erase == 0 and 0 <= offset < size and step['bytes'] == g.erase,
                 f"an action outside {part['name']}'s erase blocks: {offset}")
         require(step['nand_offset'] == part['nand_offset'] + offset, f'nand_offset differs from the slot\'s at {offset:#x}')
-        require(sha256(block(files['before'], offset)) == step['before_sha256'] and sha256(block(files['after'], offset)) == step['after_sha256'],
+        require(sha256(g.block(files['before'], offset)) == step['before_sha256'] and sha256(g.block(files['after'], offset)) == step['after_sha256'],
                 f'action hashes differ from the files at {offset:#x}')
-    differing = [offset for offset in range(0, SLOT_SIZE, ERASE) if block(files['before'], offset) != block(files['after'], offset)]
+    differing = [offset for offset in range(0, size, g.erase) if g.block(files['before'], offset) != g.block(files['after'], offset)]
     require(differing == offsets, 'the actions are not exactly the blocks that differ between before and after')
-    return files, manifest
+    return files, manifest, g
 
 
-def protected(part):
+def protected(g, part):
     """{name: sha256} of the regions that must not change: everything a capture reads but the slot itself. The
     boot partition raw; the environment and the other slot through ECC, since a factory copy's marginal cells
     can change raw bits between reads."""
-    return {name: sha256(raw(name, size)) if name == 'boot' else ecc_digest(name, size)
-            for name, size in CAPTURED if name != part['name']}
+    return {name: sha256(raw(g, name, g.sizes[name])) if name == 'boot' else ecc_digest(name, g.sizes[name])
+            for name in CAPTURED if name != part['name']}
 
 
-def outside(current, files, manifest):
+def outside(g, current, files, manifest):
     """Refused unless the slot equals the package's before in every block the package does not write: the one
     rule for where it is. Inside the package's blocks anything goes; they are erased and rewritten, and a
     factory copy's marginal cells read differently from one read to the next."""
     steps, name = {step['offset'] for step in manifest['actions']}, manifest['partition']['name']
-    for offset in range(0, SLOT_SIZE, ERASE):
+    for offset in range(0, g.sizes[name], g.erase):
         if offset not in steps:
-            require(block(current, offset) == block(files['before'], offset), f'{name} differs outside the package\'s blocks at {offset:#x}')
+            require(g.block(current, offset) == g.block(files['before'], offset), f'{name} differs outside the package\'s blocks at {offset:#x}')
 
 
 def plan(path, operation=None, letter=None):
@@ -102,23 +95,23 @@ def plan(path, operation=None, letter=None):
     `operation`, the package's own."""
     if operation is None:
         operation = json.loads((Path(path) / 'manifest.json' if Path(path).is_dir() else Path(path)).read_text()).get('operation')
-    files, manifest = read(path, operation, letter)
+    files, manifest, g = read(path, operation, letter)
     part = manifest['partition']
     name = part['name']
-    nand_io.preflight(manifest['target'], 'a kernel slot')
+    nand_io.preflight(manifest['target'], 'a kernel slot', g)
     table = device.running(located=True)
     device.placed(part, table)
     tree = device.fit_tree(files['ecc'])
     if tree is not None:
         device.check(tree, {name} | device.attaches(tree), table)
-    current = raw(name, SLOT_SIZE)
-    outside(current, files, manifest)
-    held = protected(part)
+    current = raw(g, name, g.sizes[name])
+    outside(g, current, files, manifest)
+    held = protected(g, part)
     # the package is bound to the controller by its boot partition, read raw (the regions read through ECC
     # cannot be compared with a capture's raw hashes)
     want = manifest['snapshot'].get('boot_sha256')
-    require(want is None or want == sha256(raw('boot', BOOT_SIZE)), 'boot differs from the snapshot the package is bound to')
-    remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
+    require(want is None or want == sha256(raw(g, 'boot', g.sizes['boot'])), 'boot differs from the snapshot the package is bound to')
+    remaining = [step for step in manifest['actions'] if sha256(g.block(current, step['offset'])) != step['after_sha256']]
     return dict(ready=True, partition=name, operation=operation, remaining=remaining, written=not remaining,
                 resumed=current != files['before'] and bool(remaining),
                 before_sha256=sha256(current), after_sha256=sha256(files['after']), protected=held)
@@ -126,7 +119,7 @@ def plan(path, operation=None, letter=None):
 
 def write(path, operation, letter=None, say=print):
     """Write a nand-slot package to the slot it names. Returns the result, as saved in the store."""
-    files, manifest = read(path, operation, letter)
+    files, manifest, g = read(path, operation, letter)
     part = manifest['partition']
     name = part['name']
     review = plan(path, operation, letter)
@@ -134,22 +127,22 @@ def write(path, operation, letter=None, say=print):
         say(f'{name} already holds the package\'s bytes; nothing written.')
         return review
     saved = run_directory('slots')
-    current = raw(name, SLOT_SIZE)
-    outside(current, files, manifest)
-    remaining = [step for step in manifest['actions'] if sha256(block(current, step['offset'])) != step['after_sha256']]
+    current = raw(g, name, g.sizes[name])
+    outside(g, current, files, manifest)
+    remaining = [step for step in manifest['actions'] if sha256(g.block(current, step['offset'])) != step['after_sha256']]
     require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
     (saved / f'{name}-before.raw').write_bytes(current)
     render.write(saved / 'manifest.json', manifest)
-    staged = remote.stage(STAGE, {f"block-{step['offset']:x}.raw": block(files['after'], step['offset']) for step in review['remaining']})
+    staged = remote.stage(STAGE, {f"block-{step['offset']:x}.raw": g.block(files['after'], step['offset']) for step in review['remaining']})
     journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
     completed, failure, result = [], None, {}
     try:
         for step in review['remaining']:
             offset = step['offset']
-            nand_io.write_block(name, offset, staged[f'block-{offset:x}.raw'], step['after_sha256'])
+            nand_io.write_block(g, name, offset, staged[f'block-{offset:x}.raw'], step['after_sha256'])
             completed.append(offset)
         failures, corrected = ecc_counts(name)
-        seen = ecc(name, SLOT_SIZE)
+        seen = ecc(name, g.sizes[name])
         failures_after, corrected_after = ecc_counts(name)
         result['corrected_bits'] = corrected_after - corrected       # a record: the stock copy's own cells, say
         require(seen == files['ecc'] and failures_after == failures, f'{name} does not read back through ECC as the package says')
@@ -160,9 +153,9 @@ def write(path, operation, letter=None, say=print):
     finally:
         try:
             writer_done()
-            after = raw(name, SLOT_SIZE)
+            after = raw(g, name, g.sizes[name])
             (saved / f'{name}-after.raw').write_bytes(after)
-            held = protected(part)
+            held = protected(g, part)
             result |= dict(completed=completed, after_sha256=sha256(after), complete=after == files['after'],
                            protected_unchanged=held == review['protected'])
         except Exception as late:

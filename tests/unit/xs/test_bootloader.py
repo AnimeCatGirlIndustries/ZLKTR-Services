@@ -8,46 +8,38 @@ import json
 import struct
 
 from conftest import mtd_answer, tree
+from loaderkit import CONTRACT, G
 import pytest
 
 from xzii_services.delivery import bootloader as delivery
-from xzii_services.image import bootloader, nand
+from xzii_services.image import bootloader
 from xzii_services.util import store as stores
 from xzii_services.util.hashing import sha256
 
-ERASE, PAGE, RAW_PAGE, RAW_BLOCK = nand.ERASE, nand.PAGE, nand.RAW_PAGE, bootloader.RAW_BLOCK
-A, B = nand.COPY_STARTS
+ERASE, PAGE, RAW_PAGE, RAW_BLOCK = G.erase, G.page, G.raw_page, G.raw_block
+(A, COPY), (B, _) = G.copies
+FCB_BLOCKS = bootloader.fcb_blocks(G)
 WRITER, REBOOT = b'synthetic writer bytes', b'synthetic restart bytes'
+# The loader build the packages name: the test contract, published by the fixture below
+RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(CONTRACT).encode())}
 
 
-def driver(physical_pages):
-    """Physical NAND pages as mainline GPMI gives them raw: the inverse of nand.physical."""
-    out = bytearray()
-    for off in range(0, len(physical_pages), RAW_PAGE):
-        p = bytearray(physical_pages[off:off + RAW_PAGE])
-        p[0], p[PAGE] = p[PAGE], p[0]
-        data, parity = bytearray(), bytearray()
-        for i in range(4):
-            at = 10 + i * 525
-            data.extend(p[at:at + 512])
-            parity.extend(p[at + 512:at + 525])
-        out.extend(data + p[:10] + parity + p[-2:])
-    assert nand.physical(bytes(out)) == physical_pages
-    return bytes(out)
+@pytest.fixture(autouse=True)
+def loader_store(published):
+    assert published == RECORD
 
 
 def fcb_page(primary, secondary, first=512):
-    """An FCB page; `first` is copy 1's starting page (1024: redirected to copy 2)."""
-    fcb = bytearray(512)
-    fields = {4: 0x20424346, 8: 0x01000000, 20: 2048, 24: 2112, 28: 64, 44: 4, 48: 512, 52: 512, 56: 4, 60: 10, 64: 3,
-              104: first, 108: 1024, 112: primary, 116: secondary, 120: 256, 124: 1999, 128: 0, 132: 2048}
-    for at, value in fields.items():
-        struct.pack_into('<I', fcb, at, value)
-    struct.pack_into('<I', fcb, 0, ~sum(fcb[4:]) & 0xffffffff)
-    page = bytearray(b'\xff' * RAW_PAGE)
-    page[12:524] = fcb
-    page[524:1036] = bytes(map(nand.parity_13_8, fcb))
-    return driver(bytes(page))
+    """A stand-in FCB page: which page copy 1 starts at (1024: redirected to copy 2) and both copies' lengths, with a
+    checksum, so a torn page reads as no FCB. What a real FCB holds is the loader build's to check, not xs's."""
+    body = struct.pack('<4sIII', b'TFCB', first, primary, secondary)
+    return (body + struct.pack('<I', sum(body) & 0xffffffff)).ljust(RAW_PAGE, b'\xff')
+
+
+def read_fcb(page):
+    """(first, primary, secondary) of a stand-in FCB page, or None when it is torn."""
+    magic, first, primary, secondary, check = struct.unpack_from('<4sIIII', page)
+    return (first, primary, secondary) if magic == b'TFCB' and check == sum(page[:16]) & 0xffffffff else None
 
 
 def filled(fill):
@@ -60,12 +52,12 @@ def filled(fill):
 
 def boot(copies, pages):
     """A raw boot partition: FCBs giving the copies `pages` each, and {copy: {block number: fill byte}}."""
-    data = bytearray(b'\xff' * bootloader.RAW_BOOT)
-    for page in nand.FCB_PAGES:
+    data = bytearray(b'\xff' * G.raw(G.sizes['boot']))
+    for page in G.fcb_pages:
         data[page * RAW_PAGE:(page + 1) * RAW_PAGE] = fcb_page(*pages)
     for copy, blocks in copies.items():
         for number, fill in blocks.items():
-            at = (nand.COPY_STARTS[copy - 1] + number * ERASE) // PAGE * RAW_PAGE
+            at = (G.copies[copy - 1][0] + number * ERASE) // PAGE * RAW_PAGE
             data[at:at + RAW_BLOCK] = filled(fill)
     return bytes(data)
 
@@ -79,13 +71,13 @@ def raw_at(data, offset, size):
     return data[offset // PAGE * RAW_PAGE:(offset + size) // PAGE * RAW_PAGE]
 
 
-ENV = b'\xee' * (nand.ENV_SIZE // PAGE * RAW_PAGE)
+ENV = b'\xee' * (G.sizes['env'] // PAGE * RAW_PAGE)
 
 
 def redirected(before, pages):
     """The before partition with its four FCBs pointing at copy 2 of `pages` pages."""
     data = bytearray(before)
-    for page in nand.FCB_PAGES:
+    for page in G.fcb_pages:
         data[page * RAW_PAGE:(page + 1) * RAW_PAGE] = fcb_page(pages, pages, first=1024)
     return bytes(data)
 
@@ -94,11 +86,11 @@ def package(directory, before, after, copy, operation='install', target='emulato
     """A nand-boot package as xzboot writes it, its steps computed from before and after in xzboot's order.
     `change(manifest)` edits the manifest before it is written; `redirect` replaces copy 1's redirect file."""
     directory.mkdir(parents=True, exist_ok=True)
-    start = nand.COPY_STARTS[copy - 1]
-    counts = nand.check_fcb(nand.physical(after[:RAW_PAGE]))
-    differs = [o for o in range(0, nand.BOOT_SIZE, ERASE) if bootloader.block(before, o) != bootloader.block(after, o)]
-    own = [o for o in differs if o >= bootloader.FCB_BLOCKS[-1] + ERASE]
-    control = sorted((o for o in differs if o in bootloader.FCB_BLOCKS), reverse=True)
+    start = G.copies[copy - 1][0]
+    counts = read_fcb(after[:RAW_PAGE])[1:]
+    differs = [o for o in range(0, G.sizes['boot'], ERASE) if G.block(before, o) != G.block(after, o)]
+    own = [o for o in differs if o >= FCB_BLOCKS[-1] + ERASE]
+    control = sorted((o for o in differs if o in FCB_BLOCKS), reverse=True)
     sources = {'after': after}
     if copy == 1:
         sources['redirect'] = redirect or redirected(before, counts[1])
@@ -107,20 +99,20 @@ def package(directory, before, after, copy, operation='install', target='emulato
         plan = [(o, 'firmware', 'after') for o in own] + [(o, 'fcb', 'after') for o in control]
     held, steps = {}, []
     for offset, kind, source in plan:
-        old = held.get(offset, bootloader.block(before, offset))
-        new = bootloader.block(sources[source], offset)
+        old = held.get(offset, G.block(before, offset))
+        new = G.block(sources[source], offset)
         steps.append(dict(offset=offset, bytes=ERASE, kind=kind, source=source, before_sha256=sha256(old), after_sha256=sha256(new)))
         held[offset] = new
-    ecc = data_pages(raw_at(after, start, nand.COPY_SIZE))
+    ecc = data_pages(raw_at(after, start, COPY))
     files = {'before': ('boot-before.raw', before), 'after': ('boot-after.raw', after), 'env': ('env-before.raw', ENV), 'ecc': ('copy-ecc.bin', ecc)}
     if copy == 1:
         files['redirect'] = ('boot-redirect.raw', sources['redirect'])
     for name, data in files.values():
         (directory / name).write_bytes(data)
     manifest = dict(schema=3, kind='nand-boot', operation=operation, copy=copy, target=target, platform='pioneerdj,xdj-xz',
-                    partition=dict(bootloader.GEOMETRY, mtd=0, nand_offset=0), snapshot=dict(boot_sha256=sha256(before), env_sha256=sha256(ENV)),
+                    partition=dict(G.sysfs('boot'), name='boot', mtd=0, nand_offset=0), contract=RECORD, snapshot=dict(boot_sha256=sha256(before), env_sha256=sha256(ENV)),
                     files={k: dict(file=n, bytes=len(d), sha256=sha256(d)) for k, (n, d) in files.items()},
-                    ecc=dict(offset=start, bytes=nand.COPY_SIZE, file='copy-ecc.bin'), steps=steps,
+                    ecc=dict(offset=start, bytes=COPY, file='copy-ecc.bin'), steps=steps,
                     firmware_pages=counts[copy - 1], tools_sha256=dict(writer=sha256(WRITER), reboot=sha256(REBOOT)),
                     other_copy=dict(copy=3 - copy, pages=counts[2 - copy], corrected_bits=0, banner=True))
     if change:
@@ -157,7 +149,7 @@ class Unit:
             return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
         if command.startswith('for f in name'):
             number = command.split('/sys/class/mtd/mtd')[1][0]
-            name, size = {'0': ('boot', nand.BOOT_SIZE), '2': ('env', 0x100000),
+            name, size = {'0': ('boot', G.sizes['boot']), '2': ('env', 0x100000),
                           '3': ('kernel_a', 0xa00000), '4': ('kernel_b', 0xa00000)}[number]
             return say('\n'.join([name, 'nand', str(size), str(ERASE), str(PAGE), '64', '0', '0x400']))
         if command.startswith('awk'):
@@ -240,15 +232,12 @@ def quiet(line):
 def startable(state, before, after):
     """Whether every valid FCB in a partition points at a whole copy, as it was or as it will be. A torn FCB
     fails its checksum and the ROM takes the next."""
-    moved = nand.physical(state)
-    for page in nand.FCB_PAGES:
-        raw = moved[page * RAW_PAGE:(page + 1) * RAW_PAGE]
-        for copy, redirect in ((1, False), (2, True)):
-            try:
-                nand.check_fcb(raw, redirect=redirect)
-            except ValueError:
-                continue
-            region = slice(nand.COPY_STARTS[copy - 1] // PAGE * RAW_PAGE, (nand.COPY_STARTS[copy - 1] + nand.COPY_SIZE) // PAGE * RAW_PAGE)
+    for page in G.fcb_pages:
+        fcb = read_fcb(state[page * RAW_PAGE:(page + 1) * RAW_PAGE])
+        if fcb is None:
+            continue                                    # torn: the ROM takes the next
+        for copy in (1 if fcb[0] == 512 else 2,):         # the copy this FCB sends the ROM to
+            region = slice(G.copies[copy - 1][0] // PAGE * RAW_PAGE, (G.copies[copy - 1][0] + COPY) // PAGE * RAW_PAGE)
             if state[region] not in (before[region], after[region]):
                 return False
     return True
@@ -294,7 +283,7 @@ def test_a_copy_that_does_not_read_through_ecc_gets_no_fcb_pointing_at_it(tmp_pa
         delivery.write(path, 'install', say=quiet)
     assert unit.writes == written
     held = redirected(STOCK, 128) if copy == 1 else STOCK      # copy 1's FCBs stay pointed at copy 2
-    assert all(bootloader.block(bytes(unit.boot), o) == bootloader.block(held, o) for o in FCBS)
+    assert all(G.block(bytes(unit.boot), o) == G.block(held, o) for o in FCBS)
 
 
 @pytest.mark.parametrize('cut', [False, True])
@@ -359,18 +348,16 @@ def test_restore_is_the_same_writer_on_another_package(tmp_path, controller):
 
 def test_a_copy_1_whose_fcbs_keep_their_counts_still_redirects_and_returns_them_all(tmp_path):
     late = boot({1: {0: 0xa0, 1: 0xc1, 2: 0xa2}, 2: {0: 0xb0, 1: 0xb1}}, (192, 128))
-    _, manifest = bootloader.read(package(tmp_path / 'a', STOCK, late, 1))
+    _, manifest, _ = bootloader.read(package(tmp_path / 'a', STOCK, late, 1))
     assert [(step['offset'], step['kind']) for step in manifest['steps']] == \
         [(o, 'fcb-redirect') for o in FCBS] + [(A + ERASE, 'firmware')] + [(o, 'fcb') for o in FCBS]
 
 
-def test_a_redirect_file_that_differs_outside_the_fcbs_or_points_elsewhere_is_refused(tmp_path):
+def test_a_redirect_file_that_differs_outside_the_fcbs_is_refused(tmp_path):
     other = bytearray(redirected(STOCK, 128))
     other[(A + 2 * ERASE) // PAGE * RAW_PAGE] ^= 1
     with pytest.raises(ValueError, match='differs from the before file outside the FCB blocks'):
         bootloader.read(package(tmp_path / 'p', STOCK, NEW_A, 1, redirect=bytes(other)))
-    with pytest.raises(ValueError, match="does not give copy 2's 128 pages"):
-        bootloader.read(package(tmp_path / 'q', STOCK, NEW_A, 1, redirect=redirected(STOCK, 64)))
 
 
 def swap(i, j):
@@ -389,7 +376,7 @@ def drop(i):
     (2, NEW_B, drop(0), 'not exactly the blocks that differ'),
     (2, NEW_B, lambda m: m['steps'][0].update(kind='fcb'), 'outside the FCB blocks'),
     (2, NEW_B, lambda m: m['steps'][0].update(before_sha256='0' * 64), 'step hashes differ'),
-    (2, NEW_B, lambda m: m.update(firmware_pages=128), 'the package declares'),
+    (2, NEW_B, lambda m: m.update(firmware_pages=2048), 'does not declare both copies'),
     (2, NEW_B, lambda m: m.update(copy=1), 'a copy 1 package has a redirect file'),
     (2, NEW_B, lambda m: m['partition'].update(bad_blocks=1), 'not for the whole boot partition'),
     (2, NEW_B, lambda m: m['tools_sha256'].pop('reboot'), 'does not bind the recovery tools'),
@@ -426,3 +413,15 @@ def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
     assert names == ['boot.raw', 'capture.json', 'env.raw', 'kernel_a.raw', 'kernel_b.raw']
     assert set(record['geometry']) == {'boot', 'env', 'kernel_a', 'kernel_b'}
     assert record['kernel_b_sha256'] == sha256((tmp_path / 'capture' / 'kernel_b.raw').read_bytes())
+
+
+def test_a_loader_that_fetches_another_boot_file_is_refused(tmp_path, controller, published, loader_build, contract):
+    contract['build_id'] = 'b9'
+    contract['boot']['file'] = contract['boot']['order'][0]['file'] = 'xdj/other.itb'
+    from xzii_services.image import loader
+    built = loader_build(loader.STORE / 'b9', contract)
+    record = {'build_id': 'b9', 'sha256': json.loads((built / 'manifest.json').read_text())['contract']['sha256']}
+    path = package(tmp_path / 'b', STOCK, NEW_B, 2, change=lambda m: m.update(contract=record))
+    controller(STOCK)
+    with pytest.raises(ValueError, match='this loader fetches xdj/other.itb; xs serves xdj/boot.itb'):
+        delivery.plan(path)

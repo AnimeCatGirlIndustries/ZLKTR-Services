@@ -159,10 +159,16 @@ explicitly invokes BusyBox `nanddump`: its `-o` includes OOB, whereas mtd-utils 
 A nand-boot package (schema 3, xz-uboot's) holds the boot partition's raw bytes before and after, the
 environment as snapshotted, the bytes the copy must read back through ECC afterwards, and the steps
 from before to after in the order they are written. xz-uboot validates the loader build and decides
-everything NAND-specific: BCH parity, the FCBs, the firmware's place. `xs` checks the package against
-itself before touching anything:
-- the partition is the whole boot partition (3 MiB, 128 KiB erase blocks, no bad blocks) and the copy is 1 or 2; on
-  the controller, the running kernel must have `boot` at the number, place and size the package names;
+everything NAND-specific: BCH parity, the FCBs (its build checks what they say), the firmware's place. The package
+names the loader build it was made with (`contract`: build id and the contract's hash); `xs` reads that contract from
+the loader store, and takes from it the NAND's page and erase sizes, the boot partition's size, each loader copy's
+start and size and the FCB pages: `xs` keeps no NAND layout of its own. It checks the package against itself and that
+contract before touching anything:
+- the loader build is published and its contract is the one the package names; on a loader install, the loader
+  fetches the boot file `xs` serves;
+- the partition is the whole boot partition as the contract has it, with no bad blocks, and the copy is 1 or 2; on
+  the controller, the running kernel must have `boot` at the number, place and size the package names, with the
+  contract's page and erase sizes;
 - each file is the one the manifest names, and the snapshot is the before and environment files;
 - every step is one erase block: `fcb-redirect` and `fcb` in the four FCB blocks, `firmware` inside the
   package's copy; nothing in the other copy or anywhere else;
@@ -171,17 +177,14 @@ itself before touching anything:
   blocks, then all four FCBs returned to copy 1 with its new count (`fcb`). Copy 2: the copy's blocks,
   then the FCBs. The copy's blocks ascend; the FCB blocks go 3, 2, 1, 0, one at a time, so a torn FCB
   fails its checksum and the ROM takes the next;
-- copy 1's redirect file is the before file with only its four FCBs changed: each gives copy 1's
-  starting page as copy 2's (FCB word 104 = 1024) and copy 2's page count for both copies. Copy 2
-  packages have no redirect file;
+- copy 1's redirect file is the before file with only its FCB blocks changed (each FCB pointing at copy 2: the
+  loader build checks that). Copy 2 packages have no redirect file;
 - each step's hashes chain from the before file to the after file, no step changes nothing, the steps
   end at the after file, and every block that differs between the two files has a step (copy 1 also
   redirects and returns an FCB whose final bytes are its old ones);
 - the first two pages of every firmware block keep 0xFF in the bad-block marker byte; otherwise Linux
   and U-Boot would take the block as bad;
-- the after file's four FCBs agree, and the page counts they give the two copies are the ones the
-  package declares (`firmware_pages`, `other_copy.pages`). This is the one place `xs` reads NAND
-  format itself (`image/nand.py`): a second reading of what the ROM will be told;
+- it declares both copies' extents (`firmware_pages` within its copy, `other_copy.pages`);
 - it names the hashes of the recovery `mtd-block-write` and `recovery-reboot` it was qualified with.
 
 `plan` is read-only. It requires a clean recovery runtime, exact geometry with no bad blocks in boot,
@@ -234,7 +237,7 @@ Writing, arming and restart are separate unit-leased operations.
 | Read-only load plan and kexec | `delivery/kexec.py` |
 | Disconnected-media application stop | `delivery/quiesce.py` |
 | FIT and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
-| nand-boot package admission; the FCB read | `image/bootloader.py`, `image/nand.py` |
+| nand-boot package admission, against its loader contract | `image/bootloader.py`, `image/loader.py` |
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
 | Kernel slot plan and writer | `delivery/slot.py` |
 | The writers' geometry, raw and ECC reads, bounded block writer, preflight | `delivery/nand_io.py` |
@@ -258,7 +261,9 @@ xs select --clear xdj/boot.itb                     # loader B then finds no file
 A nand-slot package (schema 3, xz-uboot's) holds one kernel slot's raw bytes before and after, the bytes
 it must read back through ECC afterwards, and the erase blocks that differ, in write order. Everything
 NAND-specific was decided when it was made. `xs` checks it against itself before touching anything:
-- the partition is a whole kernel slot, kernel_a or kernel_b (10 MiB, 128 KiB erase blocks, no bad blocks), and it
+- it names the loader build it was made with, published, whose contract gives the slot's size and the NAND's page
+  and erase sizes;
+- the partition is a whole kernel slot, kernel_a or kernel_b, as that contract has it, with no bad blocks, and it
   is the slot named on the command line; on the controller, the running kernel must have it at the number, place
   and size the package names;
 - when the slot's new bytes are a FIT, the FIT's own tree must agree with the running kernel about the slot and every

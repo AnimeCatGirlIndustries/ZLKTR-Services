@@ -3,6 +3,7 @@
 with its SHA-256 in the build's manifest.json). Everything xs needs of the loader is read from here: the boot file it
 fetches, the FIT configuration it starts, the memory a FIT is loaded into, the NAND geometry and the boot partition's
 layout, and the environment and kernel slots by label."""
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -10,6 +11,8 @@ from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
 
 SCHEMA = 'xz-uboot.contract/1'
+# Where published loader builds are, each in a directory named by its build id (xz-uboot's `xzboot publish`)
+STORE = Path('/Volumes/PMD/build/loader')
 REGIONS = ('ram', 'unpack', 'kernel', 'fdt', 'ramdisk', 'scratch', 'fit')
 
 
@@ -48,6 +51,12 @@ def check(contract):
     for record in [nand.get('boot'), nand.get('env'), *(slots.get(letter) for letter in ('a', 'b'))]:
         require(isinstance(record, dict) and record.get('label') and record.get('offset', -1) % nand['erase'] == 0
                 and record.get('size', 0) % nand['erase'] == 0 and record['size'] > 0, f'not a partition record: {record}')
+    boot = nand['boot']['size']
+    for copy in nand.get('copies', ()):
+        require(isinstance(copy.get('start'), int) and isinstance(copy.get('size'), int) and copy['start'] % nand['erase'] == 0
+                and 0 < copy['start'] < copy['start'] + copy['size'] <= boot, f'a loader copy outside the boot partition: {copy}')
+    require(all(isinstance(page, int) and 0 <= page * nand['page'] < boot for page in nand.get('fcb_pages', ())),
+            'an FCB page outside the boot partition')
 
 
 def tool(directory, relative):
@@ -78,3 +87,53 @@ def agrees(contract, declared):
         if tuple(declared.get(label, ())) != place:
             raise Refused(f'the loader has {label} at {place[0]:#x}, {place[1]:#x} bytes; the image\'s tree has '
                           + (f'{declared[label][0]:#x}, {declared[label][1]:#x} bytes' if label in declared else 'no such partition'))
+
+
+def of(record):
+    """The contract a package was made with: its record {build_id, sha256} names a published build, whose contract must
+    be exactly that one."""
+    require(isinstance(record, dict) and isinstance(record.get('build_id'), str) and '/' not in record['build_id'],
+            'the package names no loader build it was made with')
+    directory = STORE / record['build_id']
+    require(directory.is_dir(), f'loader build {record["build_id"]} is not published in {STORE}')
+    contract = read(directory)
+    require(sha256((directory / 'contract.json').read_bytes()) == record.get('sha256'),
+            f'the package was made with another contract than loader build {record["build_id"]}\'s')
+    return contract
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """The NAND as a loader build has it: page and erase sizes, the partitions it knows by label, and the boot
+    partition's layout (each loader copy's start and size, the pages holding FCBs)."""
+    page: int
+    raw_page: int
+    erase: int
+    sizes: dict
+    copies: tuple = ()
+    fcb_pages: tuple = ()
+
+    def raw(self, size):
+        """How many raw bytes (data and OOB) `size` data bytes are."""
+        return size // self.page * self.raw_page
+
+    @property
+    def raw_block(self):
+        return self.raw(self.erase)
+
+    def block(self, data, offset):
+        """The raw bytes of the erase block at `offset` (in data bytes from the partition's start)."""
+        at = self.raw(offset)
+        return data[at:at + self.raw_block]
+
+    def sysfs(self, label):
+        """What the running kernel's sysfs must show for the partition, as a package states it."""
+        return dict(size=self.sizes[label], erasesize=self.erase, writesize=self.page, oobsize=self.raw_page - self.page, bad_blocks=0)
+
+
+def geometry(contract):
+    """The NAND geometry of a loader contract."""
+    nand = contract['nand']
+    return Geometry(nand['page'], nand['raw_page'], nand['erase'],
+                    {label: size for label, (_, size) in partitions(contract).items()},
+                    tuple((copy['start'], copy['size']) for copy in nand.get('copies', ())), tuple(nand.get('fcb_pages', ())))
