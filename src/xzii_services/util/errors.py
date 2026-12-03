@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The one refusal: something `xs` does not do, or stopped before doing; its text says why.
 
 The command exits 1 on it (cli.EXIT). It is a ValueError because every refusal is an input or a state that is

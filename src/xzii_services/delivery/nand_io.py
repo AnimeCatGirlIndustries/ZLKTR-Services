@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The NAND as the recovery image's writers see it: the partitions a loader or slot write touches and reads, by label,
 their geometry, raw and ECC reads, and the bounded block writer (one erase block, stopping at the first error, never
 relocating; general nandwrite can relocate after a program failure even with --noskipbad)."""

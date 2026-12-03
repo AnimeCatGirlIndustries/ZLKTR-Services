@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A nand-boot package: one loader copy of the boot partition, as declared bytes and ordered steps.
 
 The package is xz-uboot's (`xzboot boot-package`, schema 3): the boot partition's raw bytes before and

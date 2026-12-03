@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The controller's NAND partitions, by label: the table the running kernel has (/proc/mtd, sysfs where the kernel
 has it, and where each partition starts from the running kernel's own tree, /sys/firmware/fdt), and the table an
 image's own device tree declares (its fixed-partitions).

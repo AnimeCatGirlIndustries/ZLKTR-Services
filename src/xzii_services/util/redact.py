@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Nothing that is printed or recorded carries an Ethernet or IP address of the controller or this network: they are replaced here."""
 import re
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The capture root's DHCP rescue (stock/dhcp_rescue.sh), run with stand-ins for ifconfig, route, udhcpc and sleep."""
 import os
 from pathlib import Path

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The zImage header reader (xzii_services.image.zimage): its sizes, and what it refuses."""
 import struct
 

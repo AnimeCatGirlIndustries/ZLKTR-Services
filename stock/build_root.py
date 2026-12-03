@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Build a private RAM root from the unit's ECC-corrected software captures.
 
 Run in the legacy compiler container. /backup, /inputs and /recipe are read-only;

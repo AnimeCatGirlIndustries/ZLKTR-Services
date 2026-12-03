@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The partitions by label: the running kernel's table, where each starts from its own tree, and an image's tree."""
 from conftest import TABLE, mtd_answer, tree
 import pytest

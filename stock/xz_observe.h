@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: MIT */
 #undef TRACE_SYSTEM
 #define TRACE_SYSTEM xz_observe
 

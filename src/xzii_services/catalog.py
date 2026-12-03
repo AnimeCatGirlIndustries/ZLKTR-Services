@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The catalog: the images this machine can give the controller, and which one the boot loader boots.
 
 An image is a directory, `images/NAME/` in the store, holding `boot.img`: the one file the boot loader

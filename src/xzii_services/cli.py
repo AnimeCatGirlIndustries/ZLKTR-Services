@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """xs: the one command of xzii-services.
 
     xs image add NAME FILE [--origin TEXT] [--check 'WHAT PASSED']...

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Every test of the package runs against a store of its own, never this machine's."""
 from pathlib import Path
 import struct

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The catalog through the command: add, check, rename, remove, select, list."""
 import json
 import subprocess

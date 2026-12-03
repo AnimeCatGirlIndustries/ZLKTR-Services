@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A read-only TFTP server: what the controller's boot loader fetches its image from.
 
 It serves what a function from a requested name to a file gives it, and nothing else: `selection`

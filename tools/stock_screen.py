@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The stock screen as a PNG, to look at.
 
     uv run tools/stock_screen.py OUT.png                 # read /dev/fb0 off the controller now

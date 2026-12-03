@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """One loader copy from a nand-boot package, from recovery; capture, plan, write/readback, arm.
 
 Only the boot MTD is written, and of it only the package's copy and the FCB blocks, one erase block per

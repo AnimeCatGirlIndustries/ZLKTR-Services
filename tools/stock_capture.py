@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Take bus captures from the stock 3.0 capture image on the unit (the observation kernel's hooks), one file a step.
 
     uv run tools/stock_capture.py status

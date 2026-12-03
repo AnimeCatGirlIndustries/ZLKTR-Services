@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Stop the xzii application cgroup for kexec after removable media is disconnected.
 
 The supervisor, SSH and watchdog remain outside this group. Freeze holds children

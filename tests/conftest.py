@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """pytest's temporary directories go on the PMD volume beside the other caches, not the internal disk: the loader
 and slot tests build whole-partition fakes, and pytest keeps its last three runs (about 1 GB each)."""
 import copy

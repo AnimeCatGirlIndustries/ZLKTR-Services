@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The boot loader's settings: U-Boot's environment on the controller's NAND.
 
 The environment is one block of 128 KiB at the start of the `env` partition: a CRC-32 of the rest, then

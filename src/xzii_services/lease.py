@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Leases: one holder at a time for each exclusive thing on this machine (the unit, the emulator, a kernel build).
 
 A lease is the operating system's lock (flock) on one file a resource, `leases/RESOURCE.lock` in the

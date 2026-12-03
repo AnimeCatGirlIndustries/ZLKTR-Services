@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Build a private stock observation image; never contacts the controller."""
 import argparse
 from pathlib import Path

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """tools/stock_screen.py: the PNG, without the controller."""
 import struct
 import zlib

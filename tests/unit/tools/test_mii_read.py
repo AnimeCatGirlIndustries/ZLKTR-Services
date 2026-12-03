@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """mii-read's argument parsing, compiled for this machine and called; and that its source cannot write.
 
 The executable itself runs only on ARM: build.sh makes it, and what it reads needs the unit's driver.

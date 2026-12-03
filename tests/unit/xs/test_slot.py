@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A kernel slot from a nand-slot package, against a stand-in recovery controller."""
 import json
 

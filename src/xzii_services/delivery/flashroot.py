@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The root on the deck's own flash: laying the flash root's partition out on a unit (`xs flashroot`).
 
 What is laid out is a system volume, zlktr-xz's store artifact (kind `system-volume`): its UBIFS image and, in its

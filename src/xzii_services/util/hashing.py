@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The one hash every record, check and comparison in xs uses: SHA-256, as lowercase hex."""
 import hashlib
 

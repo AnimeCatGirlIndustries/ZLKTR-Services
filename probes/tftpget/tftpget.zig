@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 // A TFTP read client for the controller: fetches NAME from HOST:PORT, keeps nothing, and prints the bytes, the
 // blocks, what was sent again and the SHA-256 of what arrived.
 //   tftpget HOST PORT NAME [BLOCKSIZE]

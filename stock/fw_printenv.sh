@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Read-only snapshot of the captured environment. Never accesses a flash device.
 only_value=0
 if [ "${1:-}" = -n ]; then only_value=1; shift; fi

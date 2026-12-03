@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The command line a kexec load starts an image with, and the connection it uses."""
 import pytest
 

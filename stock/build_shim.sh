@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # The shim (shim.S, shim.c) built in the stock container: /recipe is this directory, /out takes
 # shim.bin. Linked at two addresses; the two images must be the same bytes, or something in it
 # depends on where it runs.

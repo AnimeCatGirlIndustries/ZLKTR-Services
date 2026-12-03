@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A loader copy from a nand-boot package, against a stand-in recovery controller.
 
 Synthetic raw data for admission and ordering; BCH and the ROM's own reading are covered by the XZ

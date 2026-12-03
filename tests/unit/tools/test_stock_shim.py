@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The shim's tree-to-tags part, compiled for this machine and called, and its packer.
 
 shim.c is the same file the stock container compiles for the controller; here the host's C compiler

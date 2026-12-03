@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Apply bounded observation hooks to a disposable copy of the vendor tree.
 
 Kind 0: actual SPI submission/completion, including the ready-line fast path.

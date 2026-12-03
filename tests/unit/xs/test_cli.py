@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """What every verb exits with: one code per outcome, whichever module refused or failed."""
 from xzii_services import cli, lease, unit
 from xzii_services.util.errors import Refused

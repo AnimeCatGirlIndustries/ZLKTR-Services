@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The kernel command line of an image, one rule set: how it splits into words, what an image's own tree may and must
 say, and what the words say about the image. A line is always the tree's own /chosen/bootargs; packaging adds only the
 identity, delivery only the source.

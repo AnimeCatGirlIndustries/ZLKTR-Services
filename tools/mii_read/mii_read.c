@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 /* mii-read ADDR REG [IFACE]: one MII register of a device on an Ethernet interface's MDIO bus, read
  * through the interface's driver, for the stock 3.0 image on the unit. It reads only: the two ioctls
  * it makes are SIOCGMIIPHY (which address the driver's PHY is at; the driver also reads that PHY's

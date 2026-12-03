@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 set -eu
 cd /work/linux
 export KBUILD_BUILD_USER=xzii KBUILD_BUILD_HOST=stock-observe

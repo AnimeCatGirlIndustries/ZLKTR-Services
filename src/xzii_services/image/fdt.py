@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Bounded FDT property reader, shared by board DTB and inline FIT admission.
 
 Offsets refer to the original bytes, so a verified FIT component can be extracted

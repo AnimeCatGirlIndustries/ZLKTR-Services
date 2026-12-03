@@ -85,3 +85,8 @@ uv run ruff check
 `tests/emulator/` holds the production delivery paths (`xs load`, `xs bootloader`, `xs kernel`) run against an
 emulated machine that its caller, xz-uboot's suites, starts and holds under the `emulator` lease;
 [docs/packaging.md](docs/packaging.md) says what each shows.
+
+## License
+
+MIT: [LICENSE](LICENSE). The stock 3.0 build (`stock/`) compiles the vendor's GPL Linux 3.0.101 source, which this
+repository does not contain; a kernel built from it is GPL.

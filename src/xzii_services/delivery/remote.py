@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """What every delivery asks of the controller before it changes anything: what it is, what it runs, its RAM
 scratch, and files put there and checked whole before anything uses them."""
 import hashlib

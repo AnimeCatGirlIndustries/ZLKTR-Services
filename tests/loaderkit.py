@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A loader build for tests: loader 4422dbd0's contract, and its directory laid out as xz-uboot publishes it."""
 import copy
 import hashlib

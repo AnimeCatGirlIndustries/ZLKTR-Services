@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Production loader delivery on an already leased emulator; only SSH routing changes.
 
     uv run tests/emulator/bootloader.py --port P --out RESULT.json capture|plan|install|restore|arm|restart PATH

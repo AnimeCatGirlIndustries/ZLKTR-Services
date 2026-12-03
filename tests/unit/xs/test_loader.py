@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A loader build's contract: read only through its manifest, checked, and compared with an image's tree."""
 from conftest import TABLE
 import pytest

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-only */
+/* SPDX-License-Identifier: MIT */
 /* What stands in front of the 3.0 zImage when a modern loader or kexec starts it: entered with a
  * device tree in r2, it writes the tag list (shim.c) and enters the zImage as stock loader A
  * does: r0 = 0, r1 = the board's number, r2 = the list.

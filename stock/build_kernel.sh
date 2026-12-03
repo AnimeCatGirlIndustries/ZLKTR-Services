@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Container inputs: /vendor (read-only vendor tree), /recipe (this directory),
 # /out (an isolated output directory). The source is copied into container RAM/disk.
 set -eu

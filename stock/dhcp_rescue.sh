@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # The capture root's DHCP rescue, started by early.sh after dropbear, in the background.
 #
 # The stock program asks DHCP for eth0's address once; if that fails it takes a link-local address

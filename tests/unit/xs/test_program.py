@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """xs deck against a stand-in controller: a supervisor that starts the binary /run/deck.path names."""
 import struct
 

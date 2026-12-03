@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The one way xs writes text another program reads: JSON documents, shell command lines for the controller, and
 device-tree source for mkimage. Data in, text out; nothing is written by hand elsewhere."""
 import json

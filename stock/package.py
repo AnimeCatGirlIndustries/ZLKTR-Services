@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Put the shim in front of the built kernel and pin the private image's inputs."""
 import argparse
 import json

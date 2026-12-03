@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The journal: one line of JSON for each thing `xs` did or refused, in the store.
 
 Appended with one write a line, so lines from commands running at once do not mix.

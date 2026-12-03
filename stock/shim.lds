@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-only */
+/* SPDX-License-Identifier: MIT */
 /* The shim as one block of SHIM_SIZE bytes: the header and code first, the stack in the rest.
  * BASE is given on the command line; build_shim.sh links at two and compares, which is the check
  * that nothing in it depends on where it runs.

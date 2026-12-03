@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # mii-read built in the stock container (the stock image's compiler, GCC 4.9.4, no C library):
 # /src is this directory, /out takes mii-read and build.txt. A static ARM executable with no
 # interpreter and no dynamic section.

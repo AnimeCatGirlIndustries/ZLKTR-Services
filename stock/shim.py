@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The shim in front of a 3.0 zImage: one kernel image that a modern loader or kexec can start.
 
 The 3.0 kernel takes the board's number and a tag list, as the stock loader A gave it. The modern

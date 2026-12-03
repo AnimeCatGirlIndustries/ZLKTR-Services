@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Exercise the production load path against an already leased, running emulator.
 
 Only SSH routing is replaced: the QEMU forward substitutes for router DNS. Image admission,

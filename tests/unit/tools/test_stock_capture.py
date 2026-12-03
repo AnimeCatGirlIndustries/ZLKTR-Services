@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """tools/stock_capture.py: the parts that need no unit."""
 import subprocess
 

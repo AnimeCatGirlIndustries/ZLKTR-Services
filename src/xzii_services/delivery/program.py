@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Run a development build of the deck program on the controller now: no kexec, a few seconds.
 
 For a change to the program alone. The controller must be running a development (utility) image, whose

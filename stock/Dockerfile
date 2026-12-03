@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # Separate from the mainline build. GCC 4.x is required by this vendor tree.
 # docker build --platform linux/amd64 -t xzii-stock-kbuild stock
 ARG BASE=debian:bookworm-slim

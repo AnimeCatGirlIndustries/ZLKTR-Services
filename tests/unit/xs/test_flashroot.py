@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """xs flashroot against a stand-in recovery controller: the system volume's check, the plan's refusals, the install's
 order with its save and read-back, and the way back from a recorded save."""
 import json

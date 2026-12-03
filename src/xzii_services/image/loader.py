@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A loader build's contract: what the boot loader xz-uboot built does, as xz-uboot states it (contract.json, named
 with its SHA-256 in the build's manifest.json). Everything xs needs of the loader is read from here: the boot file it
 fetches, the FIT configuration it starts, the memory a FIT is loaded into, the NAND geometry and the boot partition's

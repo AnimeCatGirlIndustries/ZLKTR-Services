@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Reaching the controller: by its name on the network, over SSH.
 
 The controller takes its address by DHCP, and the router gives that address the name below. The name

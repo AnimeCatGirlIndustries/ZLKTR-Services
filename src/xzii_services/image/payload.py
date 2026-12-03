@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """One admitted Linux payload for TFTP, inspection and kexec, independent of its envelope."""
 from dataclasses import dataclass
 import hashlib

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # The root's one added step, after the factory "filesystems" step and before rc.local
 # starts the factory application: bring the network up as the factory's own initramfs does,
 # and start key-only SSH (the address is the factory program's, by DHCP). Every step stands alone: a failure of one

@@ -6,6 +6,8 @@ name = "xzii-services"
 version = "0.0.0"
 description = "Delivery of images to the XDJ-XZ: catalog, TFTP, boot environment, kexec, leases"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]

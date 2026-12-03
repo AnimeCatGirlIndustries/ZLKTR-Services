@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """A kernel slot from a declared-bytes package: install a FIT there, or put the stock copy back.
 
 The package is xz-uboot's (`xzboot` nand-slot, schema 3): the slot's raw bytes before and after (mainline

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The canonical spec-driven Linux packager. Consumers provide built files, never source imports."""
 import json
 import os

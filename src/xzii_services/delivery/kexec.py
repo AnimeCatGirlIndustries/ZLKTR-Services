@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """Run an image on the controller now: kexec from the Linux image it is running.
 
 Nothing is written to the controller's NAND, and the boot loader is not involved: a power cycle

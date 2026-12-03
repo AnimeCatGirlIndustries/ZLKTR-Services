@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The one renderer: JSON documents, shell words, device-tree source."""
 import json
 import subprocess

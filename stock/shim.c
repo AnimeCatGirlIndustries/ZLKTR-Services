@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 /* The tag list a Linux 3.0 kernel is started with, made from the device tree a modern loader or
  * kexec hands over.
  *

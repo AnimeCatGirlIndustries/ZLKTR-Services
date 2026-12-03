@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MIT
 /* The tree a stock 3.0 image is packaged with for loader B and kexec. It describes no board: the
  * 3.0 kernel has its board file. It carries what the shim (shim.c) turns into the tags that kernel
  * is started with, and what a loader fills in on the way:

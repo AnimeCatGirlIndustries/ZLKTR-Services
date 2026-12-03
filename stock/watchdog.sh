@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 # The first thing /init runs, before the factory's init. The modern loader starts the SoC's watchdog
 # before it jumps (60 s), and a kernel of ours that had it open leaves it running at a kexec (128 s); once
 # started it cannot be stopped. The 3.0 driver services it only while its device is open, and

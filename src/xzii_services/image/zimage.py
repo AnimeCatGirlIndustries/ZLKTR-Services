@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The ARM zImage's own header (arch/arm/boot/compressed/head.S and vmlinux.lds.S)."""
 import struct
 

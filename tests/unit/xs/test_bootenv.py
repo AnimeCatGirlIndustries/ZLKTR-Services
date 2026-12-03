@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-only
+# SPDX-License-Identifier: MIT
 """The environment partition: the block's form, and the steps of writing a saved block back."""
 import hashlib
 
