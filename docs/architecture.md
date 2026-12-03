@@ -1,0 +1,260 @@
+# Architecture
+
+How `xs` is put together, and how its main mechanisms work. The detailed contracts are in
+[packaging.md](packaging.md) (packages, kexec, the NAND writers), [boot-settings.md](boot-settings.md)
+(what boots, the environment partition) and [network.md](network.md) (how the controller is found).
+This document links to them rather than repeating them.
+
+## Where it sits
+
+The other projects build things and hand them over as files with manifests. This project never imports
+their code.
+
+| From | What | Where it is read from |
+|---|---|---|
+| The kernel project (ZLKTR-Linux) | The kernel, its device trees and `System.map` | The kernel store, named in a package spec by path and SHA-256 |
+| The runtime project (ZLKTR-XZ) | Root filesystems, the system volume for the flash root, the deck program | The root store; the deck program as a file |
+| The boot loader project (ZLKTR-UBoot) | A loader build (its contract and tools), and NAND packages for a loader copy or a kernel slot | The loader store, `/Volumes/PMD/build/loader/<build id>/`; packages as directories |
+| The emulation project (ZLKTR-Emulation) | The emulated controller | Started by the boot loader project's suites, which run this project's delivery code |
+
+From there to the controller is this project's work. There are three ways an image reaches it:
+
+1. **Network boot.** `xs package` makes a FIT, `xs image add` puts it in the catalog, `xs select` chooses
+   it, and `xs serve` gives it to the boot loader by TFTP at the controller's next power-on.
+2. **Kexec.** `xs load` puts the image in the running controller's memory and starts it now. Nothing is
+   written to flash; a power cycle returns the controller to its boot settings.
+3. **NAND.** From a recovery image, `xs bootloader`, `xs kernel` and `xs flashroot` write a loader copy, a
+   kernel slot or the flash root, and `xs bootenv write` writes the environment partition.
+
+## The command
+
+Everything is one command, `xs` (`src/xzii_services/cli.py`). `uv sync` installs it as `.venv/bin/xs`;
+other programs call that path directly. `uv run xs COMMAND --help` lists each command's options.
+
+| Command | What it does |
+|---|---|
+| `xs package SPEC --loader BUILD --out DIR` | Packages a kernel, its device tree and (when it has one) its initramfs into a FIT for one loader build |
+| `xs image add/check/rename/remove/inspect` | The catalog's images; `inspect` checks a FIT or package without adding it |
+| `xs list`, `xs select NAME`, `xs select --clear` | Which image the controller boots at its next power-on |
+| `xs serve`, `xs export-tftp DIR` | The TFTP server; the same files written to a directory, for the emulator |
+| `xs load NAME --plan`, `xs load NAME` | A read-only check of the running controller; a kexec load |
+| `xs deck FILE`, `xs deck --back` | A development build of the deck program, run now without a kexec |
+| `xs unit status`, `xs unit ssh` | What the controller runs; a shell on it |
+| `xs bootloader capture/plan/install/restore/arm/restart` | One loader copy in the boot partition |
+| `xs kernel plan/install/restore a\|b PACKAGE` | One kernel slot |
+| `xs flashroot plan/install VOLUME`, `xs flashroot restore SAVED` | The root filesystem on the controller's own flash |
+| `xs bootenv show`, `xs bootenv write --file BLOCK` | The environment partition, which holds the unit's identity |
+| `xs lease run/hold/release/status` | The leases |
+
+Every command ends with one of these exit statuses: 0 done; 1 refused (something `xs` does not do, or
+stopped before doing, printed as `REFUSED: why`); 2 failed; 3 the controller did not answer; 75 a lease is
+held by another.
+
+### The store and the journal
+
+The store is this computer's state: `store/` in the checkout, or the directory named by `XS_STORE`
+(`src/xzii_services/util/store.py`). It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
+leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
+`flashroot/`). It is never committed.
+
+The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
+who, what, and the details (`src/xzii_services/util/journal.py`). Lines from commands running at once do
+not mix, because each is one write. Who is the holder name in `XZII_HOLDER`, or the user's login name.
+No journal entry records the TFTP client's address. The results of `xs load --plan`, `xs kernel`,
+`xs flashroot` and `xs bootenv show`, and the message for an unreachable controller, pass through a redactor
+that replaces IP and Ethernet addresses (`src/xzii_services/util/redact.py`). The store is private all the same:
+a saved environment block holds the unit's identity (its Ethernet address and serial number), and a NAND
+capture holds the controller's own software.
+
+### Reaching the controller
+
+`src/xzii_services/unit.py`. The controller takes its address by DHCP, and the router gives that address
+the name `xdj-xz`. `xs` asks the router itself for that name (this computer's default gateway, with `dig`),
+so no address is written anywhere. One run of `xs` makes one SSH connection and sends every command
+through it. `XS_UNIT_SSH` can replace the whole SSH command line, for a controller reached another way.
+If the controller does not answer, a command exits with status 3.
+
+`src/xzii_services/delivery/remote.py` holds what every delivery asks first: what the controller is (an
+XDJ-XZ, real or emulated), the words of its running kernel's command line, and whether its `/tmp` is RAM
+with room enough. It also puts files in the controller's RAM and checks each one arrived whole, by
+`sha256sum` (or `md5sum` where that is all the system has), before anything uses it.
+
+## Leases
+
+`src/xzii_services/lease.py`; how a session takes one is in [AGENTS.md](../AGENTS.md).
+
+Several sessions work on this machine at once, and three things can only have one user at a time:
+the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-build`). Each has a lease.
+
+- A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
+- `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
+  inherited, so the lease lasts exactly as long as that process. A process that dies holds nothing, and
+  nothing ever has to judge whether a lease is stale.
+- `xs lease hold ... --minutes N` holds a lease across several commands; it ends by itself after N minutes,
+  or with `xs lease release`.
+- When another holds it, `run` exits with status 75 and one line naming the holder. With `--wait SECONDS`
+  it queues instead; waiters are served first come, first served, and a run without `--wait` is refused
+  while anyone waits.
+- The emulator has two places, so two emulated controllers can run at once; each run takes a free place,
+  and `--sole` takes both.
+- A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
+  further commands under the same lease.
+
+The commands that change or run something on the controller take the `unit` lease themselves: `xs load`,
+`xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`, `xs flashroot
+install/restore` and `xs bootenv write`. Reading the controller takes no lease: the read-only `plan` of each
+writer, `xs bootloader capture`, `xs load --plan`, `xs unit` and `xs bootenv show` run without one.
+
+A lease keeps cooperating sessions apart. The holder's name is an environment variable anyone can set, so it
+is not a security boundary.
+
+## Packaging
+
+`src/xzii_services/image/package.py`; the contract is [packaging.md](packaging.md#payloads).
+
+`xs package SPEC --loader BUILD --out DIR` turns built files into the one file the boot loader starts, a
+FIT.
+
+**The spec** is a small TOML file: a profile, a target (hardware or emulator), the kernel release, a
+provenance note, and the inputs, each by path and SHA-256. The inputs are the kernel (an ARM zImage), its
+device tree, its `System.map`, and an initramfs when the image starts from one. An input whose bytes differ
+from its SHA-256 is refused.
+
+**The command line** has one home: the input tree's `/chosen/bootargs`. One set of rules
+(`src/xzii_services/image/words.py`) reads it for packaging, admission and kexec alike. The profile is what
+the words say: `recovery`, `dev` (utility), neither (release), `dev` with `rdinit=/bin/sh` (diagnostic), or
+the stock word. The spec's profile must match. An image carries an initramfs exactly when its line starts
+from one (`rdinit=`). A release that boots from flash has `init=` and `root=` instead, and its FIT holds
+only the kernel and the tree.
+
+**The loader build** is named by its directory, usually a published build in the loader store. Its
+`contract.json` (`src/xzii_services/image/loader.py`), checked against the build's manifest, says
+everything the loader decides: where the FIT is loaded, where each part goes and how large it may be,
+the room for the unpacked kernel, the FIT configuration it starts, and whether it boots a FIT without an
+initramfs. The build's own `mkimage` and `dtc` make the FIT, each checked against the manifest.
+
+**The FIT** is made twice and compared byte for byte, so packaging is reproducible. The image's identity is
+12 hex digits of a SHA-256 over the profile, target, release, command line and input hashes. Packaging
+adds it to the command line in a copy of the device tree as `xzii.image=`. The finished FIT is checked
+again by the same admission code that checks any image (`src/xzii_services/image/payload.py`): the
+SHA-256 of each part, the zImage, the device tree, the command line. The manifest beside it records the
+inputs, the tools' hashes, the loader build and its contract's hash.
+
+## The catalog and selection
+
+`src/xzii_services/catalog.py`.
+
+The catalog is `catalog.json` in the store: for each image its length, SHA-256, when it was added, by whom,
+where it came from and the checks it is recorded to have passed; and which image is selected for the one
+name the boot loader asks for, `xdj/boot.itb`.
+
+- `xs image add NAME FILE` copies a FIT into `images/NAME/boot.img`. Given a package directory or its
+  manifest, it checks the package first. Given a bare file, it adds it as it is today; checking every form
+  on admission is planned.
+- `xs select NAME` refuses an image whose file changed since it was added, or that does not start as a
+  FIT. `xs select --clear` serves nothing, so the loader's fetch fails and it boots from its NAND slots.
+- Every change is made under a lock and written by rename, so two commands at once lose nothing and a
+  reader never sees half a file. `xs select` does not take the `unit` lease.
+
+## The TFTP server and its journal
+
+`src/xzii_services/delivery/tftp/server.py`.
+
+`xs serve` answers read requests on UDP port 69. It serves exactly one name, `xdj/boot.itb`, and gives the
+image currently selected for it, reading the catalog at every request, so a new selection takes effect
+with no restart. Anything else gets a TFTP error. The protocol is RFC 1350 read requests in octet mode,
+with the block size option of RFC 2348 when a client asks for it. Each transfer runs in its own thread on
+its own port, and a block is sent again after a second without its acknowledgement, up to eight times.
+The server sends the selected file as it is on disk; checking it against the catalog's SHA-256 on every
+request is planned.
+
+Every transfer is written to the journal as a `tftp transfer` entry: the name, whether it passed, the
+bytes, the blocks and how many were sent again. The client's address is never written. When this
+checkout's code changes, the server restarts itself as the same process once nothing is being sent and only
+if the new code imports; that keeps macOS's local network permission
+([network.md](network.md#macos-local-network-permission)).
+
+`xs export-tftp DIR` writes the selected image under the same name, with a manifest, for an emulated
+controller's TFTP.
+
+## Kexec loads
+
+`src/xzii_services/delivery/kexec.py`; the steps are in [packaging.md](packaging.md).
+
+`xs load NAME` starts an image on the running controller now. `xs load NAME --plan` makes the same checks
+and changes nothing.
+
+1. The image is admitted (the same FIT checks as packaging). Its target must be the running controller's
+   (hardware or emulator), the running kernel must have kexec with nothing loaded, and `/tmp` must be RAM
+   with room for the image.
+2. The runtime must be clean: no mounted storage, and the deck program stopped or frozen. With
+   `--stop-deck`, `xs` freezes and stops the application's cgroup and unmounts USB sticks that are already
+   disconnected (`src/xzii_services/delivery/quiesce.py`).
+3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
+   each checked by hash, and `kexec -l` loads them.
+4. The new kernel's command line is the image's own, plus the unit's Ethernet address (unless the tree
+   names one) and `xzii.source=kexec`. Nothing of the running command line carries over.
+5. `kexec -e` starts it. `xs` then waits up to 180 seconds for the controller to answer by name with a new
+   boot id, the image's identity and the kexec source word.
+
+`xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and
+asks the running program to stop; the supervisor starts the new one (`src/xzii_services/delivery/program.py`).
+
+## The NAND writers
+
+The controller's flash holds the boot partition (two loader copies and their FCB control blocks), the
+environment partition, two kernel slots (`kernel_a`, `kernel_b`) and the flash root (`ubi`). Each has a
+writer. What they share:
+
+- **From recovery.** The loader, slot and flash-root writers run only when the controller runs a recovery
+  image: its kernel attaches nothing at boot, and its root carries the tools (a bounded block writer,
+  `mtd-block-write`, and mtd-utils).
+- **Partitions by label.** A writer finds what it writes by name in the running kernel's table
+  (`/proc/mtd`), and where each partition starts from the running kernel's own device tree
+  (`/sys/firmware/fdt`), never by a fixed number or address (`src/xzii_services/delivery/device.py`).
+- **Geometry from the package.** A loader or slot package names the loader build it was made with. `xs`
+  reads that build's contract from the loader store and takes the page and erase sizes, the partitions'
+  sizes and the boot partition's layout from it; it keeps no NAND layout of its own. The package's
+  partition must be where the running kernel has it.
+- **Saved first, read back after.** Each writer saves or captures what is there before anything changes,
+  and reads back what it wrote. The loader and slot writers write one erase block at a time with the
+  bounded writer, read each block back raw, and at the end compare the whole partition, and the regions they
+  must not change, with what they expect; an interrupted write resumes from the same package. The flash
+  root is formatted and filled through UBI, and read back through UBI. The environment is one block, erased,
+  written and read back.
+- **The `unit` lease** is taken by the command.
+
+| Writer | Source | Its own checks, in short |
+|---|---|---|
+| Loader copy: `xs bootloader` | `src/xzii_services/delivery/bootloader.py`, `image/bootloader.py` | Copy 1 is written while every FCB points at copy 2, so the boot ROM always has a whole copy to start; the other copy must read through ECC first; this copy must read back through ECC before any FCB changes; the loader must fetch the boot file `xs` serves; the recovery tools must match the hashes the package was qualified with |
+| Kernel slot: `xs kernel` | `src/xzii_services/delivery/slot.py` | Only the named slot is written; the slot must match the package outside its blocks; a FIT's own device tree must agree with the running table about the slot and every partition the new image attaches |
+| Flash root: `xs flashroot` | `src/xzii_services/delivery/flashroot.py` | The layout comes from the system volume's manifest and must match the running table; nothing may be attached to the partition; the image must read back through UBI; a restore takes only a save an install recorded |
+| Environment: `xs bootenv write` | `src/xzii_services/delivery/bootenv.py` | A new block may not drop or change the eight variables a wipe loses (among them the unit's identity); it runs on the factory system or a recovery image, and needs their `flash_erase` |
+
+The step-by-step contracts are in [packaging.md](packaging.md#loader-copies),
+[packaging.md](packaging.md#kernel-slots), [packaging.md](packaging.md#the-flash-root) and
+[boot-settings.md](boot-settings.md#the-environment-partition).
+
+## Tests
+
+`uv run pytest -q` runs the unit tests in `tests/unit/`. They use stand-in controllers that answer the
+commands `xs` sends, and touch no controller or emulator. `tests/emulator/` holds small programs that run
+the real delivery code (kexec loads, loader copies, kernel slots, the flash root) against an emulated
+controller. The boot loader project's suites start the emulator, take its lease and run them; for the loader
+and slot writers they also cut power and fail writes partway through, and check that the controller still
+starts.
+
+## What is proven, and what is not
+
+[plan.md](plan.md) lists what works. In short, from this tree's records:
+
+- Network boot, the catalog and selection, packaging and kexec loads are listed there as working.
+- Both loader copies on the controller are the modern loader; the boot loader project holds the install
+  record.
+- The loader, slot and flash-root writers pass on the emulator; for the loader and slot writers that
+  includes power cuts and write failures partway through.
+- The flash root has not yet been written on a real controller ([packaging.md](packaging.md#the-flash-root)).
+  This tree does not record a kernel-slot write on a real controller; the boot loader project's records
+  would hold one.
+- A release image booting its root from the laid-out flash has run on the emulator
+  ([packaging.md](packaging.md#the-flash-root)); it has not been shown on a real controller here.

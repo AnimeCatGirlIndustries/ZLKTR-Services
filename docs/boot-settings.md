@@ -33,14 +33,15 @@ uv run xs bootenv show             # the identity and the kept variables; --all 
 uv run xs bootenv write --file F   # a saved block back
 ```
 
-`write` needs the controller running a utility or recovery image on xz-linux's trees, which leave every NAND
-partition writable: started with `xs load`, or booted from the network. It takes the `unit` lease,
+`write` needs the controller running a system whose kernel leaves the partition writable and which has
+`flash_erase`: the recovery image (xz-linux's trees leave every NAND partition writable; started with `xs load`,
+or booted from the network) or the factory system. It takes the `unit` lease,
 records the write in the journal, and says each step as it does it:
 
 | Step | What | Why |
 |---|---|---|
 | 1 | Read the block and save it in `store/bootenv/` | The way back is a file, made before anything changes. |
-| 2 | Put the new block and `flash_erase` in the controller's RAM; compare SHA-256 | Nothing is erased until what will be written is known to have arrived whole. |
+| 2 | Put the new block in the controller's RAM; compare its SHA-256 (or MD5 on the factory system) | Nothing is erased until what will be written is known to have arrived whole. |
 | 3 | `flash_erase` the first erase block of `env` | NAND is written only after an erase. |
 | 4 | `nandwrite` the new block | |
 | 5 | `nanddump` the block and compare it with what was sent | The write is done when the controller reads back exactly the new block. |
@@ -50,7 +51,8 @@ the eight variables that the controller holds. When the block there does not dec
 there is nothing to keep them from, and writing a saved block back is the restore.
 
 Before step 1 it refuses, changing nothing, when the running image does not see a partition named
-`env`, that partition has a bad block, or the running kernel keeps it read-only.
+`env`, that partition has a bad block, the running kernel keeps it read-only, or the running system has no
+`flash_erase`.
 
 If step 5 ever reports a difference, the controller is still running: do not power it off, and write the
 block step 1 saved back with the same command.

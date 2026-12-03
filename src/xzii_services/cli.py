@@ -1,21 +1,27 @@
 # SPDX-License-Identifier: MIT
 """xs: the one command of xzii-services.
 
+    xs package SPEC --loader BUILD --out DIR    a FIT from a hash-pinned spec, for one loader build
     xs image add NAME FILE [--origin TEXT] [--check 'WHAT PASSED']...
     xs image check NAME 'WHAT PASSED'
     xs image rename OLD NEW
     xs image remove NAME
+    xs image inspect FILE
     xs list [--json]
-    xs select NAME
+    xs select NAME | --clear
     xs serve [--address ADDRESS] [--port PORT]
+    xs export-tftp DIRECTORY
 
-    xs load NAME                         run an image from the catalog on the controller now, by kexec
+    xs load NAME [--plan] [--stop-deck]  run an image on the controller now, by kexec
+    xs deck FILE | --back                a development build of the deck program, run now
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
     xs bootenv show [--all]              the environment on the controller: the unit's identity in it
     xs bootenv write --file BLOCK        write a saved block back: saves what is there, erases, writes, reads back
 
-    xs flashroot plan|install VOLUME | restore SAVED   the root on the controller's own flash
+    xs bootloader capture|plan|install|restore|arm|restart ...   one loader copy, from the recovery image
+    xs kernel plan|install|restore a|b PACKAGE                   one kernel slot, from the recovery image
+    xs flashroot plan|install VOLUME | restore SAVED             the root on the controller's own flash
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
@@ -174,8 +180,7 @@ def serve(args):
 
 
 def load(args):
-    """A kexec trial: nothing persistent changes and a power cycle undoes it. A spec is packaged first,
-    into the store."""
+    """A kexec trial: nothing persistent changes and a power cycle undoes it."""
     entry = catalog.read()['images'].get(args.name)
     if entry is not None:
         wrong = catalog.problem(args.name, entry)
