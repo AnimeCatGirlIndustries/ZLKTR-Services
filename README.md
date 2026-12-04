@@ -36,7 +36,7 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 | `tools/` | Capture tools for the stock software and its screen, and a small MII register reader |
 | `probes/` | A TFTP client for the controller, used to measure transfers |
 | `tests/unit/` | The unit tests: no controller, no emulator |
-| `tests/emulator/` | The delivery paths run against an emulated controller, started by the boot loader project's suites |
+| `tests/emulator/` | The delivery paths run against an emulated controller: the kexec regression starts its own (`kexec_run.py`); the loader and slot paths run in the boot loader project's suites |
 | `docs/` | The documents below |
 
 ## Documents

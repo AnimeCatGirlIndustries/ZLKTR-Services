@@ -237,7 +237,7 @@ Writing, arming and restart are separate unit-leased operations.
 | What the controller is and runs, its RAM scratch, staging checked by hash | `delivery/remote.py` |
 | Read-only load plan and kexec | `delivery/kexec.py` |
 | Disconnected-media application stop | `delivery/quiesce.py` |
-| FIT and utility-to-recovery kexec on a leased emulator | `tests/emulator/load.py` |
+| FIT and utility-to-recovery kexec on an emulated machine it starts | `tests/emulator/kexec_run.py`, `tests/emulator/load.py` |
 | nand-boot package admission, against its loader contract | `image/bootloader.py`, `image/loader.py` |
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
 | Kernel slot plan and writer | `delivery/slot.py` |

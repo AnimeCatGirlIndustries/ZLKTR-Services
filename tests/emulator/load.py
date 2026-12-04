@@ -17,6 +17,32 @@ from xzii_services.image import payload
 from xzii_services.util.hashing import sha256
 
 
+def loads(port, images, stop_deck=False):
+    """Load each image in turn on the emulated machine at `port` with the production path; each must come back as a
+    recovery image with a new boot id and a clean runtime. Returns one record per load."""
+    ssh = ['ssh', '-S', 'none', '-p', str(port), *unit.OPTIONS, 'root@127.0.0.1']
+    results = []
+    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
+        if remote.target() != 'emulator':
+            raise ValueError('load regression requires the QEMU XDJ-XZ model')
+        for index, path in enumerate(images):
+            image = payload.read(path)[0]
+            before = unit.text('cat /proc/sys/kernel/random/boot_id')
+            stop = stop_deck and index == 0
+            review = kexec.plan(image.data, stop_deck=stop)
+            if not review['ready']:
+                raise ValueError(review['blockers'])
+            command_line = kexec.load(image.data, stop_deck=stop)
+            after = unit.text('cat /proc/sys/kernel/random/boot_id')
+            if before == after or 'recovery' not in command_line.split():
+                raise ValueError('recovery did not restart')
+            if kexec.clean_runtime() or unit.text('pidof deck || true'):
+                raise ValueError('target recovery is not clean')
+            results.append(dict(sha256=sha256(image.data), image_id=image.image_id,
+                                boot_id_changed=True, clean_runtime=True, stopped_deck=stop, command_line=command_line))
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, required=True)
@@ -24,26 +50,7 @@ def main():
     parser.add_argument('--stop-deck', action='store_true', help='quiesce an initial utility guest with disconnected storage')
     parser.add_argument('images', nargs='+', type=Path)
     args = parser.parse_args()
-    ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
-    results = []
-    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
-        if remote.target() != 'emulator':
-            raise ValueError('load regression requires the QEMU XDJ-XZ model')
-        for index, path in enumerate(args.images):
-            image, _ = payload.read(path)
-            before = unit.text('cat /proc/sys/kernel/random/boot_id')
-            stop_deck = args.stop_deck and index == 0
-            review = kexec.plan(image.data, stop_deck=stop_deck)
-            if not review['ready']:
-                raise ValueError(review['blockers'])
-            command_line = kexec.load(image.data, stop_deck=stop_deck)
-            after = unit.text('cat /proc/sys/kernel/random/boot_id')
-            if before == after or 'recovery' not in command_line.split():
-                raise ValueError('recovery did not restart')
-            if kexec.clean_runtime() or unit.text('pidof deck || true'):
-                raise ValueError('target recovery is not clean')
-            results.append(dict(sha256=sha256(image.data), image_id=image.image_id,
-                                boot_id_changed=True, clean_runtime=True, stopped_deck=stop_deck, command_line=command_line))
+    results = loads(args.port, args.images, args.stop_deck)
     args.out.write_text(json.dumps(dict(status='passed', transport='QEMU SSH forward; router DNS not tested', loads=results), indent=2) + '\n')
 
 

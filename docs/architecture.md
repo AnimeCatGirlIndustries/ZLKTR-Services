@@ -15,7 +15,7 @@ their code.
 | The kernel project (ZLKTR-Linux) | The kernel, its device trees and `System.map` | The kernel store, named in a package spec by path and SHA-256 |
 | The runtime project (ZLKTR-XZ) | Root filesystems, the system volume for the flash root, the deck program | The root store; the deck program as a file |
 | The boot loader project (ZLKTR-UBoot) | A loader build (its contract and tools), and NAND packages for a loader copy or a kernel slot | The loader store, `/Volumes/PMD/build/loader/<build id>/`; packages as directories |
-| The emulation project (ZLKTR-Emulation) | The emulated controller | Started by the boot loader project's suites, which run this project's delivery code |
+| The emulation project (ZLKTR-Emulation) | The emulated controller | Started by this project's kexec regression, and by the boot loader project's suites, which run this project's loader and slot code |
 
 From there to the controller is this project's work. There are three ways an image reaches it:
 
@@ -238,11 +238,21 @@ The step-by-step contracts are in [packaging.md](packaging.md#loader-copies),
 ## Tests
 
 `uv run pytest -q` runs the unit tests in `tests/unit/`. They use stand-in controllers that answer the
-commands `xs` sends, and touch no controller or emulator. `tests/emulator/` holds small programs that run
-the real delivery code (kexec loads, loader copies, kernel slots, the flash root) against an emulated
-controller. The boot loader project's suites start the emulator, take its lease and run them; for the loader
-and slot writers they also cut power and fail writes partway through, and check that the controller still
-starts.
+commands `xs` sends, and touch no controller or emulator. Among them is the writers' cut matrix: every step of
+both loader copies' packages and every block of a slot install and restore, each stopped five ways (before the
+erase, torn, erased, after the first page, before the last page). The writer must find the partition where the
+cut left it, the same package must finish it, and every interrupted boot partition must still give the boot
+ROM a whole loader copy.
+
+`tests/emulator/` holds small programs that run the real delivery code against an emulated controller:
+
+- `kexec_run.py` starts a machine itself (it takes the emulator lease through the emulation project's
+  launcher), on a utility kernel and root, and loads the recovery images it is given in turn: the utility to
+  recovery handoff, then recovery to recovery. Each must come back by name with a new boot id and a clean
+  runtime.
+- `bootloader.py` and `slot.py` run in the boot loader project's suites, which start the emulator from its
+  boot ROM and keep one cut-and-resume per package kind.
+- `flashroot.py` runs against a machine started on a recovery image with a copy of a NAND chip.
 
 ## What is proven, and what is not
 
