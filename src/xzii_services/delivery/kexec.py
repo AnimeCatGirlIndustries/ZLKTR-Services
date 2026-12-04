@@ -42,6 +42,13 @@ def address():
     return found if ADDRESS.fullmatch(found) and found != '00:00:00:00:00:00' else None
 
 
+def fits(item, device):
+    """Whether a payload is for the device it would run on ('hardware' or 'emulator'). Our own images are
+    built per device: the tree differs. A stock image has one form, the hardware one: its 3.0 kernel reads
+    no tree and has only its board file, so the same bytes go to the emulator's machine."""
+    return item.target == device or item.profile == 'stock'
+
+
 def clean_runtime():
     """No application restart race or mounted storage may cross the kexec boundary."""
     blocked = [row[1] for row in quiesce.mounts()]
@@ -65,7 +72,7 @@ def plan(image, *, stop_deck=False):
     target = remote.target()
     stop_plan = quiesce.plan() if stop_deck else None
     problems = list(stop_plan["blockers"]) if stop_plan else clean_runtime()
-    if item.target != target:
+    if not fits(item, target):
         problems.append(f'payload targets {item.target}, running device is {target}')
     if unit.text('cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent') != '0':
         problems.append('the running kernel has no kexec, or an image is already loaded')

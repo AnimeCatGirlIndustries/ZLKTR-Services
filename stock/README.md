@@ -119,7 +119,9 @@ uv run xs load build/stock-observe-NAME-fit --plan
 ```
 
 The FIT is for loader B over TFTP (never a NAND slot: the root alone is about 30 MB) and `xs load`
-unpacks it for kexec. Neither has started a 3.0 kernel on the controller yet. `xs load` waits 180 s for an
+unpacks it for kexec. It has one form, for the hardware: the 3.0 kernel reads no tree and has only its
+board file, so `xs load` takes the same FIT on the emulator's machine, where it refuses every other
+hardware image. Neither has started a 3.0 kernel on the controller yet. `xs load` waits 180 s for an
 image to answer by name.
 
 Tracing is ftrace/kprobes/usbmon, not modern eBPF. `xz_observe:xz_bus` records

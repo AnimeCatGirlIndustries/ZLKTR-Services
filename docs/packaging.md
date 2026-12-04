@@ -111,7 +111,8 @@ at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 # Clean handoff
 
 `load` checks target, kexec support, scratch RAM and current storage before any
-mutation. It refuses a running deck or any mounted filesystem outside the RAM
+mutation. The payload's target must be the running device, except for the `stock` profile, which has only the
+hardware form and is taken on the emulator's machine too. It refuses a running deck or any mounted filesystem outside the RAM
 and kernel pseudo-filesystem allowlist, including read-only storage mounts.
 The recovery profile has no deck or automounter and is suitable for this path.
 
