@@ -19,6 +19,15 @@ from xzii_services.util.hashing import sha256
 ERASE, PAGE, RAW_PAGE, RAW_BLOCK = G.erase, G.page, G.raw_page, G.raw_block
 (A, COPY), (B, _) = G.copies
 FCB_BLOCKS = bootloader.fcb_blocks(G)
+# How a write can stop: before the erase (None), torn, erased, after the first page, before the last page
+CUTS = [None, 'torn', 'erased', 'first-page', 'last-page']
+
+
+def cut_block(new, cut):
+    """The raw block a write of `new` leaves when it stops at `cut`."""
+    return {'torn': b'\x5c' * 100 + b'\xff' * (RAW_BLOCK - 100), 'erased': b'\xff' * RAW_BLOCK,
+            'first-page': new[:RAW_PAGE] + b'\xff' * (RAW_BLOCK - RAW_PAGE),
+            'last-page': new[:RAW_BLOCK - RAW_PAGE] + b'\xff' * RAW_PAGE}[cut]
 WRITER, REBOOT = b'synthetic writer bytes', b'synthetic restart bytes'
 # The loader build the packages name: the test contract, published by the fixture below
 RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(CONTRACT).encode())}
@@ -203,7 +212,8 @@ class Unit:
             at = offset // PAGE * RAW_PAGE
             if name == self.fail_at:
                 if self.cut:
-                    self.boot[at:at + RAW_BLOCK] = b'\x5c' * 100 + b'\xff' * (RAW_BLOCK - 100)
+                    self.boot[at:at + RAW_BLOCK] = cut_block(self.files[name], self.cut)
+                    self.states.append(bytes(self.boot))      # what the ROM finds if the power goes now
                 raise ValueError('program failed')
             self.states.append(bytes(self.boot))          # the partition as the ROM would find it while this block is written
             self.writes.append(offset)
@@ -286,21 +296,34 @@ def test_a_copy_that_does_not_read_through_ecc_gets_no_fcb_pointing_at_it(tmp_pa
     assert all(G.block(bytes(unit.boot), o) == G.block(held, o) for o in FCBS)
 
 
-@pytest.mark.parametrize('cut', [False, True])
-@pytest.mark.parametrize('step', [0, 3, 4, 6, 7, 10])     # redirects 0-3, copy 1's blocks 4-6, returns 7-10
-def test_a_stopped_write_keeps_its_error_and_the_same_package_finishes_it(tmp_path, controller, step, cut):
-    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+@pytest.mark.parametrize('cut', CUTS)
+@pytest.mark.parametrize('copy, step', [(1, s) for s in range(11)] + [(2, s) for s in range(6)])
+def test_a_write_stopped_at_any_step_and_cut_keeps_its_error_and_the_same_package_finishes_it(tmp_path, controller, copy, step, cut):
+    """Every step of both copies' packages (copy 1: redirects 0-3, its blocks 4-6, returns 7-10; copy 2: its blocks,
+    then the FCBs), stopped before the erase, after it, after the first page, before the last page, or torn."""
+    after = NEW_A if copy == 1 else NEW_B
+    path = package(tmp_path / 'p', STOCK, after, copy)
+    files, manifest, _ = bootloader.read(path)
+    steps = manifest['steps']
+    assert len(steps) == (11 if copy == 1 else 6)
     unit = controller(STOCK, fail_at=f'/tmp/xs-loader/step-{step}.raw', cut=cut)
     with pytest.raises(ValueError, match='program failed'):
         delivery.write(path, 'install', say=quiet)
+    # where the writer must find the partition: the cut block may already be the step's after, or still its before
+    states, offset = bootloader.states(G, files, steps), steps[step]['offset']
+    left = G.block(bytes(unit.boot), offset)
+    done = step + 1 if left == G.block(states[step + 1], offset) else step
+    partial = left not in (G.block(states[step], offset), G.block(states[step + 1], offset))
     saved = json.loads(next((stores.store() / 'bootloader').glob('*/result.json')).read_text())
-    assert saved['error'] == 'program failed' and saved['completed'] == list(range(step)) and not saved['complete']
+    assert saved['error'] == 'program failed' and saved['completed'] == list(range(step))
+    assert saved['complete'] == (done == len(steps))      # a cut that already left the last block whole
     unit.fail_at = None
     review = delivery.plan(path)
-    assert review['done'] == step and review['partial'] == cut and review['resumed'] == (step > 0 or cut)
+    assert (review['done'], review['partial']) == (done, partial)
     result = delivery.write(path, 'install', say=quiet)
-    assert bytes(unit.boot) == NEW_A and result['completed'] == list(range(step, 11))
-    assert all(startable(state, STOCK, NEW_A) for state in unit.states)
+    assert bytes(unit.boot) == after
+    assert result['installed'] if done == len(steps) else result['completed'] == list(range(done, len(steps)))
+    assert all(startable(state, STOCK, after) for state in unit.states)
 
 
 def test_a_partition_at_none_of_the_steps_is_refused(tmp_path, controller):

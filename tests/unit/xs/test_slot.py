@@ -56,13 +56,14 @@ def with_blocks(base, changes):
 class Controller:
     """mtd0 (boot), mtd2 (env), mtd3 (kernel_a), mtd4 (kernel_b) as raw bytes; the block writer; RAM scratch."""
 
-    def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b', marginal=False):
+    def __init__(self, kernel, ecc_for=None, fail_at=None, letter='b', marginal=False, cut=None):
         sizes = {0: G.sizes['boot'], 2: G.sizes['env'], 3: SIZE, 4: SIZE}
         self.slot = PARTITIONS[letter]['mtd']
         self.mtd = {n: bytearray(bytes([n]) * (size // G.page * G.raw_page)) for n, size in sizes.items()}
         self.mtd[self.slot] = bytearray(kernel)
         self.files, self.writes, self.ecc_for, self.fail_at, self.reads = {}, [], ecc_for or {}, fail_at, 0
         self.running_table = TABLE
+        self.cut = cut                                    # how a failed write leaves its block: cut_block
         self.marginal, self.raw_reads = marginal, 0       # the factory copy's marginal cells: block 0 reads differently each time
 
     def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
@@ -112,9 +113,11 @@ class Controller:
         if command.startswith('/sbin/mtd-block-write /dev/mtd'):
             number, offset = int(words[1][8:]), int(words[2])
             assert number == self.slot, 'only the package\'s slot is ever written'
-            if offset == self.fail_at:
-                raise ValueError('program failed')
             at = offset // G.page * G.raw_page
+            if offset == self.fail_at:
+                if self.cut:
+                    self.mtd[self.slot][at:at + G.raw_block] = cut_block(self.files[words[3]], self.cut)
+                raise ValueError('program failed')
             self.mtd[self.slot][at:at + G.raw_block] = self.files[words[3]]
             self.writes.append(offset)
             return b''
@@ -260,3 +263,39 @@ def test_a_fit_whose_tree_agrees_is_planned(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, fit_ecc(TABLE, 'console=ttymxc0 ubi.mtd=ubi root=ubi0:system'))
     controller(STOCK)
     assert slot.plan(path)['ready']
+
+
+# How a write can stop: before the erase (None), torn, erased, after the first page, before the last page
+CUTS = [None, 'torn', 'erased', 'first-page', 'last-page']
+
+
+def cut_block(new, cut):
+    """The raw block a write of `new` leaves when it stops at `cut`."""
+    return {'torn': b'\x5c' * 100 + b'\xff' * (G.raw_block - 100), 'erased': b'\xff' * G.raw_block,
+            'first-page': new[:G.raw_page] + b'\xff' * (G.raw_block - G.raw_page),
+            'last-page': new[:G.raw_block - G.raw_page] + b'\xff' * G.raw_page}[cut]
+
+
+@pytest.mark.parametrize('cut', CUTS)
+@pytest.mark.parametrize('block', range(4))
+@pytest.mark.parametrize('operation', ['install', 'restore'])
+def test_a_slot_write_stopped_at_any_block_and_cut_is_finished_by_the_same_package(tmp_path, controller, operation, block, cut):
+    """Every block of an install (the FIT over the stock copy) and of a restore (back), stopped before the erase,
+    after it, after the first page, before the last page, or torn; the same package then finishes the slot."""
+    before, after = (STOCK, FIT) if operation == 'install' else (FIT, STOCK)
+    ecc = ECC if operation == 'install' else b'\x5a' * SIZE
+    path = package(tmp_path / operation, before, after, ecc, operation=operation)
+    offsets = [step['offset'] for step in json.loads((path / 'manifest.json').read_text())['actions']]
+    assert len(offsets) == 4
+    unit_ = controller(before, ecc_for={sha256(after): ecc}, fail_at=offsets[block], cut=cut)
+    with pytest.raises(ValueError, match='program failed'):
+        slot.write(path, operation, say=lambda line: None)
+    saved = json.loads(next((stores.store() / 'slots').glob('*/result.json')).read_text())
+    assert saved['error'] == 'program failed' and saved['completed'] == offsets[:block]
+    left = G.block(bytes(unit_.mtd[4]), offsets[block])
+    remaining = offsets[block + (left == G.block(after, offsets[block])):]
+    unit_.fail_at = None
+    assert [s['offset'] for s in slot.plan(path, operation)['remaining']] == remaining
+    written = len(unit_.writes)
+    slot.write(path, operation, say=lambda line: None)
+    assert bytes(unit_.mtd[4]) == after and unit_.writes[written:] == remaining
