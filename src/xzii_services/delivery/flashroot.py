@@ -47,6 +47,9 @@ TOOLS = ('ubiformat', 'ubiattach', 'ubidetach', 'ubimkvol', 'ubiupdatevol', 'nan
 # and does not invert at the end
 EC_MAGIC, VID_MAGIC, HEADER = b'UBI#', b'UBI!', 64
 LAYOUT_VOLUME, RECORD, RECORDS = 0x7FFFEFFF, 172, 128
+# A raw page (its data and spare area) with fewer zero bits than this is erased with bit flips; a page programmed
+# with all-0xFF data carries the ECC's parity, far more
+FLIPS = 16
 
 
 def system_volume(path):
@@ -427,22 +430,42 @@ def restore_volume(directory, say):
     return digest
 
 
+def erased(found, tool, ecc):
+    """Refused unless every page that reads all 0xFF through ECC (`ecc`: the partition's good blocks) is erased raw
+    too, with no parity programmed: UBI takes such a page for free and programs it again without an erase, and a
+    second program corrupts a NAND page."""
+    page = int(unit.text(shell('cat', f'/sys/class/mtd/mtd{found.number}/writesize')))
+    raw = unit.run(shell(tool, '-n', '-o', '--bb=skipbad', '-q', found.device), timeout=1800)
+    pages = len(ecc) // page
+    require(pages and len(raw) % pages == 0, f'the raw read of {found.device} is {len(raw)} bytes, not whole pages of its {pages}')
+    step, blank, full = len(raw) // pages, b'\xff' * page, b'\xff' * (len(raw) // pages)
+    programmed = [i for i in range(pages) if ecc[i * page:(i + 1) * page] == blank and raw[i * step:(i + 1) * step] != full
+                  and step * 8 - int.from_bytes(raw[i * step:(i + 1) * step]).bit_count() >= FLIPS]
+    require(not programmed, f'{len(programmed)} pages of {found.device} read 0xFF through ECC but are programmed (the first at '
+            f'byte {programmed[0] * page if programmed else 0} of its good blocks): UBI would program them again without an erase')
+
+
 def restore_partition(directory, say):
-    """An install's save back: erase the partition, write the saved partition back, read it back. Refused unless the
-    running kernel has the same bad blocks the partition had when saved."""
+    """An install's save back: erase the partition, write the saved partition back, its all-0xFF pages left erased, and
+    read it back, through ECC and raw. Refused unless the running kernel has the same bad blocks the partition had when
+    saved."""
     record, data, digest, found = recorded(directory, 'before.bin')
     good = found.size - (found.bad or 0) * found.erase
     require(len(data) == good, f'the save is {len(data)} bytes; the partition has {good} bytes of good blocks now: '
             'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
     use = tools()
+    require('skip-all-ffs' in unit.text(shell(use['nandwrite'], '--help') + ' 2>&1 || true'),
+            f'{use["nandwrite"]} has no --skip-all-ffs: the restore would program the erased pages, which UBI then programs again')
     journal.record('flashroot restore', device=found.device, before=digest)
     unit.run(shell(use['flash_erase'], '-q', found.device, 0, 0), timeout=1800)
     say('1. erased the partition')
-    # streamed from here: the saved partition does not fit the controller's RAM beside everything else
-    unit.run(shell(use['nandwrite'], '-p', '-q', found.device, '-'), data, timeout=1800)
-    say('2. wrote the saved partition back')
-    back = sha256(unit.run(shell(use['nanddump'], '--bb=skipbad', '-q', found.device), timeout=1800))
-    require(back == digest, 'the partition does NOT read back as the saved one; do not power the controller off, and run the restore again')
+    # streamed from here: the saved partition does not fit the controller's RAM beside everything else. A page of
+    # all 0xFF is left erased, as it was: written, it would carry parity, and UBI would program it again
+    unit.run(shell(use['nandwrite'], '-p', '--skip-all-ffs', '-q', found.device, '-'), data, timeout=1800)
+    say('2. wrote the saved partition back, its all-0xFF pages left erased')
+    ecc = unit.run(shell(use['nanddump'], '--bb=skipbad', '-q', found.device), timeout=1800)
+    require(sha256(ecc) == digest, 'the partition does NOT read back as the saved one; do not power the controller off, and run the restore again')
+    erased(found, use['nanddump'], ecc)
     journal.record('flashroot restored', device=found.device, before=digest)
-    say('3. read back and compared: the partition is as it was saved')
+    say('3. read back through ECC and compared, and raw: every page of 0xFF is erased; the partition is as it was saved')
     return digest

@@ -325,7 +325,11 @@ erase counters it can read. Before that it saves the partition's good blocks thr
 read twice and refused unless both reads are the same, under `store/flashroot/<stamp>/before.bin`, with the record of where they came from in `result.json`. The way back
 takes only such a recorded save: the file must be the one the record names, and the running kernel must have the
 partition where it was saved from, with the same bad blocks; it writes the save back with `nandwrite`, which skips the
-same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's RAM). The install's read-back is the
+same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's RAM). It leaves every page of all
+0xFF erased (`--skip-all-ffs`, refused if the recovery image's `nandwrite` lacks it): written, such a page would carry
+the ECC's parity, and UBI, which takes a page that reads 0xFF for free, would program it a second time without an
+erase, which corrupts a NAND page. So besides the read-back through ECC against the save, a raw read (`nanddump -n -o`)
+must find every page that reads 0xFF through ECC erased, data and spare area, but for a few bit flips. The install's read-back is the
 image read through UBI against its SHA-256, and the volumes' names and sizes.
 
 The update attaches the partition and refuses unless its volumes have the names and sizes the plan read. It hashes

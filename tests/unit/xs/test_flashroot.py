@@ -72,10 +72,11 @@ class Controller:
     """Stands for the recovery image behind unit.run: its table and tree, sysfs, mtd-utils on its PATH, RAM scratch."""
 
     def __init__(self, table=TABLE, writable=True, attached=False, bad=0, corrupt=False, recovery=True, tools=flashroot.TOOLS,
-                 unsteady=False, layout=False, meddle=False):
+                 unsteady=False, layout=False, meddle=False, program_ffs=False, old_nandwrite=False):
         self.table, self.writable, self.attached, self.bad, self.corrupt = table, writable, attached, bad, corrupt
         self.recovery, self.tools, self.unsteady, self.dumps, self.meddle = recovery, set(tools), unsteady, 0, meddle
         self.files, self.commands, self.volumes, self.up = {}, [], [], False
+        self.program_ffs, self.old_nandwrite, self.programmed = program_ffs, old_nandwrite, set()
         good = table['ubi'][2] - bad * ERASE if 'ubi' in table else 0
         self.flash = laid_out(good) if layout else b'\x5a' * good
         # a laid-out chip's volumes: their names, sizes and contents as UBI reads them
@@ -133,6 +134,15 @@ class Controller:
             return b''
         if command.startswith('sha256sum '):
             return sha256(self.files[words[1]]).encode() + b'  x'
+        if command.startswith('cat /sys/class/mtd/mtd5/writesize'):
+            return b'2048'
+        if command.startswith('/usr/sbin/nandwrite --help'):
+            return b'Usage: nandwrite [OPTION] MTD_DEVICE [INPUTFILE|-]\n  -p, --pad\n' + (b'' if self.old_nandwrite else b'  -k, --skip-all-ffs\n')
+        if command.startswith('/usr/sbin/nanddump -n -o'):
+            # raw: each page and its 64-byte spare area; a programmed page carries parity, an erased one is all 0xFF
+            pages = (self.flash[i:i + 2048] for i in range(0, len(self.flash), 2048))
+            return b''.join(page + (b'\xff' * 64 if i not in self.programmed else b'\x00' * 64) if page == b'\xff' * 2048
+                            else page + b'\x00' * 64 for i, page in enumerate(pages))
         if command.startswith('/usr/sbin/nanddump'):
             self.dumps += 1
             if self.unsteady and self.dumps == 2:                  # a second read that differs from the first
@@ -151,6 +161,8 @@ class Controller:
         if command.startswith('/usr/sbin/nandwrite'):
             assert words[-1] == '-' and data is not None, 'the saved partition is streamed, not staged'
             self.flash = data
+            if self.program_ffs or '--skip-all-ffs' not in words:     # a write that programs the pages of 0xFF too
+                self.programmed = {i for i in range(len(data) // 2048) if data[i * 2048:(i + 1) * 2048] == b'\xff' * 2048}
             return b''
         return b''
 
@@ -235,8 +247,29 @@ def test_restore_writes_a_recorded_save_back(controller, tmp_path, store):
     saved = saved_install(controller, tmp_path)
     made = controller(bad=1)
     flashroot.restore(saved, say=lambda line: None)
-    order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--version' not in c]
-    assert order == ['flash_erase', 'nandwrite', 'nanddump']
+    order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--help' not in c
+             and '--version' not in c]
+    assert order == ['flash_erase', 'nandwrite', 'nanddump', 'nanddump']
+    assert any(c.startswith('/usr/sbin/nandwrite -p --skip-all-ffs ') for c in made.commands)
+
+
+def test_a_restore_that_programs_the_erased_pages_is_refused(controller, tmp_path, store):
+    saved = saved_install(controller, tmp_path)
+    made = controller(bad=1, program_ffs=True)
+    made.flash = b'\xff' * 4096 + made.flash[4096:]
+    (saved / 'before.bin').write_bytes(made.flash)
+    record = json.loads((saved / 'result.json').read_text()) | {'before_sha256': sha256(made.flash)}
+    (saved / 'result.json').write_text(json.dumps(record))
+    with pytest.raises(Refused, match='2 pages of /dev/mtd5 read 0xFF through ECC but are programmed'):
+        flashroot.restore(saved, say=lambda line: None)
+
+
+def test_a_restore_needs_a_nandwrite_that_skips_pages_of_0xff(controller, tmp_path, store):
+    saved = saved_install(controller, tmp_path)
+    made = controller(bad=1, old_nandwrite=True)
+    with pytest.raises(Refused, match='has no --skip-all-ffs'):
+        flashroot.restore(saved, say=lambda line: None)
+    assert not any(c.startswith(('/usr/sbin/flash_erase -q', '/usr/sbin/nandwrite -p')) for c in made.commands)
 
 
 def test_restore_refuses_a_file_that_is_not_the_recorded_save(controller, tmp_path, store):
