@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 """The flash root's layout on an already leased emulator; only SSH routing changes.
 
-    uv run tests/emulator/flashroot.py --port P --out RESULT.json plan|install IMAGE
-    uv run tests/emulator/flashroot.py --port P --out RESULT.json restore BEFORE
+    uv run tests/emulator/flashroot.py --port P --out RESULT.json plan|install|update IMAGE
+    uv run tests/emulator/flashroot.py --port P --out RESULT.json restore SAVED
 
-The same production code as `xs flashroot`, against an emulated machine running a utility image with the
+The same production code as `xs flashroot`, against an emulated machine running a recovery image with the
 flash-root table, on a copy of a NAND file (never the vault's own file: the machine writes it).
 """
 import argparse
@@ -21,7 +21,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('operation', choices=('plan', 'install', 'restore'))
+    parser.add_argument('operation', choices=('plan', 'install', 'update', 'restore'))
     parser.add_argument('path', type=Path)
     args = parser.parse_args()
     ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
@@ -32,6 +32,8 @@ def main():
             result = flashroot.plan(args.path)
         elif args.operation == 'install':
             result = flashroot.install(args.path)
+        elif args.operation == 'update':
+            result = flashroot.update(args.path)
         else:
             result = {'restored': flashroot.restore(args.path)}
     args.out.write_text(json.dumps(result, indent=2) + '\n')

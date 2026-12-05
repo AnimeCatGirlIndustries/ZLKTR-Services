@@ -1,19 +1,23 @@
 # SPDX-License-Identifier: MIT
-"""The root on the deck's own flash: laying the flash root's partition out on a unit (`xs flashroot`).
+"""The root on the deck's own flash: laying the flash root's partition out on a unit, and changing its system
+(`xs flashroot`).
 
 What is laid out is a system volume, zlktr-xz's store artifact (kind `system-volume`): its UBIFS image and, in its
 manifest, the layout it was made for (xz-linux's xz/docs/kernel/notes/flash-root.md): the partition by name, where it
 starts and ends, the NAND's erase size, and the volumes (`system` holding the image, `config`, and `data` taking the
 rest). Nothing of the layout is kept here. A unit's partition is not blank (stock's settings, program and display data
 are there, two of them UBI), and an attach alone would take stock's volume for its own, so the layout starts by
-formatting the whole partition (ubiformat, which keeps the erase counters it can read).
+formatting the whole partition (ubiformat, which keeps the erase counters it can read). Once it is laid out, its
+`config` and `data` hold the unit's own state, and a new system replaces the `system` volume alone.
 
     plan     read-only: the running kernel's partition against the layout, its bad blocks, that nothing has it
-             attached, the image and the recovery image's tools
-    install  save the whole partition first, then ubiformat, attach, the volumes, the image by volume update, a
-             read-back of the image through UBI, detach
-    restore  the way back from a recorded save: erase the partition and write the saved before-state back, then
-             read it back
+             attached, the image, the recovery image's tools, and which of install or update the chip takes
+    install  a chip not laid out to the layout: save the whole partition first, then ubiformat, attach, the volumes,
+             the image by volume update, a read-back of the image through UBI, detach
+    update   a chip laid out to the layout: attach, save the system volume, write the image into it alone by volume
+             update, read it back; config and data hashed before and after and refused unless the same; detach
+    restore  the way back from a recorded save: an install's, the whole partition erased and written back; an
+             update's, the system volume alone written back; each read back
 
 It runs from the recovery image: its kernel has UBI and attaches nothing at boot, and its root carries mtd-utils (found
 on its PATH, each answering as mtd-utils). On an image that attached the partition, the deck has `config` and `data`
@@ -23,6 +27,7 @@ import json
 from pathlib import Path
 import struct
 import time
+import zlib
 
 from xzii_services import unit
 from xzii_services.delivery import device, remote
@@ -38,6 +43,10 @@ STAGE = '/tmp/xs-flashroot'
 UBIFS_MAGIC, UBIFS_SB_NODE = 0x06101831, 6
 # The recovery image's mtd-utils this uses
 TOOLS = ('ubiformat', 'ubiattach', 'ubidetach', 'ubimkvol', 'ubiupdatevol', 'nanddump', 'nandwrite', 'flash_erase')
+# UBI's headers on the flash (drivers/mtd/ubi/ubi-media.h): big-endian, each with a CRC-32 that UBI starts at all ones
+# and does not invert at the end
+EC_MAGIC, VID_MAGIC, HEADER = b'UBI#', b'UBI!', 64
+LAYOUT_VOLUME, RECORD, RECORDS = 0x7FFFEFFF, 172, 128
 
 
 def system_volume(path):
@@ -60,6 +69,63 @@ def system_volume(path):
     require(volumes and all(size for _, size in volumes[:-1]), 'the layout\'s volumes are not sized, but for the last')
     require((dict(volumes).get(layout['volume']) or 0) >= len(data), f'the image does not fit the {layout["volume"]} volume')
     return data, digest, layout
+
+
+def _crc(data):
+    return zlib.crc32(data) ^ 0xFFFFFFFF
+
+
+def _header(data, magic):
+    return len(data) == HEADER and data[:4] == magic and _crc(data[:60]) == struct.unpack_from('>I', data, 60)[0]
+
+
+def ubi_table(data, erase):
+    """The UBI volume table a partition's good blocks (read through ECC, bad ones skipped) carry, read from the flash
+    without attaching: {'leb_bytes', 'volumes': [{'id', 'name', 'bytes', 'updating'}]}. None unless every block is
+    UBI's (an erase counter header, or erased) of one image, with a volume table whose records pass their check."""
+    images, table, leb = set(), None, None
+    for start in range(0, len(data), erase):
+        block = data[start:start + erase]
+        ec = block[:HEADER]
+        if ec == b'\xff' * HEADER:
+            continue
+        if not _header(ec, EC_MAGIC):
+            return None
+        vid_offset, data_offset, image = struct.unpack_from('>III', ec, 16)
+        images.add(image)
+        vid = block[vid_offset:vid_offset + HEADER]
+        if table is None and _header(vid, VID_MAGIC) and struct.unpack_from('>I', vid, 8)[0] == LAYOUT_VOLUME:
+            table, leb = _records(block[data_offset:], erase - data_offset), erase - data_offset
+    if len(images) != 1 or table is None:
+        return None
+    return {'leb_bytes': leb, 'volumes': table}
+
+
+def _records(data, leb):
+    """The volume table's records (struct ubi_vtbl_record), or None when one fails its check."""
+    volumes = []
+    for number in range(min(RECORDS, leb // RECORD)):
+        record = data[number * RECORD:(number + 1) * RECORD]
+        if _crc(record[:-4]) != struct.unpack_from('>I', record, RECORD - 4)[0]:
+            return None
+        reserved, _, pad, _, updating, length = struct.unpack_from('>IIIBBH', record)
+        if reserved:
+            volumes.append({'id': number, 'name': record[16:16 + length].decode(errors='replace'),
+                            'bytes': reserved * (leb - pad), 'updating': bool(updating)})
+    return volumes
+
+
+def operation(layout, table):
+    """Which writer a chip takes: 'update' when its UBI already carries the layout's volumes, numbered in its order,
+    each sized one at its size in whole logical blocks; else 'install'."""
+    if not table:
+        return 'install'
+    leb = table['leb_bytes']
+    want = [(number, v['name'], -(-v['bytes'] // leb) * leb if v['bytes'] else None) for number, v in enumerate(layout['volumes'])]
+    have = [(v['id'], v['name'], v['bytes']) for v in table['volumes']]
+    fits = len(have) == len(want) and all(found[:2] == wanted[:2] and wanted[2] in (None, found[2])
+                                          for found, wanted in zip(have, want, strict=True))
+    return 'update' if fits else 'install'
 
 
 def partition(layout, table=None):
@@ -99,7 +165,7 @@ def tools():
 
 
 def blockers(layout, data=None):
-    """(the partition, why an install cannot run now): the recovery image, the partition, UBI, the tools, RAM."""
+    """(the partition, why a write cannot run now): the recovery image, the partition, UBI, the tools, RAM."""
     problems = []
     if 'recovery' not in remote.words():
         problems.append('laying the flash root out runs from the recovery image')
@@ -122,12 +188,18 @@ def blockers(layout, data=None):
 
 
 def plan(entry):
-    """Read-only: what an install of a system-volume entry would meet. A dict with `ready` and `blockers`."""
+    """Read-only: what a write of a system-volume entry would meet, and which writer the chip takes (`operation`:
+    install or update, from its UBI volume table read off the flash). A dict with `ready` and `blockers`."""
     data, digest, layout = system_volume(entry)
     found, problems = blockers(layout, data)
+    table = None
+    if not any('mtd-utils' in problem for problem in problems):
+        table = ubi_table(unit.run(shell(tools()['nanddump'], '--bb=skipbad', '-q', found.device), timeout=1800), found.erase)
     return dict(partition=found.label, device=found.device, offset=found.offset, bytes=found.size, erase=found.erase,
                 bad_blocks=found.bad, image=str(entry), image_bytes=len(data), image_sha256=digest,
-                volumes=layout['volumes'], ready=not problems, blockers=problems)
+                volumes=layout['volumes'], found_volumes=table and table['volumes'],
+                operation=None if any('mtd-utils' in problem for problem in problems) else operation(layout, table),
+                ready=not problems, blockers=problems)
 
 
 def save(path, tool, found, say):
@@ -153,6 +225,8 @@ def install(entry, say=print):
     data, digest, layout = system_volume(entry)
     review = plan(entry)
     require(review['ready'], '; '.join(review['blockers']))
+    require(review['operation'] == 'install', 'the partition already carries the layout\'s volumes, and an install would '
+            f'erase {", ".join(v["name"] for v in layout["volumes"] if v["name"] != layout["volume"])}: a new system goes in with xs flashroot update')
     found, use = partition(layout), tools()
     out = run_directory('flashroot')
     result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'), steps=[])
@@ -199,26 +273,167 @@ def install(entry, say=print):
     return result
 
 
-def restore(saved, say=print):
-    """The way back from a save an install recorded (its directory, or its before.bin): erase the partition, write the
-    saved partition back, read it back. Refused unless the file is the one the record names and the running kernel
-    has the partition where it was saved from, with the same bad blocks. The caller holds the unit lease."""
+def volume_hash(node):
+    """A UBI volume's whole contents' sha256, read on the controller."""
+    return unit.text(shell('sha256sum', node), timeout=900).split()[0]
+
+
+def attach(found, use, volumes, sizes=None):
+    """Attach the partition as ubi0 and refuse unless its volumes are `volumes` ([(name, bytes or None)]) in order, at
+    `sizes` ({name: bytes}) when given, else at least the sized ones' bytes. Returns {name: bytes}. The caller
+    detaches."""
+    unit.run(shell(use['ubiattach'], '-m', found.number, '-d', 0), timeout=300)
+    names = [unit.text(shell('cat', f'/sys/class/ubi/ubi0_{i}/name') + ' 2>/dev/null || true') for i in range(len(volumes))]
+    require(names == [name for name, _ in volumes], f'the attached volumes are {names}, not the layout\'s')
+    have = {name: int(unit.text(shell('cat', f'/sys/class/ubi/ubi0_{i}/data_bytes'))) for i, (name, _) in enumerate(volumes)}
+    for name, size in volumes:
+        require(have[name] == sizes[name] if sizes else not size or have[name] >= size,
+                f'the {name} volume is {have[name]} bytes, not {sizes[name] if sizes else size}')
+    return have
+
+
+def rewrite(found, use, volumes, index, image, length, digest, say, save=None):
+    """With the partition attached and checked: the other volumes hashed, the volume at `index` saved first when `save`
+    names a file, `image` (staged on the controller) written into it by volume update, the volume read back (its first
+    `length` bytes against `digest`), the other volumes hashed again and refused unless the same. Returns the record's
+    fields."""
+    node, others = f'/dev/ubi0_{index}', [(i, name) for i, (name, _) in enumerate(volumes) if i != index]
+    record = {'kept': {name: volume_hash(f'/dev/ubi0_{i}') for i, name in others}}
+    say(f'   {", ".join(record["kept"])} hashed before anything is written')
+    if save:
+        require(unit.text(shell('cat', f'/sys/class/ubi/ubi0_{index}/upd_marker')) == '0',
+                f'the {volumes[index][0]} volume holds an interrupted update: nothing in it to save; put a save back with xs flashroot restore')
+        record['saved_sha256'] = save_volume(save, node, say)
+    unit.run(shell(use['ubiupdatevol'], node, image), timeout=600)
+    say(f'   wrote the {volumes[index][0]} volume by volume update')
+    back = unit.text(shell('head', '-c', length, node) + ' | sha256sum', timeout=900).split()[0]
+    require(back == digest, f'the {volumes[index][0]} volume does NOT read back as written')
+    after = {name: volume_hash(f'/dev/ubi0_{i}') for i, name in others}
+    require(after == record['kept'], f'{", ".join(n for n in after if after[n] != record["kept"][n])} changed while only '
+            f'the {volumes[index][0]} volume was written')
+    say(f'   read back; {", ".join(after)} unchanged')
+    return record
+
+
+def save_volume(path, node, say):
+    """A UBI volume's whole contents into `path`, read twice and refused unless both reads are the same; returns the
+    sha256."""
+    reads = []
+    for _ in range(2):
+        data = unit.run(shell('cat', node), timeout=900)
+        reads.append(sha256(data))
+    require(reads[0] == reads[1], f'two reads of {node} differ ({reads[0][:12]}, {reads[1][:12]}): nothing is written '
+            'to a volume whose contents cannot be read the same twice')
+    path.write_bytes(data)
+    say(f'   saved the volume, read twice the same: {path} ({reads[0][:12]})')
+    return reads[0]
+
+
+def update(entry, say=print):
+    """Replace the system volume of a laid-out partition with a system-volume entry's image, leaving the other volumes
+    as they are. Returns the result's record, saved beside the system volume's before-state. The caller holds the unit
+    lease."""
+    data, digest, layout = system_volume(entry)
+    review = plan(entry)
+    require(review['ready'], '; '.join(review['blockers']))
+    require(review['operation'] == 'update', 'the partition does not carry the layout\'s volumes: it is laid out with xs flashroot install')
+    found, use = partition(layout), tools()
+    out = run_directory('flashroot')
+    result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'))
+    volumes = [(v['name'], v['bytes']) for v in layout['volumes']]
+    index = [name for name, _ in volumes].index(layout['volume'])
+    held = False
+    try:
+        say('1. the image into the controller\'s RAM, checked')
+        image = remote.stage(STAGE, {'system.img': data})['system.img']
+        say('2. attach the partition and check its volumes')
+        held = True
+        result['volume_bytes'] = attach(found, use, volumes, {v['name']: v['bytes'] for v in review['found_volumes']})
+        journal.record('flashroot update', device=found.device, image=digest)
+        say(f'3. the {layout["volume"]} volume as it is, saved; then the image into it alone')
+        result |= rewrite(found, use, volumes, index, image, len(data), digest, say, save=out / 'system.bin')
+        unit.run(shell(use['ubidetach'], '-m', found.number), timeout=120)
+        held = False
+        result['passed'] = True
+        say(f'4. detached; the {layout["volume"]} volume reads back as the image ({digest[:12]})')
+        journal.record('flashroot updated', device=found.device, image=digest)
+    except Exception as failure:
+        result['error'] = str(failure)
+        if (out / 'system.bin').exists():
+            result['error'] += f'; the system volume as it was: xs flashroot restore {out}'
+        journal.record('flashroot update FAILED', error=str(failure))
+        raise Refused(result['error']) from failure
+    finally:
+        if held:
+            unit.run(shell(use['ubidetach'], '-m', found.number), check=False)
+        unit.run(shell('rm', '-rf', STAGE), check=False)
+        render.write(out / 'result.json', result)
+    return result
+
+
+def recorded(saved, name):
+    """(record, the saved file's bytes, its sha256) of a save under store/flashroot/, refused unless the file is the
+    one the record names and the running kernel has the partition where it was saved from."""
     saved = Path(saved)
     directory = saved if saved.is_dir() else saved.parent
     record = json.loads((directory / 'result.json').read_text())
-    data = (directory / 'before.bin').read_bytes()
+    data = (directory / name).read_bytes()
     digest = sha256(data)
-    require(record.get('before_sha256') == digest, f'{directory / "before.bin"} is not the save its record names')
+    require(record.get('saved_sha256' if name == 'system.bin' else 'before_sha256') == digest,
+            f'{directory / name} is not the save its record names')
     require('recovery' in remote.words(), 'the way back runs from the recovery image')
     table = device.running(located=True)
     require(record['partition'] in table, f'the controller shows no partition named {record["partition"]}')
     found = table[record['partition']]
     require((found.offset, found.size, found.erase) == (record['offset'], record['bytes'], record['erase']) and found.writable is not False,
             f'{found.device} is not the writable partition this was saved from')
+    require(not attached(found.number), f'UBI is attached to {found.device}: run from the recovery image, which never attaches it')
+    return record, data, digest, found
+
+
+def restore(saved, say=print):
+    """The way back from a recorded save (its directory, or its file): an install's (before.bin), the whole partition;
+    an update's (system.bin), the system volume alone. The caller holds the unit lease."""
+    saved = Path(saved)
+    directory = saved if saved.is_dir() else saved.parent
+    return restore_volume(directory, say) if (directory / 'system.bin').exists() else restore_partition(directory, say)
+
+
+def restore_volume(directory, say):
+    """An update's save back into the system volume alone: attached, its volumes as the update found them, the other
+    volumes hashed before and after, the save written by volume update and read back whole."""
+    record, data, digest, found = recorded(directory, 'system.bin')
+    use = tools()
+    volumes = [(v['name'], v['bytes']) for v in record['volumes']]
+    index = [v['name'] for v in record['volumes']].index('system')
+    # what UBI reads back where nothing is written is erased flash: the save's trailing erased bytes need not travel
+    image = data.rstrip(b'\xff')
+    staged = remote.stage(STAGE, {'system.img': image})['system.img']
+    journal.record('flashroot volume restore', device=found.device, saved=digest)
+    held = True
+    try:
+        attach(found, use, volumes, record['volume_bytes'])
+        say('1. attached; the volumes are as the update found them')
+        rewrite(found, use, volumes, index, staged, len(image), sha256(image), say)
+        require(volume_hash(f'/dev/ubi0_{index}') == digest, 'the system volume does NOT read back whole as the save; run the restore again')
+        unit.run(shell(use['ubidetach'], '-m', found.number), timeout=120)
+        held = False
+    finally:
+        if held:
+            unit.run(shell(use['ubidetach'], '-m', found.number), check=False)
+        unit.run(shell('rm', '-rf', STAGE), check=False)
+    journal.record('flashroot volume restored', device=found.device, saved=digest)
+    say('2. detached: the system volume reads back whole as the save')
+    return digest
+
+
+def restore_partition(directory, say):
+    """An install's save back: erase the partition, write the saved partition back, read it back. Refused unless the
+    running kernel has the same bad blocks the partition had when saved."""
+    record, data, digest, found = recorded(directory, 'before.bin')
     good = found.size - (found.bad or 0) * found.erase
     require(len(data) == good, f'the save is {len(data)} bytes; the partition has {good} bytes of good blocks now: '
             'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
-    require(not attached(found.number), f'UBI is attached to {found.device}: run from the recovery image, which never attaches it')
     use = tools()
     journal.record('flashroot restore', device=found.device, before=digest)
     unit.run(shell(use['flash_erase'], '-q', found.device, 0, 0), timeout=1800)

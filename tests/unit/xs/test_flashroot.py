@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""xs flashroot against a stand-in recovery controller: the system volume's check, the plan's refusals, the install's
-order with its save and read-back, and the way back from a recorded save."""
+"""xs flashroot against a stand-in recovery controller: the system volume's check, the UBI volume table read off the
+flash, the plan's refusals and its choice of writer, the install's order with its save and read-back, the update's
+save, write and proof that the other volumes stayed, and the way back from each kind of recorded save."""
 import json
 import struct
+import zlib
 
 from conftest import TABLE, mtd_answer, tree
 import pytest
@@ -15,6 +17,7 @@ from xzii_services.util.hashing import sha256
 
 MiB = 1 << 20
 ERASE = 0x20000
+LEB = ERASE - 4096
 START, END = TABLE['ubi'][1], TABLE['ubi'][1] + TABLE['ubi'][2]
 LAYOUT = {'page_bytes': 2048, 'erase_block_bytes': ERASE, 'partition': {'name': 'ubi', 'start_bytes': START, 'end_bytes': END},
           'volumes': [{'name': 'system', 'bytes': 64 * MiB}, {'name': 'config', 'bytes': 8 * MiB}, {'name': 'data', 'bytes': None}],
@@ -40,15 +43,50 @@ def volume(directory, image=None, layout=None, limit=64 * MiB - 65536, **change)
     return directory
 
 
+def crc(data):
+    return struct.pack('>I', zlib.crc32(data) ^ 0xFFFFFFFF)
+
+
+def laid_out(size, volumes=(('system', 529), ('config', 67), ('data', 1200)), image=7, updating=False):
+    """A partition's good blocks as ubiformat and three ubimkvol leave them: an erase counter header on every block,
+    the volume table (two copies) in the first two, `volumes` as (name, logical blocks)."""
+    def ec():
+        head = struct.pack('>4sB3xQIII32x', b'UBI#', 1, 0, 2048, 4096, image)
+        return head + crc(head)
+
+    def vid(number):
+        head = struct.pack('>4sBBBBII4xIIII4xQ12x', b'UBI!', 1, 1, 0, 5, flashroot.LAYOUT_VOLUME, number, 0, 0, 0, 0, number)
+        return head + crc(head)
+    records = b''
+    for number in range(flashroot.RECORDS):
+        name, blocks = volumes[number] if number < len(volumes) else ('', 0)
+        body = struct.pack('>IIIBBH128sB23x', blocks, 1 if blocks else 0, 0, 1 if blocks else 0,
+                           int(updating and number == 0), len(name), name.encode(), 0)
+        records += body + crc(body)
+    blank = ec() + b'\xff' * (ERASE - 64)
+    table = [ec() + b'\xff' * (2048 - 64) + vid(n) + b'\xff' * (2048 - 64) + records + b'\xff' * (LEB - len(records)) for n in (0, 1)]
+    return b''.join(table) + blank * (size // ERASE - 2)
+
+
 class Controller:
     """Stands for the recovery image behind unit.run: its table and tree, sysfs, mtd-utils on its PATH, RAM scratch."""
 
     def __init__(self, table=TABLE, writable=True, attached=False, bad=0, corrupt=False, recovery=True, tools=flashroot.TOOLS,
-                 unsteady=False):
+                 unsteady=False, layout=False, meddle=False):
         self.table, self.writable, self.attached, self.bad, self.corrupt = table, writable, attached, bad, corrupt
-        self.recovery, self.tools, self.unsteady, self.dumps = recovery, set(tools), unsteady, 0
-        self.files, self.commands, self.volumes = {}, [], []
-        self.flash = b'\x5a' * (table['ubi'][2] - bad * ERASE) if 'ubi' in table else b''
+        self.recovery, self.tools, self.unsteady, self.dumps, self.meddle = recovery, set(tools), unsteady, 0, meddle
+        self.files, self.commands, self.volumes, self.up = {}, [], [], False
+        good = table['ubi'][2] - bad * ERASE if 'ubi' in table else 0
+        self.flash = laid_out(good) if layout else b'\x5a' * good
+        # a laid-out chip's volumes: their names, sizes and contents as UBI reads them
+        self.sizes = [529 * LEB, 67 * LEB, 1200 * LEB] if layout else [64 * MiB, 8 * MiB, 152 * MiB]
+        self.contents = [ubifs(8192).ljust(self.sizes[0], b'\xff'), b'config'.ljust(self.sizes[1], b'\xff'),
+                         b'data'.ljust(self.sizes[2], b'\xff')] if layout else []
+        if layout:
+            self.volumes = ['system', 'config', 'data']
+
+    def volume(self, command):
+        return int(command.split('ubi0_')[1].split('/')[0].split()[0])
 
     def run(self, command, data=None, timeout=30, check=True, **_):
         self.commands.append(command)
@@ -64,7 +102,24 @@ class Controller:
         if words[0].startswith('/usr/sbin/') and words[1:2] == ['--version']:
             return f'{words[0].rsplit("/", 1)[1]} (mtd-utils) 2.2.1'.encode()
         if command.startswith('ls /sys/class/ubi'):
-            return b'ubi0 ubi_ctrl\n' if self.attached or self.volumes else b'ubi_ctrl\n'
+            return b'ubi0 ubi_ctrl\n' if self.attached or self.up else b'ubi_ctrl\n'
+        if command.startswith('/usr/sbin/ubiattach'):
+            self.up = True
+            return b''
+        if command.startswith('/usr/sbin/ubidetach'):
+            self.up = False
+            return b''
+        if command.startswith('cat /sys/class/ubi/ubi0_') and command.endswith('/upd_marker'):
+            return b'0'
+        if command.startswith(('sha256sum /dev/ubi0_', 'cat /dev/ubi0_')):
+            data = self.contents[self.volume(command)]
+            return data if command.startswith('cat') else sha256(data).encode() + b'  x'
+        if command.startswith('/usr/sbin/ubiupdatevol'):
+            number = self.volume(words[1])
+            self.contents[number:number + 1] = [self.files[words[2]].ljust(self.sizes[number], b'\xff')] if self.contents else []
+            if self.meddle:
+                self.contents[1] = b'changed'.ljust(self.sizes[1], b'\xff')
+            return b''
         if command.startswith('cat /sys/class/ubi/ubi0/mtd_num'):
             return b'5'
         if command.startswith('test -d /sys/class/ubi'):
@@ -86,12 +141,12 @@ class Controller:
         if command.startswith('/usr/sbin/ubimkvol'):
             self.volumes.append(words[words.index('-N') + 1])
             return b''
-        if command.startswith('cat /sys/class/ubi/ubi0_') and command.endswith('/name'):
-            return self.volumes[int(command.split('ubi0_')[1].split('/')[0])].encode()
+        if command.startswith('cat /sys/class/ubi/ubi0_') and '/name' in command:
+            return self.volumes[self.volume(command)].encode()
         if command.startswith('cat /sys/class/ubi/ubi0_') and command.endswith('/data_bytes'):
-            return str({0: 64 * MiB, 1: 8 * MiB, 2: 152 * MiB}[int(command.split('ubi0_')[1].split('/')[0])]).encode()
+            return str(self.sizes[self.volume(command)]).encode()
         if command.startswith('head -c'):
-            image = next(iter(self.files.values())) + (b'x' if self.corrupt else b'')
+            image = (self.contents[self.volume(words[3])] if self.contents else next(iter(self.files.values()))) + (b'x' if self.corrupt else b'')
             return sha256(image[:int(words[2]) + self.corrupt]).encode() + b'  -'
         if command.startswith('/usr/sbin/nandwrite'):
             assert words[-1] == '-' and data is not None, 'the saved partition is streamed, not staged'
@@ -152,7 +207,7 @@ def test_install_saves_first_then_lays_out_and_reads_back(controller, tmp_path, 
     result = flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
     assert result['passed'] and result['volume_bytes'] == {'system': 64 * MiB, 'config': 8 * MiB, 'data': 152 * MiB}
     order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--version' not in c]
-    assert order == ['nanddump', 'nanddump', 'ubiformat', 'ubiattach', 'ubimkvol', 'ubimkvol', 'ubimkvol', 'ubiupdatevol', 'ubidetach']
+    assert order == ['nanddump', 'nanddump', 'nanddump', 'ubiformat', 'ubiattach', 'ubimkvol', 'ubimkvol', 'ubimkvol', 'ubiupdatevol', 'ubidetach']
     assert any('--bb=skipbad' in c for c in made.commands if 'nanddump' in c)
     assert made.volumes == ['system', 'config', 'data']
     saved = next((store / 'flashroot').iterdir())
@@ -206,3 +261,85 @@ def test_install_writes_nothing_when_two_reads_of_the_partition_differ(controlle
     with pytest.raises(Refused, match='two reads of /dev/mtd5 through ECC differ'):
         flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
     assert not any(c.startswith(('/usr/sbin/ubiformat ', '/usr/sbin/ubiattach ')) and '--version' not in c for c in made.commands)
+
+
+def test_the_volume_table_is_read_off_the_flash_and_chooses_the_writer():
+    table = flashroot.ubi_table(laid_out(40 * ERASE), ERASE)
+    assert table['leb_bytes'] == LEB
+    assert [(v['id'], v['name'], v['bytes']) for v in table['volumes']] == [(0, 'system', 529 * LEB), (1, 'config', 67 * LEB), (2, 'data', 1200 * LEB)]
+    assert flashroot.operation(LAYOUT, table) == 'update'
+    assert flashroot.operation(LAYOUT, flashroot.ubi_table(laid_out(40 * ERASE, volumes=(('system', 600), ('config', 67), ('data', 9))), ERASE)) == 'install'
+    assert flashroot.operation(LAYOUT, flashroot.ubi_table(laid_out(40 * ERASE, volumes=(('rootfs', 529),)), ERASE)) == 'install'
+    assert flashroot.ubi_table(b'\x5a' * 40 * ERASE, ERASE) is None                       # not UBI: stock's, or anything
+    two = laid_out(4 * ERASE) + laid_out(4 * ERASE, image=8)[2 * ERASE:]
+    assert flashroot.ubi_table(two, ERASE) is None                                          # blocks of two UBI images
+    broken = bytearray(laid_out(4 * ERASE))
+    broken[4096 + 20] ^= 1                                                                  # one copy's record fails its check:
+    assert flashroot.ubi_table(bytes(broken), ERASE)                                        #   the other copy stands
+    broken[ERASE + 4096 + 20] ^= 1
+    assert flashroot.ubi_table(bytes(broken), ERASE) is None
+    assert flashroot.operation(LAYOUT, None) == 'install'
+
+
+def test_the_plan_names_the_writer_the_chip_takes(controller, tmp_path):
+    controller(layout=True)
+    assert flashroot.plan(volume(tmp_path / 'v'))['operation'] == 'update'
+    controller()
+    assert flashroot.plan(volume(tmp_path / 'w'))['operation'] == 'install'
+
+
+def test_install_refuses_a_laid_out_chip(controller, tmp_path, store):
+    made = controller(layout=True)
+    with pytest.raises(Refused, match='would erase config, data: a new system goes in with xs flashroot update'):
+        flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
+    assert not any(c.startswith(('/usr/sbin/ubiformat', '/usr/sbin/ubiattach')) and '--version' not in c for c in made.commands)
+
+
+def test_update_refuses_a_chip_not_laid_out(controller, tmp_path, store):
+    made = controller()
+    with pytest.raises(Refused, match='laid out with xs flashroot install'):
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+    assert not any(c.startswith(('/usr/sbin/ubiattach', '/usr/sbin/ubiupdatevol')) and '--version' not in c for c in made.commands)
+
+
+def test_update_saves_the_system_volume_then_writes_it_alone(controller, tmp_path, store):
+    made = controller(layout=True)
+    before = made.contents[0]
+    image = ubifs(4096)
+    result = flashroot.update(volume(tmp_path / 'v', image=image), say=lambda line: None)
+    assert result['passed'] and set(result['kept']) == {'config', 'data'}
+    order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands
+             if c.startswith(('/usr/sbin/', 'cat /dev/ubi', 'sha256sum /dev/ubi')) and '--version' not in c]
+    assert order == ['nanddump', 'ubiattach', 'sha256sum', 'sha256sum', 'cat', 'cat', 'ubiupdatevol', 'sha256sum', 'sha256sum', 'ubidetach']
+    assert any(c.startswith('/usr/sbin/ubiupdatevol /dev/ubi0_0 ') for c in made.commands)
+    assert made.contents[0].startswith(image) and made.contents[1].startswith(b'config') and not made.up
+    saved = next((store / 'flashroot').iterdir())
+    assert (saved / 'system.bin').read_bytes() == before and result['saved_sha256'] == sha256(before)
+
+
+def test_update_refuses_when_another_volume_changed(controller, tmp_path, store):
+    made = controller(layout=True, meddle=True)
+    with pytest.raises(Refused, match='config changed while only the system volume was written') as stopped:
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+    assert 'xs flashroot restore' in str(stopped.value) and not made.up
+
+
+def test_a_volume_restore_puts_the_saved_system_back_alone(controller, tmp_path, store):
+    made = controller(layout=True)
+    before = made.contents[0]
+    flashroot.update(volume(tmp_path / 'v', image=ubifs(4096)), say=lambda line: None)
+    saved = next((store / 'flashroot').iterdir())
+    assert flashroot.restore(saved, say=lambda line: None) == sha256(before)
+    assert made.contents[0] == before and made.contents[1].startswith(b'config') and not made.up
+    assert not any(c.startswith(('/usr/sbin/flash_erase', '/usr/sbin/nandwrite', '/usr/sbin/ubiformat')) and '--version' not in c
+                   for c in made.commands)
+
+
+def test_a_volume_restore_refuses_volumes_other_than_the_update_found(controller, tmp_path, store):
+    made = controller(layout=True)
+    flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+    saved = next((store / 'flashroot').iterdir())
+    made.sizes[1] += LEB
+    with pytest.raises(Refused, match='the config volume is'):
+        flashroot.restore(saved, say=lambda line: None)
+    assert sum(c.startswith('/usr/sbin/ubiupdatevol /dev/') for c in made.commands) == 1 and not made.up

@@ -42,7 +42,7 @@ other programs call that path directly. `uv run xs COMMAND --help` lists each co
 | `xs unit status`, `xs unit ssh` | What the controller runs; a shell on it |
 | `xs bootloader capture/plan/install/restore/arm/restart` | One loader copy in the boot partition |
 | `xs kernel plan/install/restore a\|b PACKAGE` | One kernel slot |
-| `xs flashroot plan/install VOLUME`, `xs flashroot restore SAVED` | The root filesystem on the controller's own flash |
+| `xs flashroot plan/install/update VOLUME`, `xs flashroot restore SAVED` | The root filesystem on the controller's own flash |
 | `xs bootenv show`, `xs bootenv write --file BLOCK` | The environment partition, which holds the unit's identity |
 | `xs lease run/hold/release/status` | The leases |
 
@@ -102,7 +102,7 @@ the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-b
 
 The commands that change or run something on the controller take the `unit` lease themselves: `xs load`,
 `xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`, `xs flashroot
-install/restore` and `xs bootenv write`. Reading the controller takes no lease: the read-only `plan` of each
+install/update/restore` and `xs bootenv write`. Reading the controller takes no lease: the read-only `plan` of each
 writer, `xs bootloader capture`, `xs load --plan`, `xs unit` and `xs bootenv show` run without one.
 
 A lease keeps cooperating sessions apart. The holder's name is an environment variable anyone can set, so it
@@ -230,7 +230,7 @@ writer. What they share:
 |---|---|---|
 | Loader copy: `xs bootloader` | `src/xzii_services/delivery/bootloader.py`, `image/bootloader.py` | Copy 1 is written while every FCB points at copy 2, so the boot ROM always has a whole copy to start; the other copy must read through ECC first; this copy must read back through ECC before any FCB changes; the loader must fetch the boot file `xs` serves; the recovery tools must match the hashes the package was qualified with |
 | Kernel slot: `xs kernel` | `src/xzii_services/delivery/slot.py` | Only the named slot is written; the slot must match the package outside its blocks; a FIT's own device tree must agree with the running table about the slot and every partition the new image attaches |
-| Flash root: `xs flashroot` | `src/xzii_services/delivery/flashroot.py` | The layout comes from the system volume's manifest and must match the running table; nothing may be attached to the partition; the image must read back through UBI; a restore takes only a save an install recorded |
+| Flash root: `xs flashroot` | `src/xzii_services/delivery/flashroot.py` | The layout comes from the system volume's manifest and must match the running table; nothing may be attached to the partition; install takes only a chip not laid out, update only a laid-out one, which keeps config and data and proves it; the image must read back through UBI; a restore takes only a save an install or update recorded |
 | Environment: `xs bootenv write` | `src/xzii_services/delivery/bootenv.py` | A new block may not drop or change the eight variables a wipe loses (among them the unit's identity); it runs on the factory system or a recovery image, and needs their `flash_erase` |
 
 The step-by-step contracts are in [packaging.md](packaging.md#loader-copies),
@@ -265,7 +265,8 @@ ROM a whole loader copy.
   record.
 - The loader, slot and flash-root writers pass on the emulator; for the loader and slot writers that
   includes power cuts and write failures partway through.
-- The flash root has not yet been written on a real controller ([packaging.md](packaging.md#the-flash-root)).
+- The flash root has been laid out on a real controller (an install, 2026-12-05); an update has run on the
+  emulator only ([packaging.md](packaging.md#the-flash-root)).
   This tree does not record a kernel-slot write on a real controller; the boot loader project's records
   would hold one.
 - A release image booting its root from the laid-out flash has run on the emulator

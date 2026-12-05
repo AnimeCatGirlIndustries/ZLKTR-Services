@@ -21,7 +21,7 @@
 
     xs bootloader capture|plan|install|restore|arm|restart ...   one loader copy, from the recovery image
     xs kernel plan|install|restore a|b PACKAGE                   one kernel slot, from the recovery image
-    xs flashroot plan|install VOLUME | restore SAVED             the root on the controller's own flash
+    xs flashroot plan|install|update VOLUME | restore SAVED      the root on the controller's own flash
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
@@ -228,8 +228,11 @@ def flash_root(args):
     elif args.verb == 'install':
         with lease.taken('unit', f'lay out the flash root from {Path(args.volume).name}'):
             result = flashroot.install(args.volume)
+    elif args.verb == 'update':
+        with lease.taken('unit', f'update the flash root\'s system volume to {Path(args.volume).name}'):
+            result = flashroot.update(args.volume)
     else:
-        with lease.taken('unit', f'restore the flash root partition from {Path(args.saved).name}'):
+        with lease.taken('unit', f'restore the flash root from {Path(args.saved).name}'):
             result = {'restored': flashroot.restore(args.saved)}
     print(redact(render.document(result)), end='')
     return 0
@@ -381,13 +384,14 @@ def parser():
         sub.set_defaults(action=loader_action)
 
     flash = groups.add_parser('flashroot', help="the root on the controller's own flash, from the recovery image").add_subparsers(dest='verb', required=True)
-    for name, description in (('plan', 'read-only: the partition against the layout, its bad blocks, the tools and the image'),
-                              ('install', 'save the partition, then ubiformat, the volumes and the system image, read back')):
+    for name, description in (('plan', 'read-only: the partition against the layout, its bad blocks, the tools, the image, and install or update'),
+                              ('install', 'a chip not laid out: save the partition, then ubiformat, the volumes and the system image, read back'),
+                              ('update', 'a laid-out chip: save the system volume, write the image into it alone, read back; config and data kept')):
         sub = flash.add_parser(name, help=description)
         sub.add_argument('volume', help='a system-volume store entry (zlktr-xz\'s: its directory, with the layout in its manifest)')
         sub.set_defaults(action=flash_root)
-    back = flash.add_parser('restore', help='the way back: erase the partition and write a recorded save back')
-    back.add_argument('saved', help='a save an install recorded: its directory under store/flashroot/, or its before.bin')
+    back = flash.add_parser('restore', help='the way back from a recorded save: an install\'s, the whole partition; an update\'s, the system volume')
+    back.add_argument('saved', help='a save an install or update recorded: its directory under store/flashroot/, or its file')
     back.set_defaults(action=flash_root)
     kernels = groups.add_parser('kernel', help="a kernel slot on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),

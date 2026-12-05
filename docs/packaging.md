@@ -292,7 +292,8 @@ writer runs from stays up in RAM, and the same package finishes an interrupted w
 
 # The flash root
 
-`xs flashroot` lays a system volume out on a unit, for the root on the deck's own flash. A system volume is
+`xs flashroot` lays a system volume out on a unit, for the root on the deck's own flash, and replaces the system of a
+unit already laid out. A system volume is
 zlktr-xz's store artifact (kind `system-volume`, in the root store): a UBIFS image and, in its manifest, the layout it
 was made for, from xz-linux's `xz/docs/kernel/notes/flash-root.md`: the partition by name (`ubi`) with its start and
 end, the erase size, and the volumes, `system` (64 MiB, holding the image), `config` (8 MiB) and `data` (the rest).
@@ -301,10 +302,19 @@ else or of another size.
 
 ```sh
 xs flashroot plan /Volumes/PMD/build/root/KEY      # read-only: the partition against the layout, its bad blocks,
-                                                   #   nothing attached, the tools, the image
-xs flashroot install /Volumes/PMD/build/root/KEY   # save, ubiformat, attach, the volumes, the image, read back, detach
-xs flashroot restore store/flashroot/STAMP         # the way back from a recorded save: erase, write back, read back
+                                                   #   nothing attached, the tools, the image, install or update
+xs flashroot install /Volumes/PMD/build/root/KEY   # a chip not laid out: save, ubiformat, attach, the volumes, the
+                                                   #   image, read back, detach
+xs flashroot update /Volumes/PMD/build/root/KEY    # a laid-out chip: attach, save the system volume, the image into
+                                                   #   it alone, read back, config and data proved unchanged, detach
+xs flashroot restore store/flashroot/STAMP         # the way back from a recorded save: an install's or an update's
 ```
+
+Install lays a chip out; update changes its system; nothing else writes the partition. The plan says which a chip
+takes, from its UBI volume table read off the flash through ECC, without attaching: `update` when every block carries
+one UBI image whose table holds the layout's volumes in its order (`system` as volume 0), each sized one at its size
+in whole logical blocks; `install` otherwise (stock's contents, a blank chip, another layout). Install refuses a chip
+the plan calls `update`, because it would erase `config` and `data`; update refuses one it calls `install`.
 
 It runs from the recovery image: its kernel has UBI and attaches nothing at boot (kernel `667da933` on), and its root
 carries mtd-utils, which `xs` finds on its PATH and checks answer as mtd-utils. Once the partition is laid out, the
@@ -316,11 +326,29 @@ read twice and refused unless both reads are the same, under `store/flashroot/<s
 takes only such a recorded save: the file must be the one the record names, and the running kernel must have the
 partition where it was saved from, with the same bad blocks; it writes the save back with `nandwrite`, which skips the
 same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's RAM). The install's read-back is the
-image read through UBI against its SHA-256, and the volumes' names and sizes. Every write to a unit's NAND needs
+image read through UBI against its SHA-256, and the volumes' names and sizes.
+
+The update attaches the partition and refuses unless its volumes have the names and sizes the plan read. It hashes
+`config` and `data` on the controller, saves the system volume's whole contents through UBI, read twice and refused
+unless both reads are the same (and refused if the volume holds an interrupted update), under
+`store/flashroot/<stamp>/system.bin`, then writes the image into the system volume alone with `ubiupdatevol`. UBI's
+update marker makes that one step: an update cut short leaves the volume marked, and the release kernel's mount of a
+marked volume is refused, so a half-written root is never mounted. It reads the image back through UBI, hashes
+`config` and `data` again and refuses unless they are unchanged, and detaches. The way back from an update's save writes
+the system volume alone the same way, with the volumes as the update found them, `config` and `data` proved
+unchanged, and the whole volume read back against the save. Every write to a unit's NAND needs
 Colin's word for that write. Stock in full is kept in `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`.
 
 On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the vault's stock NAND file, records in
 `../xz-vault/runs/xzii-services/20261130-flashroot-emulator/`): the install over stock's partition contents passed
 in about 2 minutes; the release image then attached UBI from that flash, mounted `system` read-only and ran the
 supervisor, which started the deck; the restore put stock's partition back and read back equal, in under 4 minutes.
-Not yet run on the unit.
+On the unit (2026-12-05, from recovery `b430ae71` with root `4585c392`): the install of system volume `5e3c5789`
+passed in about a minute, with its save recorded, and the utility image then attached the partition and mounted
+`config` and `data`.
+The update on the emulator (2026-12-05, from recovery `b430ae71` with root `4585c392`, on stock's NAND laid out with
+`5e3c5789` and run once by the utility image, so `config` and `data` held its filesystems): the plan read the table
+off the flash and said `update`; the update to `e472c9f9` saved the system volume and kept `config` and `data` the
+same; the restore of its save put the old system back (the next update saved the same contents); a second update,
+then the release image mounted `system` read-only from the chip and ran the supervisor, which mounted `config` and
+`data` and unmounted them at the switch-off.
