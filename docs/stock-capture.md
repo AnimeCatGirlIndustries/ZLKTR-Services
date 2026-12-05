@@ -2,7 +2,9 @@
 
 What the stock program sends the unit's microcontrollers, recorded on the unit while the
 controls are worked: `tools/stock_capture.py`. It reads from the unit and writes
-only to the unit's RAM.
+only to the unit's RAM. What each link's fields mean, from the microcontrollers' firmware, is xz-linux's
+`xz/docs/mculink/spec/`: `power-controller.md`, `mixer.md`, `panel.md` and `jog.md`; a capture is read against
+them.
 
 ## What it needs
 
@@ -46,7 +48,7 @@ A sitting's captures are kept in `../xz-vault/sittings/<date>-<what>/`, with a l
 | Writing a full window out on the unit and copying it off | three to five minutes |
 | A whole start | 908,649 events over 112.9 s, none undrained, SPI submissions numbered 1 to 421,815 with none missing |
 | What the start drain leaves out, to keep up | the program's own copy of each frame it sends (the frame is recorded again on the wire) and the two ioctls made around every transfer; each capture's header says so |
-| A stream of the power link | 30,016 lines in 20 s, arriving as made |
+| A stream of the power controller's link | 30,016 lines in 20 s, arriving as made |
 | The unit's first SSH answer on the image | from seconds to several minutes: its SSH server makes its host key at the first connection |
 
 Not measured: how much of a stream is lost at a power cut after its last line.
@@ -104,7 +106,7 @@ loop), since B11a needs that state.
 | # | Take | Action |
 |---|---|---|
 | A1 | rest | nothing touched |
-| A2, A3 | PLAY, deck 1 then deck 2 | three presses a second apart; the deck starts and stops (this is also the stock-image note's 13: whether a play press writes to the mixer or the power link) |
+| A2, A3 | PLAY, deck 1 then deck 2 | three presses a second apart; the deck starts and stops (this is also the stock-image note's 13: whether a play press writes to the mixer's link or the power controller's) |
 | A4, A5 | CUE, deck 1 then deck 2 | three presses, each held a second |
 | A6, A7 | jog top, deck 1 then deck 2 | a hand laid on and lifted, three times, not turned |
 | A8 | jog deck 1 forwards | by the rim, one slow whole turn clockwise, a mark on the platter back where it began |
@@ -139,9 +141,7 @@ Order: B11a first, before anything is set; B11d before B11e; B11j while a deck p
 
 ### C. Loads of their own, after the sitting
 
-Each ends the program or the run, so each is its own `xs load`, on another day if need be. The power controller's
-fields, states and mute are as xz-linux's `xz/docs/mculink/spec/power-controller.md` states them, from its
-firmware:
+Each ends the program or the run, so each is its own `xs load`, on another day if need be:
 
 | # | Load | Ends |
 |---|---|---|
