@@ -28,7 +28,7 @@ Bytes are the driver's, as handed to the SPI core, before the controller reverse
 |---|---|---|
 | `take start --drained` | The whole start. The image records it by itself from before the stock program until 120 s of uptime, draining the trace to its RAM disk as it is made | Copied off afterwards |
 | `take LABEL --seconds N` | One step at the controls: recording is cleared, runs for N seconds, is written out on the unit, then copied off | Copied off afterwards |
-| `stream LABEL --seconds N` | A step the unit may not survive (the power switch): only the power link and the gpiodrv writes, read from the trace pipe over SSH as they happen | As it happens; what reached the host before a power loss stays |
+| `stream LABEL --seconds N` | A step that ends in a power-down (the switch off): only the power controller's link and the gpiodrv writes, read from the trace pipe over SSH as they happen | As it happens; what reached the host before a power loss stays |
 
 Each capture is text: `#` header lines (the label and what was done, in the taker's words,
 the image, the clock, what was left out, each core's buffer counts), then one line an
@@ -139,9 +139,11 @@ Order: B11a first, before anything is set; B11d before B11e; B11j while a deck p
 
 ### C. Loads of their own, after the sitting
 
-Each ends the program or the run, so each is its own `xs load`, on another day if need be:
+Each ends the program or the run, so each is its own `xs load`, on another day if need be. The power controller's
+fields, states and mute are as xz-linux's `xz/docs/mculink/spec/power-controller.md` states them, from its
+firmware:
 
 | # | Load | Ends |
 |---|---|---|
-| C1 | the program stopped (`SIGSTOP`), then killed, the test sound playing, Colin listening for the mute; what stock's driver sends the power controller and the mixer | the program |
-| C2 | shutdown by the power switch: `stream` of the power link, and the mixer's link too if the stream keeps up with both | the run |
+| C1 | the program stopped (`SIGSTOP`), then killed, the test sound playing, Colin listening; what stock's driver then sends the power controller and the mixer. By the controller's firmware, frames that stop, fail their check or ask nothing close no mute once it is released (only a power-down does), so a silence here comes from elsewhere | the program |
+| C2 | the switch off: `stream` of the power controller's link, and the mixer's link too if the stream keeps up with both. By the firmware, the reply's byte 27 goes to 0, the controller blanks the lights and waits up to 100 s for the power-down (sent byte 111 = `53`, in stock's last frame), then closes the mute, removes the supply 310 ms later and is in standby | the run |

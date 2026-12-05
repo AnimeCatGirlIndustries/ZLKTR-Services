@@ -5,7 +5,7 @@
     uv run tools/stock_capture.py status
     uv run tools/stock_capture.py take start --whole     # what the buffer holds since the early step
     uv run tools/stock_capture.py take LABEL --seconds 10 [--note 'what was done']
-    uv run tools/stock_capture.py stream LABEL --seconds 60 [--note '...']   # as it happens, for a run that may lose power
+    uv run tools/stock_capture.py stream LABEL --seconds 60 [--note '...']   # as it happens, for a run that ends in a power-down
 
 Everything on the unit is in RAM (/dev/shm/capture); nothing touches flash. A capture is the kernel's trace text:
 one line an event, bytes in hexadecimal as the driver handed them to the SPI core (before the controller's
@@ -60,8 +60,8 @@ echo 1 > $t/tracing_on
 ls -l $d/$1.trace.gz $d/$1.dmesg.gz | awk '{{print $5, $NF}}'
 '''
 BEGIN = f'echo > {TRACE}/trace; echo 1 > {TRACE}/tracing_on; echo "$1 begin: $2" > {TRACE}/trace_marker; echo "xzii capture: $1 begin: $2" > /dev/kmsg'
-# For a run the unit may not survive (the power switch): only the power link (SPI bus 3, chip select 0, both
-# phases) and the gpiodrv writes, so the reader keeps up; then the trace pipe itself, read over SSH as it fills.
+# For a run that ends in a power-down (the switch off): only the power controller's link (SPI bus 3, chip select
+# 0, both phases) and the gpiodrv writes, so the reader keeps up; then the trace pipe itself, read over SSH as it fills.
 STREAM_ON = f'''set -eu
 t={TRACE}
 echo 0 > $t/tracing_on
