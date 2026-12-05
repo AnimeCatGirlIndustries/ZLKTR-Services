@@ -17,7 +17,9 @@ formatting the whole partition (ubiformat, which keeps the erase counters it can
     update   a chip laid out to the layout: attach, save the system volume, write the image into it alone by volume
              update, read it back; config and data hashed before and after and refused unless the same; detach
     restore  the way back from a recorded save: an install's, the whole partition erased and written back; an
-             update's, the system volume alone written back; each read back
+             update's, the system volume alone written back; each read back. Or from a whole-NAND snapshot (the
+             vault's, snapshot.json): the partition's span of it, by offset, written back the same way, the unit's
+             partition saved first. `--plan` runs a restore up to its first write
 
 It runs from the recovery image: its kernel has UBI and attaches nothing at boot, and its root carries mtd-utils (found
 on its PATH, each answering as mtd-utils). On an image that attached the partition, the deck has `config` and `data`
@@ -25,6 +27,7 @@ mounted; nothing here detaches it.
 """
 import json
 from pathlib import Path
+import re
 import struct
 import time
 import zlib
@@ -42,7 +45,7 @@ STAGE = '/tmp/xs-flashroot'
 # The UBIFS image: its first node is the superblock (fs/ubifs/ubifs-media.h)
 UBIFS_MAGIC, UBIFS_SB_NODE = 0x06101831, 6
 # The recovery image's mtd-utils this uses
-TOOLS = ('ubiformat', 'ubiattach', 'ubidetach', 'ubimkvol', 'ubiupdatevol', 'nanddump', 'nandwrite', 'flash_erase')
+TOOLS = ('ubiformat', 'ubiattach', 'ubidetach', 'ubimkvol', 'ubiupdatevol', 'nanddump', 'nandwrite', 'flash_erase', 'mtdinfo')
 # UBI's headers on the flash (drivers/mtd/ubi/ubi-media.h): big-endian, each with a CRC-32 that UBI starts at all ones
 # and does not invert at the end
 EC_MAGIC, VID_MAGIC, HEADER = b'UBI#', b'UBI!', 64
@@ -394,19 +397,28 @@ def recorded(saved, name):
     return record, data, digest, found
 
 
-def restore(saved, say=print):
+def restore(saved, say=print, plan=False):
     """The way back from a recorded save (its directory, or its file): an install's (before.bin), the whole partition;
-    an update's (system.bin), the system volume alone. The caller holds the unit lease."""
+    an update's (system.bin), the system volume alone; a whole-NAND snapshot (snapshot.json), the partition's span of
+    it. With `plan`, everything up to the first write, and what it would write. The caller holds the unit lease to
+    write."""
     saved = Path(saved)
     directory = saved if saved.is_dir() else saved.parent
-    return restore_volume(directory, say) if (directory / 'system.bin').exists() else restore_partition(directory, say)
+    if (directory / 'snapshot.json').exists():
+        return restore_snapshot(directory, say, plan)
+    if (directory / 'system.bin').exists():
+        return restore_volume(directory, say, plan)
+    return restore_partition(directory, say, plan)
 
 
-def restore_volume(directory, say):
+def restore_volume(directory, say, plan=False):
     """An update's save back into the system volume alone: attached, its volumes as the update found them, the other
     volumes hashed before and after, the save written by volume update and read back whole."""
     record, data, digest, found = recorded(directory, 'system.bin')
     use = tools()
+    if plan:
+        return dict(kind='volume', partition=found.label, device=found.device, save=str(directory), saved_sha256=digest,
+                    volumes=record['volume_bytes'])
     volumes = [(v['name'], v['bytes']) for v in record['volumes']]
     index = [v['name'] for v in record['volumes']].index('system')
     # what UBI reads back where nothing is written is erased flash: the save's trailing erased bytes need not travel
@@ -445,7 +457,7 @@ def erased(found, tool, ecc):
             f'byte {programmed[0] * page if programmed else 0} of its good blocks): UBI would program them again without an erase')
 
 
-def restore_partition(directory, say):
+def restore_partition(directory, say, plan=False):
     """An install's save back: erase the partition, write the saved partition back, its all-0xFF pages left erased, and
     read it back, through ECC and raw. Refused unless the running kernel has the same bad blocks the partition had when
     saved."""
@@ -453,19 +465,100 @@ def restore_partition(directory, say):
     good = found.size - (found.bad or 0) * found.erase
     require(len(data) == good, f'the save is {len(data)} bytes; the partition has {good} bytes of good blocks now: '
             'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
+    use = writer_tools()
+    if plan:
+        return dict(kind='partition', partition=found.label, device=found.device, save=str(directory), before_sha256=digest,
+                    bad_blocks=found.bad)
+    journal.record('flashroot restore', device=found.device, before=digest)
+    write_partition(found, use, data, digest, say)
+    journal.record('flashroot restored', device=found.device, before=digest)
+    return digest
+
+
+def writer_tools():
+    """The tools, and refused unless nandwrite can leave pages of 0xFF erased."""
     use = tools()
     require('skip-all-ffs' in unit.text(shell(use['nandwrite'], '--help') + ' 2>&1 || true'),
             f'{use["nandwrite"]} has no --skip-all-ffs: the restore would program the erased pages, which UBI then programs again')
-    journal.record('flashroot restore', device=found.device, before=digest)
-    unit.run(shell(use['flash_erase'], '-q', found.device, 0, 0), timeout=1800)
-    say('1. erased the partition')
-    # streamed from here: the saved partition does not fit the controller's RAM beside everything else. A page of
-    # all 0xFF is left erased, as it was: written, it would carry parity, and UBI would program it again
-    unit.run(shell(use['nandwrite'], '-p', '--skip-all-ffs', '-q', found.device, '-'), data, timeout=1800)
-    say('2. wrote the saved partition back, its all-0xFF pages left erased')
-    ecc = unit.run(shell(use['nanddump'], '--bb=skipbad', '-q', found.device), timeout=1800)
-    require(sha256(ecc) == digest, 'the partition does NOT read back as the saved one; do not power the controller off, and run the restore again')
-    erased(found, use['nanddump'], ecc)
-    journal.record('flashroot restored', device=found.device, before=digest)
-    say('3. read back through ECC and compared, and raw: every page of 0xFF is erased; the partition is as it was saved')
+    return use
+
+
+def bad_now(found, use):
+    """The partition's bad eraseblocks now, numbered within it, from mtdinfo's eraseblock map; refused unless as many
+    as the kernel counts."""
+    bad = sorted(int(number) for number in re.findall(r'(\d+): [0-9a-f]+\s+BAD', unit.text(shell(use['mtdinfo'], '-M', found.device))))
+    require(len(bad) == (found.bad or 0), f'mtdinfo marks {len(bad)} bad blocks in {found.device}; the kernel counts {found.bad}')
+    return bad
+
+
+def snapshot_span(directory, found, bad):
+    """(the partition's good blocks as a whole-NAND snapshot holds them, what was found): the snapshot's corrected
+    data (bad blocks padded with 0xFF) checked against its SHA-256, every partition of it read the same twice, the
+    partition's span taken by offset whatever table the unit had then, and the blocks bad now left out. Refused if a
+    block gone bad since held anything in the snapshot."""
+    meta = json.loads((directory / 'snapshot.json').read_text())
+    whole = meta['whole']['data']
+    data = (directory / whole['file']).read_bytes()
+    require(len(data) == whole['bytes'] and sha256(data) == whole['sha256'], f'{directory / whole["file"]} is not the data its snapshot names')
+    require(all(part['data'].get('second_read_same') for part in meta['partitions']),
+            f'{directory} has a partition whose two reads differed')
+    require(found.offset + found.size <= len(data), f'{directory} ends before {found.label} does')
+    span, erase = data[found.offset:found.offset + found.size], found.erase
+    first = found.offset // erase
+    then = sorted(block - first for block in meta.get('bad_blocks', []) if first <= block < first + found.size // erase)
+    lost = [block for block in bad if block not in then and span[block * erase:(block + 1) * erase] != b'\xff' * erase]
+    require(not lost, f'blocks {lost} of {found.device} have gone bad since the snapshot, which holds data for them: '
+            'there is nowhere to put it')
+    good = b''.join(span[block * erase:(block + 1) * erase] for block in range(found.size // erase) if block not in bad)
+    return good, dict(snapshot=str(directory), snapshot_started=meta.get('started'), bad_then=then, bad_now=bad)
+
+
+def restore_snapshot(directory, say, plan=False):
+    """The partition as a whole-NAND snapshot holds it: the unit's partition saved first (as an install saves it, so
+    this restore has its own way back), erased, the snapshot's span written back with its pages of 0xFF left erased,
+    read back through ECC and raw."""
+    require('recovery' in remote.words(), 'the way back runs from the recovery image')
+    found = device.running(located=True).get('ubi')
+    require(found is not None, 'the controller shows no partition named ubi: its kernel has another table')
+    require(found.writable is not False, f'the running kernel keeps {found.device} read-only')
+    require(not attached(found.number), f'UBI is attached to {found.device}: run from the recovery image, which never attaches it')
+    use = writer_tools()
+    data, source = snapshot_span(directory, found, bad_now(found, use))
+    digest = sha256(data)
+    review = dict(kind='snapshot', partition=found.label, device=found.device, offset=found.offset, bytes=found.size,
+                  erase=found.erase, bad_blocks=found.bad, written_bytes=len(data), written_sha256=digest, **source)
+    if plan:
+        return review
+    out = run_directory('flashroot')
+    result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'))
+    try:
+        say('1. the partition as it is, saved before anything is written')
+        result['before_sha256'] = save(out / 'before.bin', use['nanddump'], found, say)
+        journal.record('flashroot snapshot restore', device=found.device, snapshot=str(directory), before=result['before_sha256'])
+        write_partition(found, use, data, digest, say, first=2)
+        result['passed'] = True
+        journal.record('flashroot snapshot restored', device=found.device, written=digest)
+    except Exception as failure:
+        result['error'] = str(failure)
+        if 'before_sha256' in result:
+            result['error'] += f'; the partition as it was: xs flashroot restore {out}'
+        journal.record('flashroot snapshot restore FAILED', error=str(failure))
+        raise Refused(result['error']) from failure
+    finally:
+        render.write(out / 'result.json', result)
     return digest
+
+
+def write_partition(found, use, data, digest, say, first=1):
+    """Erase the partition, write `data` (its good blocks) back with every page of 0xFF left erased, and read it back
+    through ECC against `digest` and raw."""
+    unit.run(shell(use['flash_erase'], '-q', found.device, 0, 0), timeout=1800)
+    say(f'{first}. erased the partition')
+    # streamed from here: the partition does not fit the controller's RAM beside everything else. A page of all 0xFF
+    # is left erased: written, it would carry parity, and UBI would program it again
+    unit.run(shell(use['nandwrite'], '-p', '--skip-all-ffs', '-q', found.device, '-'), data, timeout=1800)
+    say(f'{first + 1}. wrote the partition back, its all-0xFF pages left erased')
+    ecc = unit.run(shell(use['nanddump'], '--bb=skipbad', '-q', found.device), timeout=1800)
+    require(sha256(ecc) == digest, 'the partition does NOT read back as written; do not power the controller off, and run the restore again')
+    erased(found, use['nanddump'], ecc)
+    say(f'{first + 2}. read back through ECC and compared, and raw: every page of 0xFF is erased')

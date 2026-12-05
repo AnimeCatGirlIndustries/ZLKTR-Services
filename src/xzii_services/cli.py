@@ -21,7 +21,7 @@
 
     xs bootloader capture|plan|install|restore|arm|restart ...   one loader copy, from the recovery image
     xs kernel plan|install|restore a|b PACKAGE                   one kernel slot, from the recovery image
-    xs flashroot plan|install|update VOLUME | restore SAVED      the root on the controller's own flash
+    xs flashroot plan|install|update VOLUME | restore SAVED [--plan]   the root on the controller's own flash
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
@@ -232,8 +232,11 @@ def flash_root(args):
         with lease.taken('unit', f'update the flash root\'s system volume to {Path(args.volume).name}'):
             result = flashroot.update(args.volume)
     else:
-        with lease.taken('unit', f'restore the flash root from {Path(args.saved).name}'):
-            result = {'restored': flashroot.restore(args.saved)}
+        if args.plan:
+            result = flashroot.restore(args.saved, plan=True)
+        else:
+            with lease.taken('unit', f'restore the flash root from {Path(args.saved).name}'):
+                result = {'restored': flashroot.restore(args.saved)}
     print(redact(render.document(result)), end='')
     return 0
 
@@ -390,8 +393,11 @@ def parser():
         sub = flash.add_parser(name, help=description)
         sub.add_argument('volume', help='a system-volume store entry (zlktr-xz\'s: its directory, with the layout in its manifest)')
         sub.set_defaults(action=flash_root)
-    back = flash.add_parser('restore', help='the way back from a recorded save: an install\'s, the whole partition; an update\'s, the system volume')
-    back.add_argument('saved', help='a save an install or update recorded: its directory under store/flashroot/, or its file')
+    back = flash.add_parser('restore', help='the way back from a recorded save (an install\'s, the whole partition; an update\'s, the system '
+                            'volume) or from a whole-NAND snapshot (the partition\'s span of it)')
+    back.add_argument('saved', help='a save an install, update or restore recorded (its directory under store/flashroot/, or its file), '
+                      'or a snapshot\'s directory (with snapshot.json)')
+    back.add_argument('--plan', action='store_true', help='everything up to the first write, and what it would write; takes no lease')
     back.set_defaults(action=flash_root)
     kernels = groups.add_parser('kernel', help="a kernel slot on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """xs flashroot against a stand-in recovery controller: the system volume's check, the UBI volume table read off the
 flash, the plan's refusals and its choice of writer, the install's order with its save and read-back, the update's
-save, write and proof that the other volumes stayed, and the way back from each kind of recorded save."""
+save, write and proof that the other volumes stayed, and the way back from each kind of recorded save and from a
+whole-NAND snapshot."""
 import json
 import struct
 import zlib
@@ -134,6 +135,10 @@ class Controller:
             return b''
         if command.startswith('sha256sum '):
             return sha256(self.files[words[1]]).encode() + b'  x'
+        if command.startswith('/usr/sbin/mtdinfo -M'):
+            # the eraseblock map: four blocks a line, a bad one marked; the bad blocks start at block 100
+            cells = [f'{n:5}: {n * ERASE:08x}' + ('    BAD' if 100 <= n < 100 + self.bad else '       ') for n in range(TABLE['ubi'][2] // ERASE)]
+            return ('mtd5\nEraseblock map:\n' + '\n'.join(' '.join(cells[i:i + 4]) for i in range(0, len(cells), 4))).encode()
         if command.startswith('cat /sys/class/mtd/mtd5/writesize'):
             return b'2048'
         if command.startswith('/usr/sbin/nandwrite --help'):
@@ -376,3 +381,71 @@ def test_a_volume_restore_refuses_volumes_other_than_the_update_found(controller
     with pytest.raises(Refused, match='the config volume is'):
         flashroot.restore(saved, say=lambda line: None)
     assert sum(c.startswith('/usr/sbin/ubiupdatevol /dev/') for c in made.commands) == 1 and not made.up
+
+
+def snapshot(directory, chip, bad=(), **change):
+    """A whole-NAND snapshot as the vault keeps one: the chip's corrected data, bad blocks padded with 0xFF."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / 'nand.data').write_bytes(chip)
+    meta = {'started': '2026-12-05T00:58:00-0500', 'bad_blocks': list(bad),
+            'whole': {'data': {'file': 'nand.data', 'bytes': len(chip), 'sha256': sha256(chip)}},
+            'partitions': [{'name': 'boot', 'data': {'second_read_same': True}}]} | change
+    (directory / 'snapshot.json').write_text(json.dumps(meta))
+    return directory
+
+
+def chip_with(span_blocks):
+    """A chip whose flash-root span holds `span_blocks` (one byte a block, repeated), the rest 0x11."""
+    span = b''.join(bytes([value]) * ERASE for value in span_blocks)
+    return b'\x11' * START + span + b'\x11' * ERASE
+
+
+def test_a_snapshot_restore_writes_the_span_without_the_blocks_bad_now_and_saves_first(controller, tmp_path, store):
+    blocks = [(n % 250) + 1 for n in range(TABLE['ubi'][2] // ERASE)]
+    blocks[100] = 0xff                                              # bad in the snapshot too: padded
+    first = START // ERASE
+    made = controller(bad=1)
+    made.flash = b'\x77' * len(made.flash)
+    before = made.flash
+    flashroot.restore(snapshot(tmp_path / 's', chip_with(blocks), bad=[first + 100]), say=lambda line: None)
+    want = b''.join(bytes([value]) * ERASE for n, value in enumerate(blocks) if n != 100)
+    assert made.flash == want
+    order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--help' not in c
+             and '--version' not in c]
+    assert order == ['mtdinfo', 'nanddump', 'nanddump', 'flash_erase', 'nandwrite', 'nanddump', 'nanddump']
+    saved = next((store / 'flashroot').iterdir())
+    assert (saved / 'before.bin').read_bytes() == before
+    record = json.loads((saved / 'result.json').read_text())
+    assert record['passed'] and record['bad_then'] == [100] and record['bad_now'] == [100]
+    flashroot.restore(saved, say=lambda line: None)                 # and its own save is a way back
+    assert made.flash == before
+
+
+def test_a_snapshot_restore_plan_writes_nothing(controller, tmp_path, store):
+    made = controller(bad=1)
+    blocks = [5] * (TABLE['ubi'][2] // ERASE)
+    blocks[100] = 0xff                                              # gone bad since, but held nothing then
+    review = flashroot.restore(snapshot(tmp_path / 's', chip_with(blocks)), plan=True)
+    assert review['kind'] == 'snapshot' and review['bad_now'] == [100] and review['bad_then'] == []
+    assert review['written_bytes'] == TABLE['ubi'][2] - ERASE
+    assert not any(c.startswith(('/usr/sbin/flash_erase -q', '/usr/sbin/nandwrite -p', '/usr/sbin/nanddump --bb')) for c in made.commands)
+    assert not (store / 'flashroot').exists() or not any((store / 'flashroot').iterdir())
+
+
+def test_a_snapshot_restore_refuses_a_block_gone_bad_that_held_data(controller, tmp_path, store):
+    made = controller(bad=1)
+    with pytest.raises(Refused, match=r'blocks \[100\] of /dev/mtd5 have gone bad since the snapshot'):
+        flashroot.restore(snapshot(tmp_path / 's', chip_with([5] * (TABLE['ubi'][2] // ERASE))), say=lambda line: None)
+    assert not any(c.startswith(('/usr/sbin/flash_erase -q', '/usr/sbin/nandwrite -p')) for c in made.commands)
+
+
+def test_a_snapshot_restore_refuses_a_snapshot_not_as_recorded(controller, tmp_path, store):
+    controller(bad=0)
+    directory = snapshot(tmp_path / 's', chip_with([5] * (TABLE['ubi'][2] // ERASE)))
+    (directory / 'nand.data').write_bytes(chip_with([6] * (TABLE['ubi'][2] // ERASE)))
+    with pytest.raises(Refused, match='is not the data its snapshot names'):
+        flashroot.restore(directory, say=lambda line: None)
+    unsteady = snapshot(tmp_path / 'u', chip_with([5] * (TABLE['ubi'][2] // ERASE)),
+                        partitions=[{'name': 'gui', 'data': {'second_read_same': False}}])
+    with pytest.raises(Refused, match='two reads differed'):
+        flashroot.restore(unsteady, say=lambda line: None)

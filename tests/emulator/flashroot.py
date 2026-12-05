@@ -3,7 +3,7 @@
 """The flash root's layout on an already leased emulator; only SSH routing changes.
 
     uv run tests/emulator/flashroot.py --port P --out RESULT.json plan|install|update IMAGE
-    uv run tests/emulator/flashroot.py --port P --out RESULT.json restore SAVED
+    uv run tests/emulator/flashroot.py --port P --out RESULT.json restore SAVED|SNAPSHOT [--plan]
 
 The same production code as `xs flashroot`, against an emulated machine running a recovery image with the
 flash-root table, on a copy of a NAND file (never the vault's own file: the machine writes it).
@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('operation', choices=('plan', 'install', 'update', 'restore'))
     parser.add_argument('path', type=Path)
+    parser.add_argument('--plan', action='store_true', help='a restore up to its first write')
     args = parser.parse_args()
     ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
     with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
@@ -35,7 +36,7 @@ def main():
         elif args.operation == 'update':
             result = flashroot.update(args.path)
         else:
-            result = {'restored': flashroot.restore(args.path)}
+            result = flashroot.restore(args.path, plan=True) if args.plan else {'restored': flashroot.restore(args.path)}
     args.out.write_text(json.dumps(result, indent=2) + '\n')
 
 

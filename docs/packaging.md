@@ -307,7 +307,10 @@ xs flashroot install /Volumes/PMD/build/root/KEY   # a chip not laid out: save, 
                                                    #   image, read back, detach
 xs flashroot update /Volumes/PMD/build/root/KEY    # a laid-out chip: attach, save the system volume, the image into
                                                    #   it alone, read back, config and data proved unchanged, detach
-xs flashroot restore store/flashroot/STAMP         # the way back from a recorded save: an install's or an update's
+xs flashroot restore store/flashroot/STAMP         # the way back from a recorded save: an install's, an update's
+                                                   #   or a snapshot restore's
+xs flashroot restore ../xz-vault/unit/xz-1/flash/SNAPSHOT   # the partition as a whole-NAND snapshot holds it
+xs flashroot restore SAVED --plan                  # any restore up to its first write, and what it would write
 ```
 
 Install lays a chip out; update changes its system; nothing else writes the partition. The plan says which a chip
@@ -329,7 +332,22 @@ same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's 
 0xFF erased (`--skip-all-ffs`, refused if the recovery image's `nandwrite` lacks it): written, such a page would carry
 the ECC's parity, and UBI, which takes a page that reads 0xFF for free, would program it a second time without an
 erase, which corrupts a NAND page. So besides the read-back through ECC against the save, a raw read (`nanddump -n -o`)
-must find every page that reads 0xFF through ECC erased, data and spare area, but for a few bit flips. The install's read-back is the
+must find every page that reads 0xFF through ECC erased, data and spare area, but for a few bit flips.
+
+A restore from a whole-NAND snapshot (the vault's, `snapshot.json` with the chip's corrected data in `nand.data`, bad
+blocks padded with 0xFF) puts the unit's partition back to that point whatever came between. The snapshot's data must
+match its SHA-256 and every partition in it must have read the same twice. The partition's span is taken by offset,
+so a snapshot from under stock's table serves as well as one from under ours. The bad blocks are the unit's now, by
+position (`mtdinfo -M`, which must mark as many as the kernel counts), and are left out of what is written, as
+`nandwrite` skips them; a block gone bad since the snapshot is refused if the snapshot holds anything for it. The
+partition is saved first, as an install saves it, so the snapshot restore has its own way back; then it is erased,
+written with its pages of 0xFF left erased, and read back through ECC and raw, as above.
+
+On the emulator (2026-12-05, recovery `b430ae71` with root `4585c392`, on the vault's after-stage-2 chip with block
+1486 marked bad): the plan said `update`; the restore of the pre-rollout snapshot, planned and then run, wrote
+`30cf1b70` (the same bytes the unit's stage-2 install had saved) with block 1286 of the partition left out, bad then
+and now; the plan then said `install`; the restore of its own save (`4313521a`, the after-stage-2 snapshot's partition
+without the bad block) put the laid-out partition back, and the plan said `update` again. The install's read-back is the
 image read through UBI against its SHA-256, and the volumes' names and sizes.
 
 The update attaches the partition and refuses unless its volumes have the names and sizes the plan read. It hashes
