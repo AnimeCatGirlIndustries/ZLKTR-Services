@@ -43,9 +43,10 @@ def volume(directory, image=None, layout=None, limit=64 * MiB - 65536, **change)
 class Controller:
     """Stands for the recovery image behind unit.run: its table and tree, sysfs, mtd-utils on its PATH, RAM scratch."""
 
-    def __init__(self, table=TABLE, writable=True, attached=False, bad=0, corrupt=False, recovery=True, tools=flashroot.TOOLS):
+    def __init__(self, table=TABLE, writable=True, attached=False, bad=0, corrupt=False, recovery=True, tools=flashroot.TOOLS,
+                 unsteady=False):
         self.table, self.writable, self.attached, self.bad, self.corrupt = table, writable, attached, bad, corrupt
-        self.recovery, self.tools = recovery, set(tools)
+        self.recovery, self.tools, self.unsteady, self.dumps = recovery, set(tools), unsteady, 0
         self.files, self.commands, self.volumes = {}, [], []
         self.flash = b'\x5a' * (table['ubi'][2] - bad * ERASE) if 'ubi' in table else b''
 
@@ -78,6 +79,9 @@ class Controller:
         if command.startswith('sha256sum '):
             return sha256(self.files[words[1]]).encode() + b'  x'
         if command.startswith('/usr/sbin/nanddump'):
+            self.dumps += 1
+            if self.unsteady and self.dumps == 2:                  # a second read that differs from the first
+                return b'\x00' + self.flash[1:]
             return self.flash
         if command.startswith('/usr/sbin/ubimkvol'):
             self.volumes.append(words[words.index('-N') + 1])
@@ -148,7 +152,7 @@ def test_install_saves_first_then_lays_out_and_reads_back(controller, tmp_path, 
     result = flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
     assert result['passed'] and result['volume_bytes'] == {'system': 64 * MiB, 'config': 8 * MiB, 'data': 152 * MiB}
     order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--version' not in c]
-    assert order == ['nanddump', 'ubiformat', 'ubiattach', 'ubimkvol', 'ubimkvol', 'ubimkvol', 'ubiupdatevol', 'ubidetach']
+    assert order == ['nanddump', 'nanddump', 'ubiformat', 'ubiattach', 'ubimkvol', 'ubimkvol', 'ubimkvol', 'ubiupdatevol', 'ubidetach']
     assert any('--bb=skipbad' in c for c in made.commands if 'nanddump' in c)
     assert made.volumes == ['system', 'config', 'data']
     saved = next((store / 'flashroot').iterdir())
@@ -195,3 +199,10 @@ def test_restore_refuses_when_the_bad_blocks_changed(controller, tmp_path, store
     with pytest.raises(Refused, match='bad blocks have changed'):
         flashroot.restore(saved, say=lambda line: None)
     assert not any(c.startswith(('/usr/sbin/flash_erase', '/usr/sbin/nandwrite')) for c in made.commands)
+
+
+def test_install_writes_nothing_when_two_reads_of_the_partition_differ(controller, tmp_path, store):
+    made = controller(unsteady=True)
+    with pytest.raises(Refused, match='two reads of /dev/mtd5 through ECC differ'):
+        flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
+    assert not any(c.startswith(('/usr/sbin/ubiformat ', '/usr/sbin/ubiattach ')) and '--version' not in c for c in made.commands)

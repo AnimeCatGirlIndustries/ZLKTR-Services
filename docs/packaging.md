@@ -309,8 +309,8 @@ carries mtd-utils, which `xs` finds on its PATH and checks answer as mtd-utils. 
 utility and release images attach it and the deck mounts `config` and `data`; nothing here detaches UBI. A unit's
 partition is not blank (stock's settings, program and display data, two of them UBI), and an attach alone would take
 stock's volume for its own, so the install starts by formatting the whole partition with `ubiformat`, which keeps the
-erase counters it can read. Before that it saves the partition's good blocks through ECC (`nanddump --bb=skipbad`)
-under `store/flashroot/<stamp>/before.bin`, with the record of where they came from in `result.json`. The way back
+erase counters it can read. Before that it saves the partition's good blocks through ECC (`nanddump --bb=skipbad`),
+read twice and refused unless both reads are the same, under `store/flashroot/<stamp>/before.bin`, with the record of where they came from in `result.json`. The way back
 takes only such a recorded save: the file must be the one the record names, and the running kernel must have the
 partition where it was saved from, with the same bad blocks; it writes the save back with `nandwrite`, which skips the
 same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's RAM). The install's read-back is the

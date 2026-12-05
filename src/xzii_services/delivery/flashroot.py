@@ -132,14 +132,19 @@ def plan(entry):
 
 def save(path, tool, found, say):
     """The partition's good blocks as they are, through ECC, into `path` (bad blocks skipped, so `nandwrite`, which
-    skips them too, puts each block back where it was); returns its sha256."""
+    skips them too, puts each block back where it was), read twice and refused unless both reads are the same;
+    returns its sha256. Nothing is written before this returns."""
     good = found.size - (found.bad or 0) * found.erase
-    data = unit.run(shell(tool, '--bb=skipbad', '-q', found.device), timeout=1800)
-    require(len(data) == good, f'read {len(data)} bytes of {found.device}, not its {good} bytes of good blocks')
+    reads = []
+    for _ in range(2):
+        data = unit.run(shell(tool, '--bb=skipbad', '-q', found.device), timeout=1800)
+        require(len(data) == good, f'read {len(data)} bytes of {found.device}, not its {good} bytes of good blocks')
+        reads.append(sha256(data))
+    require(reads[0] == reads[1], f'two reads of {found.device} through ECC differ ({reads[0][:12]}, {reads[1][:12]}): '
+            'nothing is written to a partition whose before-state cannot be read the same twice')
     path.write_bytes(data)
-    digest = sha256(data)
-    say(f'   saved the whole partition: {path} ({digest[:12]})')
-    return digest
+    say(f'   saved the whole partition, read twice the same: {path} ({reads[0][:12]})')
+    return reads[0]
 
 
 def install(entry, say=print):
