@@ -113,19 +113,21 @@ at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 `load` checks target, kexec support, scratch RAM and current storage before any
 mutation. The payload's target must be the running device, except for the `stock` profile, which has only the
 hardware form and is taken on the emulator's machine too. It refuses a running deck or any mounted filesystem outside the RAM
-and kernel pseudo-filesystem allowlist, including read-only storage mounts.
+and kernel pseudo-filesystem allowlist, but for the flash root's UBI volumes mounted read-only.
 The recovery profile has no deck or automounter and is suitable for this path.
 
 For a utility supervisor, `xs load IMAGE --stop-deck` first requires all block
 storage to be physically disconnected. It stages and loads the kernel, freezes
 the application cgroup, kills its existing tasks to release descriptors, and
-normally unmounts any detached USB mount. This discards unsaved application
-state; it is not an eject/save operation. NAND and other storage mounts are
-refused. SSH, PID 1 and the watchdog must remain outside that group. Restarted
+normally unmounts any detached USB mount. Then it releases the flash root's UBI volumes the
+supervisor mounts on an image that attaches the flash (`config` and `data`), the last mounted first
+as the supervisor's own stop does: each is unmounted, or remounted read-only when busy, then
+everything is synced. This discards unsaved application state; it is not an eject/save operation.
+Other storage mounts, and a UBIFS root, are refused. SSH, PID 1 and the watchdog must remain outside that group. Restarted
 children are held once the supervisor places them in the group; the final check
 requires every visible deck task to be held there. No forced or lazy unmount is
-used. A failed handoff unloads kexec and unfreezes the group when this call froze
-it, restoring the supervisor's restart policy. Use `--stop-deck --plan` to review
+used. A failed handoff unloads kexec, mounts the released volumes again as they were, and
+unfreezes the group when this call froze it, restoring the supervisor's restart policy. Use `--stop-deck --plan` to review
 these prerequisites without changes.
 
 After admission, `load` uploads the three components and command line to tmpfs,

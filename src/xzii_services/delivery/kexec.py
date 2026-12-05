@@ -51,7 +51,7 @@ def fits(item, device):
 
 def clean_runtime():
     """No application restart race or mounted storage may cross the kexec boundary."""
-    blocked = [row[1] for row in quiesce.mounts()]
+    blocked = [row[1] for row in quiesce.blocking()]
     problems = []
     source_supervisor = unit.text('readlink /proc/1/exe') == '/sbin/supervisor'
     recovery = 'recovery' in remote.words()
@@ -119,8 +119,8 @@ def load(image, say=print, *, stop_deck=False):
         try:
             unit.run('kexec -u')
         finally:
-            if resume:
-                quiesce.resume()
+            if stop_deck:
+                quiesce.resume(thaw=resume)
         raise
     say('4. started; waiting for it to ask the router for an address and answer by name')
     while time.monotonic() - started < START_SECONDS:

@@ -4,8 +4,9 @@ import pytest
 from xzii_services.delivery import quiesce
 
 
-def device(monkeypatch, *, block='', mount='/dev/sda1 /run/stick/sda1 vfat rw 0 0', group='0::/', fail_unmount=False):
+def device(monkeypatch, *, block='', mount='/dev/sda1 /run/stick/sda1 vfat rw 0 0', group='0::/', fail_unmount=False, busy=()):
     state = dict(frozen=False, mount=mount, commands=[])
+    quiesce._released.clear()
     def text(command, **kwargs):
         return {
             'ls /sys/class/block': block,
@@ -26,15 +27,23 @@ def device(monkeypatch, *, block='', mount='/dev/sda1 /run/stick/sda1 vfat rw 0 
         elif command == f'echo 0 > {quiesce.GROUP}/cgroup.freeze':
             state['frozen'] = False
         elif command.startswith('umount '):
-            if fail_unmount:
+            target = command.split()[1]
+            if fail_unmount or target in busy:
                 raise ValueError('mount busy')
-            state['mount'] = ''
+            state['mount'] = '\n'.join(row for row in state['mount'].splitlines() if row.split()[1] != target)
+        elif command.startswith('mount -o remount,ro '):
+            target = command.split()[-1]
+            state['mount'] = '\n'.join(row.replace(' rw', ' ro', 1) if row.split()[1] == target else row
+                                        for row in state['mount'].splitlines())
+        elif command.startswith('mount -t '):
+            state['mount'] = '\n'.join(filter(None, [state['mount'], ' '.join(command.split()[5:7] + [command.split()[2], command.split()[4], '0', '0'])]))
     monkeypatch.setattr(quiesce.unit, 'text', text)
     monkeypatch.setattr(quiesce.unit, 'run', run)
     return state
 
 
-@pytest.mark.parametrize('changes', [dict(block='sda\nsda1'), dict(mount='ubi0:root /mnt ubifs rw 0 0'),
+@pytest.mark.parametrize('changes', [dict(block='sda\nsda1'), dict(mount='ubi0:system / ubifs ro 0 0'),
+                                     dict(mount='mtd:x /mnt jffs2 rw 0 0'),
                                      dict(group='0::/rt'), dict(group='0::/rt/child'), dict(group='')])
 def test_unsafe_sources_are_refused_before_changes(monkeypatch, changes):
     state = device(monkeypatch, **changes)
@@ -49,7 +58,7 @@ def test_detached_mount_closes_only_after_application_is_held(monkeypatch):
     assert quiesce.plan()['ready'] and not state['commands']
     assert quiesce.stop()
     assert state['commands'] == [f'echo 1 > {quiesce.GROUP}/cgroup.freeze',
-                                 f'echo 1 > {quiesce.GROUP}/cgroup.kill', 'umount /run/stick/sda1']
+                                 f'echo 1 > {quiesce.GROUP}/cgroup.kill', 'umount /run/stick/sda1', 'sync']
     assert state['frozen'] and not state['mount']
 
 
@@ -77,3 +86,31 @@ def test_unheld_task_times_out_and_restores_group(monkeypatch):
     with pytest.raises(ValueError, match='did not settle'):
         quiesce.stop()
     assert not state['frozen']
+
+
+VOLUMES = 'ubi0:config /var/lib/config ubifs rw,relatime 0 0\nubi0:data /var/lib/data ubifs rw,relatime 0 0'
+
+
+def test_the_flash_roots_volumes_are_released_last_mounted_first_then_synced(monkeypatch):
+    state = device(monkeypatch, mount=VOLUMES)
+    review = quiesce.plan()
+    assert review['ready'] and [row[1] for row in review['volumes']] == ['/var/lib/config', '/var/lib/data']
+    assert quiesce.stop()
+    assert state['commands'][2:] == ['umount /var/lib/data', 'umount /var/lib/config', 'sync']
+    assert not state['mount'] and not quiesce.blocking()
+
+
+def test_a_busy_volume_is_remounted_read_only_and_may_cross(monkeypatch):
+    state = device(monkeypatch, mount=VOLUMES, busy={'/var/lib/config'})
+    assert quiesce.stop()
+    assert 'mount -o remount,ro /var/lib/config' in state['commands']
+    assert state['mount'] == 'ubi0:config /var/lib/config ubifs ro,relatime 0 0' and not quiesce.blocking()
+
+
+def test_a_failed_load_mounts_the_volumes_again_and_thaws(monkeypatch):
+    state = device(monkeypatch, mount=VOLUMES, busy={'/var/lib/config'})
+    assert quiesce.stop()
+    quiesce.resume(thaw=True)
+    assert 'mount -o remount,rw /var/lib/config' in state['commands']
+    assert 'mount -t ubifs -o rw,relatime ubi0:data /var/lib/data' in state['commands']
+    assert '/var/lib/data' in state['mount'] and not state['frozen'] and not quiesce._released

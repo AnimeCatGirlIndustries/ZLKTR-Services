@@ -9,7 +9,8 @@ DIR is a kernel store entry's utility variant (zImage and imx6q-xdj-xz-emu.dtb),
 initramfs, each IMAGE a recovery FIT or package. The first load starts from the utility image with --stop-deck
 (the deck frozen, as on the unit); each later one from the recovery image the previous load started: the
 utility-to-recovery handoff and the recovery-to-recovery regression. The machine takes the emulator lease itself
-(xz-emu waits up to --wait seconds for a place) and has a blank NAND: nothing is written to flash.
+(xz-emu waits up to --wait seconds for a place). Its NAND is blank, or --nand CELLS: a copy of a chip (a laid-out
+flash root, which an attaching utility image mounts, so the handoff must release its volumes).
 """
 import argparse
 import json
@@ -51,6 +52,7 @@ def main():
     parser.add_argument('--initrd', type=Path, required=True, help="a utility root's initramfs.cpio.gz")
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--wait', type=int, default=600, help='seconds to wait for a place on the emulator')
+    parser.add_argument('--nand', type=Path, help='a NAND chip\'s cells to run on (written as the machine runs: give a copy)')
     parser.add_argument('images', nargs='+', type=Path)
     args = parser.parse_args()
     # a short path: the emulator's socket paths are limited to 80 bytes
@@ -59,7 +61,8 @@ def main():
         with open(run / 'emu.log', 'w') as log:
             emulator = subprocess.Popen([str(XZ_EMU), 'direct', '--run', str(run / 'run'), '--wait', str(args.wait),
                                          '--kernel', str(args.kernel / 'zImage'), '--dtb', str(args.kernel / 'imx6q-xdj-xz-emu.dtb'),
-                                         '--initrd', str(args.initrd)], stdout=log, stderr=subprocess.STDOUT)
+                                         '--initrd', str(args.initrd)] + (['--nand', str(args.nand)] if args.nand else []),
+                                        stdout=log, stderr=subprocess.STDOUT)
         try:
             port = up(run, emulator)
             results = load.loads(port, args.images, stop_deck=True)

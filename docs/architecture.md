@@ -188,8 +188,10 @@ and changes nothing.
    (hardware or emulator), the running kernel must have kexec with nothing loaded, and `/tmp` must be RAM
    with room for the image.
 2. The runtime must be clean: no mounted storage, and the deck program stopped or frozen. With
-   `--stop-deck`, `xs` freezes and stops the application's cgroup and unmounts USB sticks that are already
-   disconnected (`src/xzii_services/delivery/quiesce.py`).
+   `--stop-deck`, `xs` freezes and stops the application's cgroup, unmounts USB sticks that are already
+   disconnected, and releases the flash root's `config` and `data` volumes that an attaching image mounts
+   (unmounted, or remounted read-only when busy, then synced; mounted again if the load fails)
+   (`src/xzii_services/delivery/quiesce.py`).
 3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
    each checked by hash, and `kexec -l` loads them.
 4. The new kernel's command line is the image's own, plus the unit's Ethernet address (unless the tree
