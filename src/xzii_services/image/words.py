@@ -4,7 +4,9 @@ say, and what the words say about the image. A line is always the tree's own /ch
 identity, delivery only the source.
 
     emu                      the emulated machine's tree (hardware otherwise)
-    recovery | dev           the recovery or a development (utility) image; neither: release
+    recovery                 the recovery image
+    dev                      the development plan: with an initramfs, a utility image; on a release from a root
+                             device, the release run for development (SSH beside the deck); neither: release
     rdinit=/bin/sh           diagnostic: a utility image that starts a shell
     xzii.profile=stock       the stock 3.0 kernel behind its shim
     rdinit=PATH              the image carries an initramfs and starts PATH in it
@@ -64,7 +66,10 @@ def profile(words):
         return 'stock'
     if shell:
         return 'diagnostic'
-    return 'recovery' if 'recovery' in words else 'utility' if 'dev' in words else 'release'
+    if 'recovery' in words:
+        return 'recovery'
+    # started from a root device with no initramfs: a release, dev or not (dev there is the development plan)
+    return 'utility' if 'dev' in words and initramfs(words) else 'release'
 
 
 def initramfs(words):

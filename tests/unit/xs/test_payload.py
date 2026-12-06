@@ -323,3 +323,11 @@ def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monk
         kexec.load(item.data, say=lambda text: None)
     loaded = next(command for command in commands if command.startswith('kexec -l '))
     assert ('--initrd=' in loaded) == (not release) and ('root' in sent) == (not release)
+
+
+def test_a_line_from_a_root_device_is_a_release_with_or_without_dev():
+    release = 'console=ttymxc0,115200 dev ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor'.split()
+    assert words.profile(release) == 'release'
+    assert words.profile([w for w in release if w != 'dev']) == 'release'
+    assert words.profile('console=ttymxc0 dev rdinit=/init'.split()) == 'utility'
+    assert words.profile('console=ttymxc0 recovery rdinit=/init'.split()) == 'recovery'
