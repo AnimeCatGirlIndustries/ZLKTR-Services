@@ -373,6 +373,18 @@ def test_a_volume_restore_puts_the_saved_system_back_alone(controller, tmp_path,
                    for c in made.commands)
 
 
+def test_a_volume_restore_after_a_release_ran_keeps_config_and_data_as_they_are_now(controller, tmp_path, store):
+    made = controller(layout=True)
+    before = made.contents[0]
+    flashroot.update(volume(tmp_path / 'v', image=ubifs(4096)), say=lambda line: None)
+    made.contents[1] = b'the release wrote this'.ljust(made.sizes[1], b'\xff')    # the release's own writes
+    saved = next((store / 'flashroot').iterdir())
+    review = flashroot.restore(saved, plan=True)
+    assert review['writes'] == 'the system volume alone' and review['keeps'].startswith('config, data as they are now')
+    flashroot.restore(saved, say=lambda line: None)
+    assert made.contents[0] == before and made.contents[1].startswith(b'the release wrote this')
+
+
 def test_a_volume_restore_refuses_volumes_other_than_the_update_found(controller, tmp_path, store):
     made = controller(layout=True)
     flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)

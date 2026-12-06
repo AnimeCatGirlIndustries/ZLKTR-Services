@@ -357,8 +357,9 @@ unless both reads are the same (and refused if the volume holds an interrupted u
 update marker makes that one step: an update cut short leaves the volume marked, and the release kernel's mount of a
 marked volume is refused, so a half-written root is never mounted. It reads the image back through UBI, hashes
 `config` and `data` again and refuses unless they are unchanged, and detaches. The way back from an update's save writes
-the system volume alone the same way, with the volumes as the update found them, `config` and `data` proved
-unchanged, and the whole volume read back against the save. Every write to a unit's NAND needs
+the system volume alone the same way: the volumes must be named and sized as the update found them, while `config`
+and `data` are left as they are now (a release that has run since has written them) and proved unchanged by the
+restore itself, hashed before and after it, and the whole volume read back against the save. Every write to a unit's NAND needs
 Colin's word for that write. Stock in full is kept in `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`.
 
 On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the vault's stock NAND file, records in

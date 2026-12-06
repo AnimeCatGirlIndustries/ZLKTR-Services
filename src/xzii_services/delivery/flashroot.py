@@ -412,13 +412,16 @@ def restore(saved, say=print, plan=False):
 
 
 def restore_volume(directory, say, plan=False):
-    """An update's save back into the system volume alone: attached, its volumes as the update found them, the other
-    volumes hashed before and after, the save written by volume update and read back whole."""
+    """An update's save back into the system volume alone: attached, its volumes named and sized as the update found
+    them; the other volumes left as they are now (a release that ran since has written them), hashed before and after
+    this restore and refused unless the same; the save written by volume update and read back whole."""
     record, data, digest, found = recorded(directory, 'system.bin')
     use = tools()
     if plan:
+        others = [v['name'] for v in record['volumes'] if v['name'] != 'system']
         return dict(kind='volume', partition=found.label, device=found.device, save=str(directory), saved_sha256=digest,
-                    volumes=record['volume_bytes'])
+                    volumes=record['volume_bytes'], writes='the system volume alone',
+                    keeps=f'{", ".join(others)} as they are now, proved unchanged by this restore')
     volumes = [(v['name'], v['bytes']) for v in record['volumes']]
     index = [v['name'] for v in record['volumes']].index('system')
     # what UBI reads back where nothing is written is erased flash: the save's trailing erased bytes need not travel
@@ -428,7 +431,7 @@ def restore_volume(directory, say, plan=False):
     held = True
     try:
         attach(found, use, volumes, record['volume_bytes'])
-        say('1. attached; the volumes are as the update found them')
+        say('1. attached; the volumes are named and sized as the update found them')
         rewrite(found, use, volumes, index, staged, len(image), sha256(image), say)
         require(volume_hash(f'/dev/ubi0_{index}') == digest, 'the system volume does NOT read back whole as the save; run the restore again')
         unit.run(shell(use['ubidetach'], '-m', found.number), timeout=120)
