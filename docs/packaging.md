@@ -46,16 +46,12 @@ fields and ambiguous command lines:
 | `inputs.kernel`, `.dtb`, `.system_map`, and `.initrd` when the tree starts from one | Each has `path` relative to the spec and an exact `sha256`. The map bounds the kernel from the lower of `_text` and `_stext` to `_end`, and that must be the memory the zImage's size table states |
 
 The command line has one home: the input tree's `/chosen/bootargs`, as the kernel project builds it.
-A spec that still names `bootargs` is refused. One set of rules, `image/words.py`, reads the line for
-packaging, admission and kexec alike. The words must be literal, with a `console`, and no shell syntax,
-duplicate keys, image identity or delivery source. The line starts the image one of two ways: `rdinit=/init`
-from an initramfs (the spec then gives an `initrd`), or `init=` with `root=` from a root device and no
-initramfs: a release from flash (`ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait
-init=/sbin/supervisor`), for a loader whose contract boots a FIT without one. The profile is what the words
-say, and the spec's must match: `recovery` has the `recovery` word, `utility` has `dev`, `release` has
-neither, `diagnostic` has `dev` and `rdinit=/bin/sh`, and `stock` has `xzii.profile=stock` (a word with a
-value: a bare word would reach the stock init as an argument). A line marking more than one of these is
-refused. The emulator's has `emu`. The supervisor reads these words from `/proc/cmdline`.
+A spec that still names `bootargs` is refused. `xs` judges no image: the line is its builder's, and `xs`
+refuses it only when it is not literal words (it goes into device-tree source and shell lines) or already
+carries the words `xs` adds, the identity and the delivery source. An `initrd` is packaged when the spec gives
+one; a FIT without one needs a loader whose contract boots that. The spec's `profile` is a label `xs` records.
+`image/words.py` reads `emu` (the emulator's tree) and `xzii.profile=stock` (the stock kernel, delivered to
+either machine) from the line; the supervisor reads its own words from `/proc/cmdline`.
 
 Identity covers the input hashes (the tree's command line with them), target, profile and release.
 Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and

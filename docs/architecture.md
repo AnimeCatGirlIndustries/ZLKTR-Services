@@ -120,12 +120,11 @@ provenance note, and the inputs, each by path and SHA-256. The inputs are the ke
 device tree, its `System.map`, and an initramfs when the image starts from one. An input whose bytes differ
 from its SHA-256 is refused.
 
-**The command line** has one home: the input tree's `/chosen/bootargs`. One set of rules
-(`src/xzii_services/image/words.py`) reads it for packaging, admission and kexec alike. The profile is what
-the words say: `recovery`, `dev` (utility), neither (release), `dev` with `rdinit=/bin/sh` (diagnostic), or
-the stock word. The spec's profile must match. An image carries an initramfs exactly when its line starts
-from one (`rdinit=`). A release that boots from flash has `init=` and `root=` instead, and its FIT holds
-only the kernel and the tree.
+**The command line** has one home: the input tree's `/chosen/bootargs`. `xs` judges no image by it: it
+refuses a line only when it is not literal words or already carries the identity or source `xs` adds
+(`src/xzii_services/image/words.py`), and reads `emu` and the stock word from it. The spec's profile is a
+label it records. A FIT holds an initramfs when the spec gives one; a release that boots from flash has none,
+for a loader whose contract boots that.
 
 **The loader build** is named by its directory, usually a published build in the loader store. Its
 `contract.json` (`src/xzii_services/image/loader.py`), checked against the build's manifest, says

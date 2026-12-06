@@ -69,7 +69,6 @@ def inspect(data):
     line = words.split(args)
     target = 'emulator' if any(b'virtio,mmio\0' in board.get(n, p) for n, p in board.props if p == 'compatible') else 'hardware'
     require(words.target(line) == target, 'DTB and bootargs targets differ')
-    require(words.initramfs(line) == ('initrd' in parts), 'the command line and the FIT disagree about an initramfs')
     return Payload(data, parts, components, args, target, words.profile(line), words.identity(line))
 
 
@@ -94,7 +93,7 @@ def read(path):
     require(image.parent == path.parent, 'manifest image must be inside its package directory')
     payload = inspect(image.read_bytes())
     require(record['sha256'] == sha256(payload.data) and record['bytes'] == len(payload.data), 'manifest image hash/size mismatch')
-    for key in ('target', 'profile', 'image_id', 'bootargs'):
+    for key in ('target', 'image_id', 'bootargs'):
         require(manifest[key] == payload.record()[key], f'manifest {key} differs from payload')
     require(record['components'] == payload.components, 'manifest component records differ')
     return payload, image

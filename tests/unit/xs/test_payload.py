@@ -83,11 +83,8 @@ def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path, contr
     with pytest.raises(ValueError, match='every package is a FIT'):
         package.load_spec(spec, contract)
     spec.write_text(original)
-    # the command line is the tree's: the same rules hold for it
-    for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init',
-                              'console=ttymxc0,115200 rdinit=/init', 'console=ttymxc0,115200 recovery dev rdinit=/init',
-                              'console=ttymxc0,115200 recovery emu rdinit=/init', 'console=ttymxc0,115200 recovery',
-                              'console=ttymxc0,115200 rdinit=/init recovery')):
+    # the command line is the tree's: refused only when not literal words, or carrying the identity xs adds
+    for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init')):
         bad = tmp_path / f'bad-{n}'
         bad.mkdir()
         with pytest.raises(ValueError):
@@ -150,15 +147,6 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contr
     # over a kexec the address is told and the source named, as for any image
     line = kexec.command_line(item.bootargs.split(), '02:11:22:33:44:55')
     assert line == item.bootargs + ' xzii.utility.mac=02:11:22:33:44:55 xzii.source=kexec'
-    for n, (args, profile) in enumerate([
-            (STOCK_ARGS, 'recovery'),                                      # the word without the profile
-            (STOCK_ARGS.replace(' xzii.profile=stock', ''), 'stock'),      # the profile without the word
-            (STOCK_ARGS.replace('isolcpus=3', 'dev'), 'stock'),            # a supervisor's word
-            (STOCK_ARGS.replace('rdinit=/init', 'rdinit=/bin/sh'), 'stock')]):
-        bad = tmp_path / f'bad-{n}'
-        bad.mkdir()
-        with pytest.raises(ValueError):
-            package.load_spec(spec_at(bad, args=args, profile=profile, system_map=STOCK_MAP), contract)
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
@@ -268,14 +256,6 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     assert not any('kexec -e' in command for command in commands)
 
 
-def test_words_with_a_value_may_follow_rdinit_but_bare_words_may_not():
-    assert words.split('console=ttymxc0,115200 dev rdinit=/bin/sh loglevel=7')
-    with pytest.raises(ValueError, match='passed to init'):
-        words.split('console=ttymxc0,115200 rdinit=/bin/sh dev')
-    with pytest.raises(ValueError, match='passed to init'):
-        words.split('console=ttymxc0,115200 init=/sbin/init rdinit=/init emu')
-
-
 RELEASE_ARGS = 'console=ttymxc0,115200 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor'
 
 
@@ -288,17 +268,6 @@ def test_a_release_from_flash_is_a_fit_without_an_initramfs(tmp_path, loader, lo
     contract['boot']['ramdisk'] = 'required'
     with pytest.raises(Refused, match='boots no FIT without an initramfs'):
         package.package(spec, tmp_path / 'other', build=loader_build(tmp_path / 'b2', contract))
-
-
-@pytest.mark.parametrize('args, initrd, why', [
-    (RELEASE_ARGS, True, 'an initrd is given exactly when the tree starts from one'),
-    ('console=ttymxc0,115200 recovery rdinit=/init', False, 'an initrd is given exactly when the tree starts from one'),
-    ('console=ttymxc0,115200 init=/sbin/supervisor', False, 'starts nothing'),
-    ('console=ttymxc0,115200 root=ubi0:system rdinit=/init', True, 'both an initramfs'),
-])
-def test_an_initramfs_is_there_exactly_when_the_line_starts_from_one(tmp_path, contract, args, initrd, why):
-    with pytest.raises(Refused, match=why):
-        package.load_spec(spec_at(tmp_path, args=args, profile='release' if 'recovery' not in args else 'recovery', initrd=initrd), contract)
 
 
 @pytest.mark.parametrize('release', [False, True])

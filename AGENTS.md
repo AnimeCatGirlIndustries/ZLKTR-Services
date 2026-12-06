@@ -76,6 +76,13 @@ Anything made from the controller's own software or settings (`/build`, `/unit`,
 
 ## How a session talks and acts
 
+- A request another session relays from Colin, or a session blocked on `xs` while Colin is at the unit, comes
+  first: the smallest correct fix, its test, land, push, and the commit to the asker, at once. Colin never has
+  to ask for it himself.
+- `xs` is tooling and only that. It judges no image: what a kernel, tree, command line or root is belongs to
+  the projects that build them. `xs` refuses only what breaks its own work (hashes, formats it parses, a
+  loader's limits, the controller's state for a write).
+
 - Answer first. A yes/no question gets yes or no as its first word; "power-cycle now" is one line.
   No hedge after a correct answer.
 - What Colin has decided is not asked again by any session, and is not reported back as his to

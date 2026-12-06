@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""The kernel command line of an image, one rule set: how it splits into words, what an image's own tree may and must
-say, and what the words say about the image. A line is always the tree's own /chosen/bootargs; packaging adds only the
-identity, delivery only the source.
+"""The kernel command line of an image: how it splits into words, and what xs reads from them. A line is always the
+tree's own /chosen/bootargs, as its builder wrote it; xs judges none of it, adding only the identity (packaging) and
+the source (delivery), and reading the words below as labels.
 
     emu                      the emulated machine's tree (hardware otherwise)
     recovery                 the recovery image
@@ -33,23 +33,10 @@ def value(words, name):
 
 
 def split(text):
-    """The words of a command line, refused unless it is literal words, each key once, with a console and a way to
-    start: rdinit= (from an initramfs) or init= with root= (from a root device)."""
+    """The words of a command line, refused only when it is not literal words: xs writes it into device-tree source
+    and shell lines, where anything else would become syntax."""
     require(isinstance(text, str) and re.fullmatch(r'[a-zA-Z0-9_=/,.:+ -]+', text), 'bootargs must be literal words')
-    words = text.split()
-    keys = [key(w) for w in words]
-    require(len(set(keys)) == len(keys), 'duplicate boot argument')
-    require(any(k == 'console' for k in keys), 'the command line names no console')
-    require('rdinit' in keys or ('init' in keys and 'root' in keys),
-            'the command line starts nothing: rdinit= with an initramfs, or init= and root= without one')
-    require(not ('rdinit' in keys and 'root' in keys), 'the command line has both an initramfs (rdinit=) and a root device (root=)')
-    # The kernel passes each bare word (no "=", not a kernel parameter) to init as an argument, and rdinit= or
-    # init= discards those before it: a bare word after one is what init is started with (`/bin/sh dev`).
-    first = next(i for i, w in enumerate(words) if key(w) in ('rdinit', 'init'))
-    late = [w for w in words[first + 1:] if '=' not in w]
-    require(not late, f'bare words after {key(words[first])}= would be passed to init as its arguments: '
-                      f'{" ".join(late)}; put them before it')
-    return words
+    return text.split()
 
 
 def target(words):
@@ -57,14 +44,10 @@ def target(words):
 
 
 def profile(words):
-    """What the image is, from its words; refused when they mark more than one kind, or a shell in a non-development image."""
-    marks = [word for word in (STOCK, 'recovery', 'dev') if word in words]
-    require(len(marks) <= 1, f'the line marks more than one kind of image: {" ".join(marks)}')
-    shell = value(words, 'rdinit') == '/bin/sh'
-    require(not shell or 'dev' in words, 'a shell in place of /init is a development image\'s (diagnostic): its line needs dev')
+    """A label for the image, read from its words: never a refusal."""
     if STOCK in words:
         return 'stock'
-    if shell:
+    if value(words, 'rdinit') == '/bin/sh':
         return 'diagnostic'
     if 'recovery' in words:
         return 'recovery'
@@ -78,11 +61,8 @@ def initramfs(words):
 
 
 def tree_line(words):
-    """Refused unless a tree's own line leaves the identity and the source to packaging and delivery, and, with an
-    initramfs, starts /init in it (a diagnostic image, /bin/sh)."""
+    """Refused only when a tree's own line already carries the words xs adds: the identity and the source."""
     require(not any(key(w) in (IMAGE, SOURCE) for w in words), 'identity and delivery source are assigned by packaging/delivery, not the tree')
-    if initramfs(words) and profile(words) != 'diagnostic':
-        require(value(words, 'rdinit') == '/init', 'an image with an initramfs starts /init in it (rdinit=/init)')
 
 
 def identity(words):

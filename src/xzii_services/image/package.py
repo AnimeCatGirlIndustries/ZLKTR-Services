@@ -49,13 +49,11 @@ def load_spec(path, contract):
     require('pioneerdj,xdj-xz' in tree.strings('/', 'compatible'), 'DTB is not for XDJ-XZ')
     emu = any(b'virtio,mmio\0' in tree.get(n, p) for n, p in tree.props if p == 'compatible')
     require(emu == (data['target'] == 'emulator'), 'DTB target disagrees with spec')
-    # The command line is the tree's own; the same rules hold for it as for any image.
+    # The command line is the tree's own: xs adds its identity and judges nothing else of it.
     bootargs = tree.string('/chosen', 'bootargs')
     line = words.split(bootargs)
     words.tree_line(line)
     require(words.target(line) == data['target'], "the tree's emu word disagrees with the target")
-    require(words.profile(line) == data['profile'], f"the tree's line is a {words.profile(line)} image's, not {data['profile']}")
-    require(words.initramfs(line) == ('initrd' in artifacts), 'an initrd is given exactly when the tree starts from one (rdinit=)')
     require('initrd' not in artifacts or artifacts['initrd'].read_bytes().startswith(b'\x1f\x8b\x08'), 'expected gzip initramfs')
     require('initrd' in artifacts or contract['boot']['ramdisk'] == 'optional', 'this loader build boots no FIT without an initramfs')
     # Identity covers content AND boot policy; it is computed before inserting itself in the DTB.
@@ -119,12 +117,10 @@ def package(spec, out, *, build, fdtput='fdtput', epoch=0):
         config, (address, room) = contract['boot']['fit_config'], loader.region(contract, 'fit')
         filename, command = 'boot.itb', f'bootm {address:x}#{config}'
         admitted = payload.inspect((stage / filename).read_bytes())
-        # Diagnostic uses the utility kernel/root but explicitly selects its shell.
-        require(admitted.profile == inputs['profile'], 'profile and payload differ')
         for name, part in admitted.parts.items():
             require(len(part) <= loader.region(contract, REGIONS[name])[1], f'{name} exceeds its load reservation')
         require(len(admitted.data) <= room, 'FIT exceeds load reservation')
-        manifest = dict(schema=1, **admitted.record(), inputs=inputs, source_date_epoch=epoch,
+        manifest = dict(schema=1, **(admitted.record() | {'profile': inputs['profile']}), inputs=inputs, source_date_epoch=epoch,
                         tools_sha256={name: sha256(Path(path).read_bytes()) for name, path in tools.items()},
                         packager_sha256={p.name: sha256(p.read_bytes()) for p in Path(__file__).parent.glob('*.py')},
                         reproducible=True, boot_command=command,
