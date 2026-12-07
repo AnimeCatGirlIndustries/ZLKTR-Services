@@ -17,8 +17,8 @@ import re
 from xzii_services.util.errors import require
 
 STOCK = 'xzii.profile=stock'
-IMAGE = 'xzii.image'
-SOURCE = 'xzii.source'
+IMAGE = 'zlktr.image'
+SOURCE = 'zlktr.source'
 PROFILES = ('recovery', 'utility', 'release', 'diagnostic', 'stock')
 
 
@@ -68,5 +68,5 @@ def tree_line(words):
 def identity(words):
     """The image's identity word's value, refused unless there is one, of 12 to 64 hex digits."""
     found = value(words, IMAGE)
-    require(found is not None and re.fullmatch('[0-9a-f]{12,64}', found), 'payload needs one xzii.image identity')
+    require(found is not None and re.fullmatch('[0-9a-f]{12,64}', found), 'payload needs one zlktr.image identity')
     return found

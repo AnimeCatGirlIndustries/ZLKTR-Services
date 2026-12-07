@@ -46,7 +46,7 @@ def test_run_becomes_the_command():
 
 
 def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
-    monkeypatch.setenv('XZII_HOLDER', 'the first session')
+    monkeypatch.setenv('ZLKTR_HOLDER', 'the first session')
     first = held('kernel-build', '--note', 'run=/somewhere/run-1')
     try:
         note = lease.holder('kernel-build')
@@ -119,14 +119,14 @@ def test_status_shows_holders_and_never_the_token():
 
 
 def test_hold_and_release(monkeypatch):
-    monkeypatch.setenv('XZII_HOLDER', 'a session')
+    monkeypatch.setenv('ZLKTR_HOLDER', 'a session')
     taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '1')
     assert taken.returncode == 0 and 'unit held: a session, for a capture' in taken.stdout and 'until' in taken.stdout
     note = lease.holder('unit')
     try:
         assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '1').returncode == lease.HELD
         # another session does not release it
-        other = xs('lease', 'release', 'unit', env=os.environ | {'XZII_HOLDER': 'someone else'})
+        other = xs('lease', 'release', 'unit', env=os.environ | {'ZLKTR_HOLDER': 'someone else'})
         assert other.returncode == 1 and 'another holder' in other.stderr and lease.holder('unit') is not None
         assert xs('lease', 'release', 'unit').stdout == 'unit released\n'
         assert lease.holder('unit') is None

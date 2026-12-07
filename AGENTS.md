@@ -29,7 +29,7 @@ session grants or administers one.
 | The emulator | `emulator` | Two slots: two emulated machines at once, each run taking whichever is free (its slot in `XS_LEASE_SLOT`); `--sole` takes both, for a case that must have the host to itself. A third was measured and slows every machine (emu, 2026-11-23). |
 | A kernel build | `kernel-build` | One build at a time. |
 
-1. Name yourself: `export XZII_HOLDER='<your session's name>'`.
+1. Name yourself: `export ZLKTR_HOLDER='<your session's name>'`.
 2. Look: `xs lease status`.
 3. Take it for exactly as long as the work:
    - one command: `xs lease run RESOURCE --for 'WHAT' -- COMMAND...` (the lease ends when the command

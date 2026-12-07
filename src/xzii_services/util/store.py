@@ -12,7 +12,7 @@ import time
 REPOSITORY = Path(__file__).resolve().parents[3]
 STORE_VARIABLE = 'XS_STORE'
 # A session's name, when it has put one in its environment; a person at a shell has none.
-HOLDER_VARIABLE = 'XZII_HOLDER'
+HOLDER_VARIABLE = 'ZLKTR_HOLDER'
 
 
 def store():

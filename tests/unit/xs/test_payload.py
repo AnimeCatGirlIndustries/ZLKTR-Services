@@ -39,7 +39,7 @@ def test_package_roundtrip_and_policy_identity(tmp_path, loader):
     record = package.package(spec, out, build=loader)
     item, image_path = payload.read(out)
     assert item.profile == 'recovery'
-    assert item.bootargs == 'console=ttymxc0,115200 recovery rdinit=/init xzii.image=' + item.image_id
+    assert item.bootargs == 'console=ttymxc0,115200 recovery rdinit=/init zlktr.image=' + item.image_id
     assert item.parts['kernel'] == (tmp_path / 'kernel.bin').read_bytes()
     assert record['inputs']['artifacts']['dtb']['sha256'] != item.components['dtb']['sha256']
     original = image_path.read_bytes()
@@ -84,7 +84,7 @@ def test_hashes_targets_and_spec_fields_are_admission_boundaries(tmp_path, contr
         package.load_spec(spec, contract)
     spec.write_text(original)
     # the command line is the tree's: refused only when not literal words, or carrying the identity xs adds
-    for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery xzii.image=123456789012 rdinit=/init')):
+    for n, args in enumerate(('console=ttymxc0;reboot recovery rdinit=/init', 'console=ttymxc0,115200 recovery zlktr.image=123456789012 rdinit=/init')):
         bad = tmp_path / f'bad-{n}'
         bad.mkdir()
         with pytest.raises(ValueError):
@@ -143,16 +143,16 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contr
     record = package.package(spec, tmp_path / 'package', build=loader)
     item, _ = payload.read(tmp_path / 'package')
     assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
-    assert item.bootargs == STOCK_ARGS + ' xzii.image=' + item.image_id
+    assert item.bootargs == STOCK_ARGS + ' zlktr.image=' + item.image_id
     # over a kexec the source is named, as for any image (the address goes in the tree)
-    assert kexec.command_line(item.bootargs.split()) == item.bootargs + ' xzii.source=kexec'
+    assert kexec.command_line(item.bootargs.split()) == item.bootargs + ' zlktr.source=kexec'
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
     mutations = []
     def text(command, **kwargs):
         values = {
-            'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
+            'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh zlktr.image=old',
             'readlink /proc/1/exe': '/sbin/supervisor',
             'cat /sys/fs/cgroup/rt/cgroup.freeze 2>/dev/null || true': '0',
             'cat /proc/sys/kernel/random/boot_id': 'before',

@@ -54,9 +54,9 @@ one; a FIT without one needs a loader whose contract boots that. The spec's `pro
 either machine) from the line; the supervisor reads its own words from `/proc/cmdline`.
 
 Identity covers the input hashes (the tree's command line with them), target, profile and release.
-Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
+Packaging appends `zlktr.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
 packaged DTB hashes. Changing boot policy changes identity and image bytes.
-Delivery adds `xzii.source`. The unit's Ethernet address has one home, the tree's `local-mac-address` on the
+Delivery adds `zlktr.source`. The unit's Ethernet address has one home, the tree's `local-mac-address` on the
 node the `ethernet0` alias names: the loader writes it there from the environment's `ethaddr` at every start,
 and a kexec writes it into the tree it hands the new kernel, read from the running kernel's tree (else from the
 environment's `ethaddr`, as the loader reads it). Nothing of the running command line crosses, so old isolation, development, init, UBI, partition and network arguments are
@@ -101,8 +101,8 @@ tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility 
 | Development plan | with `dev` on the line, the supervisor reads `/run/deck.path` at each program start; SIGTERM ends the program with status 0 and it is started again | `xs deck` |
 | Watchdog | `/dev/watchdog` opened and fed within 30 s of the kernel's start | the loader starts it; the kernel feeds it only until then |
 
-The command line is the tree's own; packaging adds `xzii.image`, the loader `xzii.source=tftp`, a kexec
-`xzii.source=kexec`. A root is handed over as one file, a gzip-compressed newc cpio of
+The command line is the tree's own; packaging adds `zlktr.image`, the loader `zlktr.source=tftp`, a kexec
+`zlktr.source=kexec`. A root is handed over as one file, a gzip-compressed newc cpio of
 at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 
 # Clean handoff

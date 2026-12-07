@@ -8,9 +8,9 @@ from xzii_services.delivery import kexec
 
 
 def test_nothing_of_the_running_line_crosses_and_only_the_source_is_added():
-    own = ['console=ttymxc0,115200', 'recovery', 'rdinit=/init', 'xzii.image=new']
-    assert kexec.command_line(own).split() == own + ['xzii.source=kexec']
-    assert kexec.command_line(own + ['xzii.source=tftp']).split() == own + ['xzii.source=kexec']
+    own = ['console=ttymxc0,115200', 'recovery', 'rdinit=/init', 'zlktr.image=new']
+    assert kexec.command_line(own).split() == own + ['zlktr.source=kexec']
+    assert kexec.command_line(own + ['zlktr.source=tftp']).split() == own + ['zlktr.source=kexec']
 
 
 NODE = '/soc/bus@2100000/ethernet@2188000'

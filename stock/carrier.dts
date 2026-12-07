@@ -3,8 +3,8 @@
  * 3.0 kernel has its board file. It carries what the shim (shim.c) turns into the tags that kernel
  * is started with, and what a loader fills in on the way:
  *
- *   /chosen/bootargs        the command line, this file its one home; packaging adds xzii.image=,
- *                           delivery xzii.source=. The words are the line the stock kernel runs
+ *   /chosen/bootargs        the command line, this file its one home; packaging adds zlktr.image=,
+ *                           delivery zlktr.source=. The words are the line the stock kernel runs
  *                           with from NAND on the unit, in its order, less two: fec_mac= (the shim
  *                           adds the unit's) and mtdparts= (these kernels have no flash driver to
  *                           read it, and its brackets are not words `xs package` takes). rootwait

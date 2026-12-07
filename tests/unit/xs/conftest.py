@@ -13,7 +13,7 @@ XS = [sys.executable, '-m', 'xzii_services.cli']
 def store(tmp_path, monkeypatch):
     path = tmp_path / 'store'
     monkeypatch.setenv('XS_STORE', str(path))
-    monkeypatch.delenv('XZII_HOLDER', raising=False)
+    monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
     return Path(path)
 
 

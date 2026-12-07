@@ -59,7 +59,7 @@ leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bo
 
 The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
 who, what, and the details (`src/xzii_services/util/journal.py`). Lines from commands running at once do
-not mix, because each is one write. Who is the holder name in `XZII_HOLDER`, or the user's login name.
+not mix, because each is one write. Who is the holder name in `ZLKTR_HOLDER`, or the user's login name.
 No journal entry records the TFTP client's address. The results of `xs load --plan`, `xs kernel`,
 `xs flashroot` and `xs bootenv show`, and the message for an unreachable controller, pass through a redactor
 that replaces IP and Ethernet addresses (`src/xzii_services/util/redact.py`). The store is private all the same:
@@ -134,7 +134,7 @@ initramfs. The build's own `mkimage` and `dtc` make the FIT, each checked agains
 
 **The FIT** is made twice and compared byte for byte, so packaging is reproducible. The image's identity is
 12 hex digits of a SHA-256 over the profile, target, release, command line and input hashes. Packaging
-adds it to the command line in a copy of the device tree as `xzii.image=`. The finished FIT is checked
+adds it to the command line in a copy of the device tree as `zlktr.image=`. The finished FIT is checked
 again by the same admission code that checks any image (`src/xzii_services/image/payload.py`): the
 SHA-256 of each part, the zImage, the device tree, the command line. The manifest beside it records the
 inputs, the tools' hashes, the loader build and its contract's hash.
@@ -192,9 +192,10 @@ and changes nothing.
    (unmounted, or remounted read-only when busy, then synced; mounted again if the load fails)
    (`src/xzii_services/delivery/quiesce.py`).
 3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
-   each checked by hash, and `kexec -l` loads them.
-4. The new kernel's command line is the image's own, plus the unit's Ethernet address (unless the tree
-   names one) and `xzii.source=kexec`. Nothing of the running command line carries over.
+   each checked by hash, and `kexec -l` loads them. The tree carries the unit's Ethernet address in
+   `local-mac-address` at the node its `ethernet0` alias names, as the loader writes it at every start.
+4. The new kernel's command line is the image's own plus `zlktr.source=kexec`. Nothing of the running
+   command line carries over.
 5. `kexec -e` starts it. `xs` then waits up to 180 seconds for the controller to answer by name with a new
    boot id, the image's identity and the kexec source word.
 

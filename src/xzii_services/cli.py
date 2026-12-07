@@ -282,7 +282,7 @@ def package_image(args):
 
 def unit_status(args):
     words = {word.partition('=')[0]: word.partition('=')[2] for word in remote.words()}
-    print(f'kernel {unit.text("uname -r")}, image {words.get("xzii.image", "not one of ours")}, started by {words.get("xzii.source", "?")}')
+    print(f'kernel {unit.text("uname -r")}, image {words.get("zlktr.image", "not one of ours")}, started by {words.get("zlktr.source", "?")}')
     return 0
 
 

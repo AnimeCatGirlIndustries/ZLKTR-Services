@@ -117,7 +117,7 @@ def test_revision_is_stock_loader_a_arithmetic(lib):
 
 
 def test_loader_b_tree_gives_stock_loader_a_tags(lib):
-    line = STOCK + ' xzii.image=0123456789ab xzii.source=tftp'
+    line = STOCK + ' zlktr.image=0123456789ab zlktr.source=tftp'
     assert tags(lib, tree(loader_b(line))) == expected(line + ' fec_mac=02:11:22:33:44:55')
 
 
@@ -136,7 +136,7 @@ def test_leading_spaces_are_skipped_as_u_boot_skips_them(lib):
 
 
 def test_a_running_watchdog_is_told_on_the_command_line(lib):
-    line = STOCK + ' xzii.image=0123456789ab xzii.source=tftp'
+    line = STOCK + ' zlktr.image=0123456789ab zlktr.source=tftp'
     assert tags(lib, tree(loader_b(line)), watchdog=4) == expected(line + ' fec_mac=02:11:22:33:44:55 xzii.watchdog=1')
     assert tags(lib, tree(loader_b(line, address=bytes(6))), watchdog=1) == expected(line + ' xzii.watchdog=1')
     assert tags(lib, tree(loader_b(line)), watchdog=0) == expected(line + ' fec_mac=02:11:22:33:44:55')
@@ -333,10 +333,10 @@ def test_the_carrier_tree_through_the_shim(lib, tmp_path):
     # as packaged, with no loader's hand on it: no root, no address
     assert tags(lib, blob) == expected(line, root=None)
     # loader B
-    delivered = line + ' xzii.image=0123456789ab xzii.source=tftp'
+    delivered = line + ' zlktr.image=0123456789ab zlktr.source=tftp'
     assert tags(lib, carrier_as_loader_b_leaves_it(tmp_path, delivered)) == expected(delivered + ' fec_mac=02:11:22:33:44:55')
     # kexec: xs load's line, and the address written into the tree as xs load writes it
-    carried = kexec.command_line((line + ' xzii.image=0123456789ab').split())
+    carried = kexec.command_line((line + ' zlktr.image=0123456789ab').split())
     path = tmp_path / 'kexec.dtb'
     path.write_bytes(kexec.with_address(blob, bytes.fromhex('02aabb334455')))
     subprocess.run(['fdtput', '-t', 's', str(path), '/chosen', 'bootargs', carried], check=True)
@@ -356,6 +356,6 @@ def test_a_stock_build_packages_as_a_stock_fit(tmp_path, loader):
     item, _ = payload.read(tmp_path / 'out')
     assert (item.profile, item.target) == ('stock', 'hardware')
     assert item.parts['kernel'] == kernel and record['inputs']['kernel_release'] == '3.0.101-xz-observe'
-    assert item.bootargs.split()[-1] == 'xzii.image=' + item.image_id
+    assert item.bootargs.split()[-1] == 'zlktr.image=' + item.image_id
     with pytest.raises(ValueError, match='cannot be written'):
         package_spec('3.0.101 observe', 'a test', {})
