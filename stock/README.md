@@ -84,7 +84,7 @@ CMDLINE, INITRD2, at 0x10000100) and enters the zImage with `r1` = 3980.
 | REVISION | computed as stock loader A computes it: the silicon's identity words and the XZ's board revision |
 | MEM | `/memory` |
 | INITRD2 | `/chosen/linux,initrd-start` and `-end`, where the loader put the root |
-| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it), or the word `xzii.utility.mac=` (`xs load` adds it at a kexec, from the running interface); and `xzii.watchdog=1` when the shim finds the SoC's watchdog running |
+| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it at every start, `xs load` in the tree it hands over a kexec); and `xzii.watchdog=1` when the shim finds the SoC's watchdog running |
 
 The modern loader starts the SoC's watchdog before it jumps, and a kernel of ours that had it open leaves it
 running at a kexec; it cannot be stopped, and the 3.0 driver services it only while its device is

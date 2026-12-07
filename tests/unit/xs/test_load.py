@@ -7,20 +7,43 @@ import pytest
 from xzii_services.delivery import kexec
 
 
-def test_nothing_of_the_running_line_crosses_and_the_address_is_told():
+def test_nothing_of_the_running_line_crosses_and_only_the_source_is_added():
     own = ['console=ttymxc0,115200', 'recovery', 'rdinit=/init', 'xzii.image=new']
-    assert kexec.command_line(own, '02:00:00:00:00:01').split() == own + ['xzii.utility.mac=02:00:00:00:00:01', 'xzii.source=kexec']
-    assert kexec.command_line(own, None).split() == own + ['xzii.source=kexec']
-    named = own + ['xzii.utility.mac=02:00:00:00:00:09', 'xzii.source=tftp']
-    assert kexec.command_line(named, '02:00:00:00:00:01').split() == own + ['xzii.utility.mac=02:00:00:00:00:09', 'xzii.source=kexec']
+    assert kexec.command_line(own).split() == own + ['xzii.source=kexec']
+    assert kexec.command_line(own + ['xzii.source=tftp']).split() == own + ['xzii.source=kexec']
 
 
-@pytest.mark.parametrize('read, told', [('02:AA:bb:00:00:01', '02:aa:bb:00:00:01'), ('', None), ('00:00:00:00:00:00', None),
-                                        ('not an address', None)])
-def test_the_address_is_the_running_interfaces(monkeypatch, read, told):
+NODE = '/soc/bus@2100000/ethernet@2188000'
+
+
+@pytest.mark.parametrize('held, ethaddr, told', [
+    (bytes.fromhex('02aabb000001'), '02:00:00:00:00:09', bytes.fromhex('02aabb000001')),   # the running tree's
+    (bytes(6), '02:00:00:00:00:09', bytes.fromhex('020000000009')),                      # none there: the environment's
+    (b'', '02:00:00:00:00:09', bytes.fromhex('020000000009')),
+    (b'', '', None),
+    (bytes.fromhex('010000000001'), '01:00:00:00:00:01', None),                          # a group address is no unit's
+])
+def test_the_address_is_the_running_trees_else_the_environments(monkeypatch, held, ethaddr, told):
     from xzii_services import unit
-    monkeypatch.setattr(unit, 'text', lambda command, **options: read)
+    from xzii_services.delivery import bootenv
+    answers = {'cat /proc/device-tree/aliases/ethernet0 2>/dev/null || true': NODE.encode() + b'\0',
+               f'cat /proc/device-tree{NODE}/local-mac-address 2>/dev/null || true': held}
+    monkeypatch.setattr(unit, 'run', lambda command, **options: answers[command])
+    monkeypatch.setattr(bootenv, 'read', lambda: bootenv.encode({'ethaddr': ethaddr} if ethaddr else {'serial_num': 'X'}))
     assert kexec.address() == told
+
+
+def test_the_address_goes_into_the_tree_at_the_alias_node(tmp_path):
+    import subprocess
+
+    from xzii_services.image import fdt
+    source = tmp_path / 't.dts'
+    source.write_text('/dts-v1/;\n/ { aliases { ethernet0 = "/soc/ethernet@2188000"; }; soc { ethernet@2188000 { }; }; };\n')
+    subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(tmp_path / 't.dtb'), str(source)], check=True, capture_output=True)
+    tree = (tmp_path / 't.dtb').read_bytes()
+    given = kexec.with_address(tree, bytes.fromhex('02aabb000001'))
+    assert fdt.Tree(given).get('/soc/ethernet@2188000', 'local-mac-address') == bytes.fromhex('02aabb000001')
+    assert kexec.with_address(tree, None) == tree
 
 
 def test_one_shared_connection_per_run_and_a_fresh_one_after_kexec(monkeypatch):

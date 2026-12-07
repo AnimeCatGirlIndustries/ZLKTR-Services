@@ -144,9 +144,8 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contr
     item, _ = payload.read(tmp_path / 'package')
     assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
     assert item.bootargs == STOCK_ARGS + ' xzii.image=' + item.image_id
-    # over a kexec the address is told and the source named, as for any image
-    line = kexec.command_line(item.bootargs.split(), '02:11:22:33:44:55')
-    assert line == item.bootargs + ' xzii.utility.mac=02:11:22:33:44:55 xzii.source=kexec'
+    # over a kexec the source is named, as for any image (the address goes in the tree)
+    assert kexec.command_line(item.bootargs.split()) == item.bootargs + ' xzii.source=kexec'
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
@@ -155,7 +154,6 @@ def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
         values = {
             'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh xzii.image=old',
             'readlink /proc/1/exe': '/sbin/supervisor',
-            'cat /sys/class/net/eth0/address 2>/dev/null || true': '02:00:00:00:00:01',
             'cat /sys/fs/cgroup/rt/cgroup.freeze 2>/dev/null || true': '0',
             'cat /proc/sys/kernel/random/boot_id': 'before',
             'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
@@ -167,8 +165,10 @@ def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
             "df -k /tmp | awk 'NR == 2 {print $4}'": '32768',
         }
         return values[command]
+    reads = {'cat /proc/device-tree/aliases/ethernet0 2>/dev/null || true': b'/soc/bus@2100000/ethernet@2188000\0',
+             'cat /proc/device-tree/soc/bus@2100000/ethernet@2188000/local-mac-address 2>/dev/null || true': bytes.fromhex('020000000001')}
     monkeypatch.setattr(kexec.unit, 'text', text)
-    monkeypatch.setattr(kexec.unit, 'run', lambda *a, **kw: mutations.append(a))
+    monkeypatch.setattr(kexec.unit, 'run', lambda *a, **kw: reads[a[0]] if a[0] in reads else mutations.append(a))
     return mutations
 
 
@@ -192,7 +192,7 @@ def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatc
     result = kexec.plan(data)
     assert result['ready'] and not mutations
     assert 'dev' not in result['command_line'].split() and 'isolcpus=3' not in result['command_line']
-    assert 'xzii.utility.mac=02:00:00:00:00:01' in result['command_line'].split()
+    assert result['ethernet_address'] and not any('mac' in word for word in result['command_line'].split())
 
 
 def test_map_from_another_kernel_is_refused(tmp_path, contract):
@@ -249,11 +249,18 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     monkeypatch.setattr(kexec.unit, 'run', run)
     monkeypatch.setattr(kexec.unit, 'text', text)
     monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['storage became mounted'])
+    monkeypatch.setattr(kexec, 'address', lambda: bytes.fromhex('020000000001'))
     with pytest.raises(Refused, match='became mounted'):
         kexec.load(item.data, say=lambda text: None)
     assert any(command.startswith('kexec -l ') for command in commands)
     assert commands[-1] == 'kexec -u'
     assert not any('kexec -e' in command for command in commands)
+    # the tree staged for the new kernel carries the unit's address where its ethernet0 alias points
+    staged = fdt.Tree(sent['tree'])
+    if ('/aliases', 'ethernet0') in staged.props:
+        assert staged.get(staged.string('/aliases', 'ethernet0'), 'local-mac-address') == bytes.fromhex('020000000001')
+    else:
+        assert sent['tree'] == item.parts['dtb']                    # no alias: the tree as it is
 
 
 RELEASE_ARGS = 'console=ttymxc0,115200 irqaffinity=0-1 ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro rootwait init=/sbin/supervisor'
@@ -287,6 +294,7 @@ def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monk
         return '1'
     monkeypatch.setattr(kexec.unit, 'run', run)
     monkeypatch.setattr(kexec.unit, 'text', text)
+    monkeypatch.setattr(kexec, 'address', lambda: None)
     monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['stop here'])
     with pytest.raises(Refused, match='stop here'):
         kexec.load(item.data, say=lambda text: None)

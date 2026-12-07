@@ -7,12 +7,15 @@ returns the controller to whatever its boot settings say.
 The image started this way gets no IP address on its command line, so it takes one by DHCP, and is
 then found by its name through the router.
 """
-import re
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 import time
 
 from xzii_services import unit
-from xzii_services.delivery import quiesce, remote
-from xzii_services.image import payload, words
+from xzii_services.delivery import bootenv, quiesce, remote
+from xzii_services.image import fdt, payload, words
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
@@ -20,26 +23,61 @@ from xzii_services.util.render import shell
 
 STAGE = '/tmp/xs-load'
 SOURCE = f'{words.SOURCE}=kexec'
-# The Ethernet address a new image is told: the one the running interface has, which the loader gave it.
-# The modern kernels take it from their tree; the stock 3.0 shim turns this word into fec_mac=.
-ADDRESS_WORD = 'xzii.utility.mac='
-ADDRESS = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
+# The unit's Ethernet address has one home: the tree's local-mac-address on the node the ethernet0 alias names.
+# Loader B writes it there from the environment's ethaddr at every start; a load writes it into the tree it hands
+# the new kernel, where every kernel reads it (the stock 3.0 shim turns it into fec_mac=).
+ALIAS, PROPERTY = 'ethernet0', 'local-mac-address'
 START_SECONDS = 180
 
 
+def command_line(tree_words):
+    """The target owns its policy; nothing of the running line crosses. Delivery adds only the source."""
+    return ' '.join([word for word in tree_words if words.key(word) != words.SOURCE] + [SOURCE])
 
-def command_line(tree_words, address):
-    """The target owns its policy; nothing of the running line crosses. Delivery adds the unit's Ethernet
-    address (unless the tree names one) and the source."""
-    own = {words.key(word) for word in tree_words}
-    told = [ADDRESS_WORD + address] if address and words.key(ADDRESS_WORD) not in own else []
-    return ' '.join([word for word in tree_words if words.key(word) != words.SOURCE] + told + [SOURCE])
+
+def usable(found):
+    """Whether six bytes are a unit's address: not all zero, not a group address."""
+    return found is not None and len(found) == 6 and any(found) and not found[0] & 1
+
+
+def in_tree():
+    """The address property's bytes in the running kernel's tree, at the node its ethernet0 alias names; None when
+    there is no such node or property. Read as bytes: the tree's files are binary."""
+    node = unit.run(f'cat /proc/device-tree/aliases/{ALIAS} 2>/dev/null || true').rstrip(b'\0').decode(errors='replace')
+    if not node.startswith('/'):
+        return None
+    return unit.run(shell('cat', f'/proc/device-tree{node}/{PROPERTY}') + ' 2>/dev/null || true') or None
 
 
 def address():
-    """The running interface's Ethernet address, or None when it has none worth telling."""
-    found = unit.text('cat /sys/class/net/eth0/address 2>/dev/null || true').lower()
-    return found if ADDRESS.fullmatch(found) and found != '00:00:00:00:00:00' else None
+    """The unit's Ethernet address (six bytes): from the running kernel's tree, as the loader or the last load wrote
+    it, else from the environment's ethaddr, as the loader reads it; None when neither has one."""
+    found = in_tree()
+    if usable(found):
+        return found
+    try:
+        text = bootenv.decode(bootenv.read()).get('ethaddr', '')
+        found = bytes.fromhex(text.replace(':', '')) if len(text) == 17 else None
+    except (Refused, unit.Unreachable, ValueError):
+        return None
+    return found if usable(found) else None
+
+
+def with_address(tree, found):
+    """The image's tree with the unit's address in it, at the node its ethernet0 alias names (fdtput, as packaging
+    uses); the tree as it is when it has no such alias or there is no address."""
+    parsed = fdt.Tree(tree)
+    node = parsed.strings('/aliases', ALIAS) if found and ('/aliases', ALIAS) in parsed.props else None
+    if not node or not node[0].startswith('/'):
+        return tree
+    tool = shutil.which('fdtput')
+    if not tool:
+        raise Refused('a load writes the Ethernet address into the tree with fdtput, which is not on this computer\'s PATH')
+    with tempfile.TemporaryDirectory() as scratch:
+        path = Path(scratch) / 'tree.dtb'
+        path.write_bytes(tree)
+        subprocess.run([tool, '-t', 'bx', str(path), node[0], PROPERTY, *(f'{b:02x}' for b in found)], check=True, capture_output=True)
+        return path.read_bytes()
 
 
 def fits(item, device):
@@ -82,7 +120,7 @@ def plan(image, *, stop_deck=False):
     short = remote.scratch(need)
     if short:
         problems.append(short)
-    return dict(payload=item.record(), command_line=command_line(item.bootargs.split(), address()),
+    return dict(payload=item.record(), command_line=command_line(item.bootargs.split()), ethernet_address=address() is not None,
                 boot_before=before, scratch_kib=need, ready=not problems, blockers=problems, quiesce=stop_plan)
 
 
@@ -94,7 +132,7 @@ def load(image, say=print, *, stop_deck=False):
         raise Refused('; '.join(review['blockers']))
     wanted, boot_before, line = item.image_id, review['boot_before'], review['command_line']
     say(f'1. the controller can load an image; this one is {wanted}')
-    files = dict(kernel=item.parts['kernel'], tree=item.parts['dtb'], cmdline=line.encode()) | (
+    files = dict(kernel=item.parts['kernel'], tree=with_address(item.parts['dtb'], address()), cmdline=line.encode()) | (
         dict(root=item.parts['initrd']) if 'initrd' in item.parts else {})
     remote.stage(STAGE, files)
     initrd = [f'--initrd={STAGE}/root'] if 'root' in files else []

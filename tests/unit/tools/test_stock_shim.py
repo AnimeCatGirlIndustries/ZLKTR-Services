@@ -121,22 +121,6 @@ def test_loader_b_tree_gives_stock_loader_a_tags(lib):
     assert tags(lib, tree(loader_b(line))) == expected(line + ' fec_mac=02:11:22:33:44:55')
 
 
-def test_kexec_carries_the_address_as_a_word(lib):
-    line = STOCK + ' xzii.image=0123456789ab xzii.utility.mac=02:AA:bb:33:44:55 xzii.source=kexec'
-    blob = tree(loader_b(line, address=bytes(6)))
-    assert tags(lib, blob) == expected(line + ' fec_mac=02:AA:bb:33:44:55')
-
-
-@pytest.mark.parametrize('line', [
-    STOCK + ' xzii.utility.mac=02:AA:bb:33:44',          # short
-    STOCK + ' xzii.utility.mac=02:AA:bb:33:44:5g',       # not hexadecimal
-    STOCK + ' xzii.utility.mac=02:AA:bb:33:44:55:66',    # long
-    STOCK + ' notxzii.utility.mac=02:AA:bb:33:44:55',    # another word that ends the same
-])
-def test_a_word_that_is_not_an_address_adds_nothing(lib, line):
-    assert tags(lib, tree(loader_b(line, address=bytes(6)))) == expected(line)
-
-
 @pytest.mark.parametrize('address', [bytes(6), bytes.fromhex('011122334455'), bytes.fromhex('0211223344')])
 def test_an_address_no_loader_filled_in_adds_nothing(lib, address):
     assert tags(lib, tree(loader_b(address=address))) == expected(STOCK)
@@ -351,10 +335,10 @@ def test_the_carrier_tree_through_the_shim(lib, tmp_path):
     # loader B
     delivered = line + ' xzii.image=0123456789ab xzii.source=tftp'
     assert tags(lib, carrier_as_loader_b_leaves_it(tmp_path, delivered)) == expected(delivered + ' fec_mac=02:11:22:33:44:55')
-    # kexec: xs load's line, the tree's address left zero
-    carried = kexec.command_line((line + ' xzii.image=0123456789ab').split(), '02:aa:bb:33:44:55')
+    # kexec: xs load's line, and the address written into the tree as xs load writes it
+    carried = kexec.command_line((line + ' xzii.image=0123456789ab').split())
     path = tmp_path / 'kexec.dtb'
-    path.write_bytes(blob)
+    path.write_bytes(kexec.with_address(blob, bytes.fromhex('02aabb334455')))
     subprocess.run(['fdtput', '-t', 's', str(path), '/chosen', 'bootargs', carried], check=True)
     assert tags(lib, path.read_bytes()) == expected(carried + ' fec_mac=02:aa:bb:33:44:55', root=None)
 

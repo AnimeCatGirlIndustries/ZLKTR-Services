@@ -56,9 +56,10 @@ either machine) from the line; the supervisor reads its own words from `/proc/cm
 Identity covers the input hashes (the tree's command line with them), target, profile and release.
 Packaging appends `xzii.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
 packaged DTB hashes. Changing boot policy changes identity and image bytes.
-Delivery adds `xzii.source`. A kexec also tells the image the unit's Ethernet address as `xzii.utility.mac`,
-read from the running interface (the address the loader gave it), unless the tree names one; nothing of the
-running command line crosses, so old isolation, development, init, UBI, partition and network arguments are
+Delivery adds `xzii.source`. The unit's Ethernet address has one home, the tree's `local-mac-address` on the
+node the `ethernet0` alias names: the loader writes it there from the environment's `ethaddr` at every start,
+and a kexec writes it into the tree it hands the new kernel, read from the running kernel's tree (else from the
+environment's `ethaddr`, as the loader reads it). Nothing of the running command line crosses, so old isolation, development, init, UBI, partition and network arguments are
 never inherited.
 
 Output is `boot.itb`, its source `boot.its` and `manifest.json`. The JSON manifest has `schema = 1`, `kind = linux`,
@@ -101,7 +102,7 @@ tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility 
 | Watchdog | `/dev/watchdog` opened and fed within 30 s of the kernel's start | the loader starts it; the kernel feeds it only until then |
 
 The command line is the tree's own; packaging adds `xzii.image`, the loader `xzii.source=tftp`, a kexec
-`xzii.source=kexec` and `xzii.utility.mac`. A root is handed over as one file, a gzip-compressed newc cpio of
+`xzii.source=kexec`. A root is handed over as one file, a gzip-compressed newc cpio of
 at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 
 # Clean handoff

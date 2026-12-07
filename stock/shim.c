@@ -12,7 +12,7 @@
  *   /chosen bootargs                         CMDLINE, with fec_mac= added from the Ethernet address
  *
  * The address is the unit's and is in no package: loader B writes it to the node the ethernet0 alias
- * names, and `xs load` carries it over a kexec as xzii.utility.mac=.
+ * names, and `xs load` writes it there in the tree it hands over a kexec.
  *
  * One word more than loader A's line, when the SoC's watchdog is found running: xzii.watchdog=1.
  * Loader B starts it before its jump and a kernel that had it open leaves it running at a kexec; it
@@ -216,35 +216,6 @@ static u32 cell_count(const struct tree *t, const char *name, u32 otherwise)
 	return p && length == 4 ? be32(p) : otherwise;
 }
 
-static int hex(char c)
-{
-	return (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'f');
-}
-
-/* The value of the word `key` (which ends in '=') in a command line, when it is an Ethernet address
- * as text: 17 characters, then a space or the end.
- */
-static const char *address_word(const char *line, const char *key)
-{
-	const char *p, *k;
-	int i;
-
-	for (p = line; *p; p++) {
-		if (p != line && p[-1] != ' ')
-			continue;
-		for (k = key; *k && p[k - key] == *k; k++)
-			;
-		if (*k)
-			continue;
-		p += k - key;
-		for (i = 0; i < 6; i++)		/* no division: the processor has none */
-			if (!hex(p[3 * i]) || !hex(p[3 * i + 1]) || (i < 5 && p[3 * i + 2] != ':'))
-				return 0;
-		return p[17] == ' ' || !p[17] ? p : 0;
-	}
-	return 0;
-}
-
 static int has_word(const char *line, const char *key)
 {
 	const char *p, *k;
@@ -285,7 +256,6 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 watchdog, u32 *out, u32
 	static const char running[] = " xzii.watchdog=1";
 	struct tree t;
 	const u8 *reg, *args, *start, *end, *alias, *mac = 0;
-	const char *carried = 0;
 	u32 length, address_cells, size_cells, base, size, root = 0, root_end = 0;
 	u32 line, added = 0, marked = watchdog ? sizeof(running) - 1 : 0, words, i, n;
 	u8 *text;
@@ -330,9 +300,7 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 watchdog, u32 *out, u32
 		/* an address a loader filled in: six bytes, not all zero, not a group address */
 		if (mac && (length != 6 || (mac[0] & 1) || !(mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5])))
 			mac = 0;
-		if (!mac)
-			carried = address_word((const char *)args, "xzii.utility.mac=");
-		if (mac || carried)
+		if (mac)
 			added = sizeof(fec_mac) - 1 + 17;
 	}
 	if (line + added + marked >= COMMAND_LINE)
@@ -358,9 +326,7 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 watchdog, u32 *out, u32
 		for (i = 0; i < sizeof(fec_mac) - 1; i++)
 			text[i] = fec_mac[i];
 		text += sizeof(fec_mac) - 1;
-		for (i = 0; carried && i < 17; i++)
-			text[i] = carried[i];
-		for (i = 0; !carried && i < 6; i++) {
+		for (i = 0; i < 6; i++) {
 			text[3 * i] = digits[mac[i] >> 4];
 			text[3 * i + 1] = digits[mac[i] & 15];
 			if (i < 5)
