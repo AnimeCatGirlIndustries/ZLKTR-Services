@@ -78,7 +78,7 @@ def test_what_inspection_refuses_is_not_added(fits, tmp_path, store):
     (tmp_path / 'longer.itb').write_bytes(image + b'appended')
     lying = shutil.copytree(fits(), tmp_path / 'lying')
     record = json.loads((lying / 'manifest.json').read_text())
-    (lying / 'manifest.json').write_text(json.dumps(record | {'profile': 'utility'}))
+    (lying / 'manifest.json').write_text(json.dumps(record | {'target': 'emulator'}))
     for form, why in (('magic.itb', 'FDT'), ('other.bin', 'not a FIT'), ('changed.itb', 'hash mismatch'),
                       ('longer.itb', 'after the end of the FIT'), ('lying', 'differs from payload'),
                       ('lying/manifest.json', 'differs from payload'), ('missing.itb', 'is not a file')):
