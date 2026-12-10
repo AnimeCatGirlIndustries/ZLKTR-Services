@@ -86,8 +86,7 @@ are recorded.
 
 ## What a utility image provides
 
-What `xs` assumes of a running utility image to find it, load another image from it (`xs load`, with and
-without `--stop-deck`) and change its program (`xs deck`). A root is held to this list; the NAND writers'
+What `xs` assumes of a running utility image to find it, load another image from it (`xs load`) and change its program (`xs deck`). A root is held to this list; the NAND writers'
 tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility image's.
 
 | | What | Why |
@@ -97,7 +96,7 @@ tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility 
 | Commands | `sh cat uname readlink pidof awk df sha256sum mkdir rm mv chmod kill ls test umount nohup sleep` on PATH, and `kexec` (kexec-tools: `-l` with `--dtb`, `--initrd`, `--command-line`; `-e`; `-u`) | what the verbs run |
 | Kernel interfaces | `/proc`, `/sys`, `/sys/kernel/kexec_loaded`, `/proc/device-tree/model`, cgroup2 at `/sys/fs/cgroup` | the load's preflight |
 | RAM | `/tmp` a tmpfs with room for an image and 64 kB; `/run` a tmpfs | staging; the program's files |
-| Supervisor | `/proc/1/exe` is `/sbin/supervisor`; the program is named `deck` and runs in `/sys/fs/cgroup/rt` (`/proc/PID/cgroup` reads `0::/rt`), whose `cgroup.freeze`, `cgroup.kill` and `cgroup.events` are writable; the supervisor and the SSH server are outside it; removable media under `/run/stick/` | `--stop-deck` freezes and kills the application and unmounts media |
+| Supervisor | `/proc/1/exe` is `/sbin/supervisor`; on SIGTERM it restarts: stops the program and every service, syncs, lets the sticks and the flash root's volumes go, and with a kernel loaded (`/sys/kernel/kexec_loaded` 1) restarts into it by kexec, else through the loader | `xs load` hands over through that restart |
 | Development plan | with `dev` on the line, the supervisor reads `/run/deck.path` at each program start; SIGTERM ends the program with status 0 and it is started again | `xs deck` |
 | Watchdog | `/dev/watchdog` opened and fed within 30 s of the kernel's start | the loader starts it; the kernel feeds it only until then |
 
@@ -107,25 +106,15 @@ at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 
 # Clean handoff
 
-`load` checks target, kexec support, scratch RAM and current storage before any
-mutation. The payload's target must be the running device, except for the `stock` profile, which has only the
-hardware form and is taken on the emulator's machine too. It refuses a running deck or any mounted filesystem outside the RAM
-and kernel pseudo-filesystem allowlist, but for the flash root's UBI volumes mounted read-only.
-The recovery profile has no deck or automounter and is suitable for this path.
-
-For a utility supervisor, `xs load IMAGE --stop-deck` first requires all block
-storage to be physically disconnected. It stages and loads the kernel, freezes
-the application cgroup, kills its existing tasks to release descriptors, and
-normally unmounts any detached USB mount. Then it releases the flash root's UBI volumes the
-supervisor mounts on an image that attaches the flash (`config` and `data`), the last mounted first
-as the supervisor's own stop does: each is unmounted, or remounted read-only when busy, then
-everything is synced. This discards unsaved application state; it is not an eject/save operation.
-Other storage mounts, and a UBIFS root, are refused. SSH, PID 1 and the watchdog must remain outside that group. Restarted
-children are held once the supervisor places them in the group; the final check
-requires every visible deck task to be held there. No forced or lazy unmount is
-used. A failed handoff unloads kexec, mounts the released volumes again as they were, and
-unfreezes the group when this call froze it, restoring the supervisor's restart policy. Use `--stop-deck --plan` to review
-these prerequisites without changes.
+`load` checks target, kexec support and scratch RAM before any mutation. The payload's target must be the
+running device, except for the `stock` profile, which has only the hardware form and is taken on the emulator's
+machine too. One piece of code lets storage go before a kexec: under the supervisor (a utility or release image),
+`xs` loads the kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service,
+syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded kernel (if that
+kexec returns, it restarts through the loader, and `xs` reports that the image did not answer). Without the
+supervisor (the recovery image), `xs` starts the kernel with `kexec -e`, and refuses a running deck or any mounted
+filesystem outside the RAM and kernel pseudo-filesystem allowlist, but for UBI volumes mounted read-only. A failed
+hand-over before the start unloads the kernel. `--plan` says which hand-over a load would take.
 
 After admission, `load` uploads the three components and command line to tmpfs,
 checks each remote SHA-256, runs `kexec -l`, rechecks cleanliness, then executes
@@ -234,8 +223,7 @@ Writing, arming and restart are separate unit-leased operations.
 | Bounded FDT and FIT hash admission | `image/fdt.py`, `image/payload.py` |
 | Catalog/selection, TFTP | `catalog.py`, `delivery/tftp/server.py` |
 | What the controller is and runs, its RAM scratch, staging checked by hash | `delivery/remote.py` |
-| Read-only load plan and kexec | `delivery/kexec.py` |
-| Disconnected-media application stop | `delivery/quiesce.py` |
+| Read-only load plan, kexec, the hand-over through the supervisor's restart | `delivery/kexec.py` |
 | FIT and utility-to-recovery kexec on an emulated machine it starts | `tests/emulator/kexec_run.py`, `tests/emulator/load.py` |
 | nand-boot package admission, against its loader contract | `image/bootloader.py`, `image/loader.py` |
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |

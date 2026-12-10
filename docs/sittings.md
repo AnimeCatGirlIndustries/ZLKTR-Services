@@ -27,9 +27,9 @@ leaves the jog boards as the stock program set them.
    If the probe's log is plain (each of PLAY and LOAD one bit, set while down, on one link, the same in the
    repeat), both jog links answered at its step 2, and zlktr-xz has a root whose program joins its start,
    the second trip comes here: about 30 to 45 minutes while zlktr-xz writes and merges the rows and publishes a
-   root, packages it and `xs load --stop-deck`s the unit onto it; then the second trip's steps. Decided from the log at the sitting; otherwise straight to step 3.
+   root, packages it and `xs load`s the unit onto it; then the second trip's steps. Decided from the log at the sitting; otherwise straight to step 3.
 3. Onto the capture image, by what step 2 showed:
-   - every key changed under our program: `xs load --stop-deck` of the capture image from the zlktr image (a
+   - every key changed under our program: `xs load` of the capture image from the zlktr image (a
      kexec; the stock program starts warm, its frames for the record);
    - a key never changed: `xs select` the capture image and a second power cycle (about 4 to 4.5 minutes of
      transfer), so the stock program starts cold and `take start --drained` holds each link's first frames:

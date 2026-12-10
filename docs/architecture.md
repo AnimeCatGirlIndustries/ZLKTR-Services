@@ -186,17 +186,16 @@ and changes nothing.
 1. The image is admitted (the same FIT checks as packaging). Its target must be the running controller's
    (hardware or emulator), the running kernel must have kexec with nothing loaded, and `/tmp` must be RAM
    with room for the image.
-2. The runtime must be clean: no mounted storage, and the deck program stopped or frozen. With
-   `--stop-deck`, `xs` freezes and stops the application's cgroup, unmounts USB sticks that are already
-   disconnected, and releases the flash root's `config` and `data` volumes that an attaching image mounts
-   (unmounted, or remounted read-only when busy, then synced; mounted again if the load fails)
-   (`src/xzii_services/delivery/quiesce.py`).
+2. Without the supervisor (the recovery image) the runtime must be clean: no mounted storage but RAM and
+   read-only UBI volumes, and no deck program. Under the supervisor its own restart lets everything go.
 3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
    each checked by hash, and `kexec -l` loads them. The tree carries the unit's Ethernet address in
    `local-mac-address` at the node its `ethernet0` alias names, as the loader writes it at every start.
 4. The new kernel's command line is the image's own plus `zlktr.source=kexec`. Nothing of the running
    command line carries over.
-5. `kexec -e` starts it. `xs` then waits up to 180 seconds for the controller to answer by name with a new
+5. Under the supervisor, `xs` asks PID 1 to restart (SIGTERM): the supervisor stops the program and every
+   service, syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded
+   kernel by kexec. Without it, `kexec -e` starts it. `xs` then waits up to 180 seconds for the controller to answer by name with a new
    boot id, the image's identity and the kexec source word.
 
 `xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and

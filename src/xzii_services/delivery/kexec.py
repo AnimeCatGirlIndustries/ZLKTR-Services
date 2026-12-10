@@ -4,6 +4,11 @@
 Nothing is written to the controller's NAND, and the boot loader is not involved: a power cycle
 returns the controller to whatever its boot settings say.
 
+Under the supervisor (a utility or release image), the hand-over is the supervisor's own restart: once the image is
+loaded, PID 1 is asked to restart (SIGTERM), stops the program and every service, syncs, lets the USB sticks and the
+flash root's volumes go, and, finding a kernel loaded, restarts into it by kexec. Without one (the recovery image),
+`kexec -e` starts it, and nothing mounted but RAM and read-only UBI volumes may be there.
+
 The image started this way gets no IP address on its command line, so it takes one by DHCP, and is
 then found by its name through the router.
 """
@@ -14,7 +19,7 @@ import tempfile
 import time
 
 from xzii_services import unit
-from xzii_services.delivery import bootenv, quiesce, remote
+from xzii_services.delivery import bootenv, remote
 from xzii_services.image import fdt, payload, words
 from xzii_services.util import journal
 from xzii_services.util.errors import Refused
@@ -28,6 +33,8 @@ SOURCE = f'{words.SOURCE}=kexec'
 # the new kernel, where every kernel reads it (the stock 3.0 shim turns it into fec_mac=).
 ALIAS, PROPERTY = 'ethernet0', 'local-mac-address'
 START_SECONDS = 180
+SUPERVISOR = '/sbin/supervisor'
+RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'devpts', 'cgroup2', 'debugfs', 'tracefs', 'configfs'}
 
 
 def command_line(tree_words):
@@ -87,29 +94,36 @@ def fits(item, device):
     return item.target == device or item.profile == 'stock'
 
 
+def supervised():
+    """Whether PID 1 is the supervisor, whose restart hands over to a loaded kernel."""
+    return unit.text('readlink /proc/1/exe') == SUPERVISOR
+
+
+def blocking():
+    """The mounts that must not cross a kexec: all but RAM filesystems and UBI volumes mounted read-only."""
+    text = unit.text('cat /proc/mounts')
+    rows = [line.split() for line in text.splitlines()]
+    if not rows or any(len(row) != 6 for row in rows):
+        raise Refused('cannot read the mounted filesystems')
+    return [row for row in rows if row[2] not in RAM_FILESYSTEMS
+            and not (row[2] == 'ubifs' and row[1] != '/' and 'ro' in row[3].split(','))]
+
+
 def clean_runtime():
-    """No application restart race or mounted storage may cross the kexec boundary."""
-    blocked = [row[1] for row in quiesce.blocking()]
-    problems = []
-    source_supervisor = unit.text('readlink /proc/1/exe') == '/sbin/supervisor'
-    recovery = 'recovery' in remote.words()
-    held = quiesce.deck_held() if source_supervisor and not recovery else False
-    if source_supervisor and not recovery and not held:
-        problems.append('source supervisor can restart the deck; use --stop-deck after disconnecting media')
-    if blocked:
-        problems.append('mounted storage must be cleanly released: ' + ', '.join(blocked))
-    if unit.text('pidof deck || true') and not held:
-        problems.append('deck is running; stop its application cgroup before kexec')
+    """Why `kexec -e` may not start a kernel now, on an image without the supervisor: mounted storage, or the deck."""
+    problems = [f'mounted storage must be released first: {", ".join(row[1] for row in blocking())}'] if blocking() else []
+    if unit.text('pidof deck || true'):
+        problems.append('the deck program is running')
     return problems
 
 
-def plan(image, *, stop_deck=False):
+def plan(image):
     """Read-only admission and controller preflight. No staging, kexec load or lease mutation."""
     item = payload.inspect(image)
     before = unit.text('cat /proc/sys/kernel/random/boot_id')
     target = remote.target()
-    stop_plan = quiesce.plan() if stop_deck else None
-    problems = list(stop_plan["blockers"]) if stop_plan else clean_runtime()
+    handed = supervised()
+    problems = [] if handed else clean_runtime()
     if not fits(item, target):
         problems.append(f'payload targets {item.target}, running device is {target}')
     if unit.text('cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent') != '0':
@@ -121,13 +135,14 @@ def plan(image, *, stop_deck=False):
     if short:
         problems.append(short)
     return dict(payload=item.record(), command_line=command_line(item.bootargs.split()), ethernet_address=address() is not None,
-                boot_before=before, scratch_kib=need, ready=not problems, blockers=problems, quiesce=stop_plan)
+                boot_before=before, scratch_kib=need, hand_over="the supervisor's restart" if handed else 'kexec -e',
+                ready=not problems, blockers=problems)
 
 
-def load(image, say=print, *, stop_deck=False):
-    """Validate, stage in RAM, verify bytes, kexec and verify the returned image and boot ID."""
+def load(image, say=print):
+    """Validate, stage in RAM, verify bytes, load, hand over, and verify the returned image and boot ID."""
     item = payload.inspect(image)
-    review = plan(image, stop_deck=stop_deck)
+    review = plan(image)
     if not review['ready']:
         raise Refused('; '.join(review['blockers']))
     wanted, boot_before, line = item.image_id, review['boot_before'], review['command_line']
@@ -140,25 +155,24 @@ def load(image, say=print, *, stop_deck=False):
     unit.run(shell('kexec', '-l', f'{STAGE}/kernel', f'--dtb={STAGE}/tree', *initrd) + f' --command-line="$(cat {shell(STAGE + "/cmdline")})"', timeout=60)
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':
         raise Refused('kexec did not take the image; nothing was started')
-    resume = False
     try:
-        if stop_deck:
-            resume = quiesce.stop()
-        problems = clean_runtime()
+        handed = supervised()
+        problems = [] if handed else clean_runtime()
         if problems:
             raise Refused('; '.join(problems))
-        say('3. loaded; application and storage are quiescent')
-        journal.record('load', image=wanted, sha256=sha256(image), stopped_deck=stop_deck)
+        journal.record('load', image=wanted, sha256=sha256(image), hand_over=review['hand_over'])
         started = time.monotonic()
         # detached, so the command returns before the running kernel goes away
-        unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
+        if handed:
+            say('3. loaded; the supervisor is asked to restart: it stops the program and the services, lets the storage go '
+                'and restarts into the loaded kernel')
+            unit.run("nohup sh -c 'sleep 1; kill -TERM 1' >/dev/null 2>&1 &")
+        else:
+            say('3. loaded; nothing is mounted that may not cross: kexec -e')
+            unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
         unit.close()        # the shared connection ends with this kernel
     except Exception:
-        try:
-            unit.run('kexec -u')
-        finally:
-            if stop_deck:
-                quiesce.resume(thaw=resume)
+        unit.run('kexec -u')
         raise
     say('4. started; waiting for it to ask the router for an address and answer by name')
     while time.monotonic() - started < START_SECONDS:

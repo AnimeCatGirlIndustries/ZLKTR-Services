@@ -12,7 +12,7 @@
     xs serve [--address ADDRESS] [--port PORT]
     xs export-tftp DIRECTORY
 
-    xs load NAME [--plan] [--stop-deck]  run an image on the controller now, by kexec
+    xs load NAME [--plan]                run an image on the controller now, by kexec
     xs deck FILE | --back                a development build of the deck program, run now
     xs unit status                       what the controller is running
     xs unit ssh [-- COMMAND...]          a shell, or one command, on the controller
@@ -193,11 +193,11 @@ def load(args):
             raise Refused(f'{args.name} is neither a catalog name nor a payload path')
         image, _ = payload.read(path)
     if args.plan:
-        result = kexec.plan(image.data, stop_deck=args.stop_deck)
+        result = kexec.plan(image.data)
         print(redact(render.document(result)), end='')
         return 0 if result['ready'] else 1
     with lease.taken('unit', f'load {image.image_id} by kexec'):
-        kexec.load(image.data, stop_deck=args.stop_deck)
+        kexec.load(image.data)
     return 0
 
 
@@ -358,7 +358,6 @@ def parser():
 
     loaded = groups.add_parser('load', help='run an image on the controller now, by kexec; nothing is written to its NAND')
     loaded.add_argument('name', help='catalog name, boot file, package directory, or manifest.json')
-    loaded.add_argument('--stop-deck', action='store_true', help='freeze/stop the application and unmount detached USB media; requires no block devices')
     loaded.add_argument('--plan', action='store_true', help='read-only controller preflight; no upload or kexec')
     loaded.set_defaults(action=load)
 

@@ -148,12 +148,12 @@ def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contr
     assert kexec.command_line(item.bootargs.split()) == item.bootargs + ' zlktr.source=kexec'
 
 
-def controller(monkeypatch, *, mounted=False, deck=False, source_recovery=True):
+def controller(monkeypatch, *, mounted=False, deck=False, supervisor=False):
     mutations = []
     def text(command, **kwargs):
         values = {
-            'cat /proc/cmdline': ('recovery ' if source_recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh zlktr.image=old',
-            'readlink /proc/1/exe': '/sbin/supervisor',
+            'cat /proc/cmdline': ('' if supervisor else 'recovery ') + 'dev isolcpus=3 rdinit=/bin/sh zlktr.image=old',
+            'readlink /proc/1/exe': '/sbin/supervisor' if supervisor else '/init',
             'cat /sys/fs/cgroup/rt/cgroup.freeze 2>/dev/null || true': '0',
             'cat /proc/sys/kernel/random/boot_id': 'before',
             'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
@@ -205,12 +205,11 @@ def test_map_from_another_kernel_is_refused(tmp_path, contract):
         package.load_spec(spec, contract)
 
 
-def test_supervisor_restart_race_is_refused_even_when_deck_is_absent(tmp_path, monkeypatch, loader):
+def test_under_the_supervisor_its_restart_hands_over_whatever_is_mounted_or_running(tmp_path, monkeypatch, loader):
     package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)
-    mutations = controller(monkeypatch, source_recovery=False)
+    mutations = controller(monkeypatch, mounted=True, deck=True, supervisor=True)
     result = kexec.plan((tmp_path / 'out/boot.itb').read_bytes())
-    assert not result['ready'] and not mutations
-    assert any('restart the deck' in problem for problem in result['blockers'])
+    assert result['ready'] and result['hand_over'] == "the supervisor's restart" and not mutations
 
 
 def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path, monkeypatch, capsys, loader):
@@ -235,7 +234,7 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     out = tmp_path / 'out'
     package.package(spec_at(tmp_path), out, build=loader)
     item, _ = payload.read(out)
-    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
+    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs, hand_over='kexec -e'))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):
         commands.append(command)
@@ -244,6 +243,8 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     def text(command, **kwargs):
         if command.startswith('sha256sum '):
             return sha256(sent[command.split('/')[-1]]) + ' file'
+        if command == 'readlink /proc/1/exe':
+            return '/init'                                          # a recovery source: kexec -e, after the checks
         assert command == 'cat /sys/kernel/kexec_loaded'
         return '1'
     monkeypatch.setattr(kexec.unit, 'run', run)
@@ -282,7 +283,7 @@ def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monk
     spec = spec_at(tmp_path, args=RELEASE_ARGS, profile='release', initrd=False) if release else spec_at(tmp_path)
     package.package(spec, tmp_path / 'out', build=loader)
     item, _ = payload.read(tmp_path / 'out')
-    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
+    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs, hand_over='kexec -e'))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):
         commands.append(command)
