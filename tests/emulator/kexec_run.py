@@ -9,7 +9,7 @@ DIR is a kernel store entry's utility variant (zImage and imx6q-xdj-xz-emu.dtb),
 initramfs, each IMAGE a recovery FIT or package. The first load starts from the utility image with --stop-deck
 (the deck frozen, as on the unit); each later one from the recovery image the previous load started: the
 utility-to-recovery handoff and the recovery-to-recovery regression. The machine takes the emulator lease itself
-(xz-emu waits up to --wait seconds for a place). Its NAND is blank, or --nand CELLS: a copy of a chip (a laid-out
+(zlktr-emu waits up to --wait seconds for a place). Its NAND is blank, or --nand CELLS: a copy of a chip (a laid-out
 flash root, which an attaching utility image mounts, so the handoff must release its volumes).
 """
 import argparse
@@ -25,7 +25,10 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import load  # noqa: E402
 
-XZ_EMU = Path(os.environ.get('XZ_EMU') or Path(__file__).resolve().parents[2].parent / 'xz-emu') / '.venv/bin/xz-emu'
+CHECKOUT = Path(__file__).resolve().parents[2]
+# the emulator's command from its checkout beside this one (ZLKTR_EMU: another checkout); its starts need this
+# checkout's directory in ZLKTR_SERVICES_DIR
+ZLKTR_EMU = Path(os.environ.get('ZLKTR_EMU') or CHECKOUT.parent / 'xz-emu') / '.venv/bin/zlktr-emu'
 BOOT_SECONDS = 300
 
 
@@ -59,10 +62,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix='xs-kexec.', dir='/tmp') as directory:
         run = Path(directory)
         with open(run / 'emu.log', 'w') as log:
-            emulator = subprocess.Popen([str(XZ_EMU), 'direct', '--run', str(run / 'run'), '--wait', str(args.wait),
+            emulator = subprocess.Popen([str(ZLKTR_EMU), 'direct', '--run', str(run / 'run'), '--wait', str(args.wait),
                                          '--kernel', str(args.kernel / 'zImage'), '--dtb', str(args.kernel / 'imx6q-xdj-xz-emu.dtb'),
                                          '--initrd', str(args.initrd)] + (['--nand', str(args.nand)] if args.nand else []),
-                                        stdout=log, stderr=subprocess.STDOUT)
+                                        stdout=log, stderr=subprocess.STDOUT, env=os.environ | {'ZLKTR_SERVICES_DIR': str(CHECKOUT)})
         try:
             port = up(run, emulator)
             results = load.loads(port, args.images, stop_deck=True)
