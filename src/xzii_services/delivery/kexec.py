@@ -13,6 +13,7 @@ The image started this way gets no IP address on its command line, so it takes o
 then found by its name through the router.
 """
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,7 +35,9 @@ SOURCE = f'{words.SOURCE}=kexec'
 ALIAS, PROPERTY = 'ethernet0', 'local-mac-address'
 START_SECONDS = 180
 SUPERVISOR = '/sbin/supervisor'
-RAM_FILESYSTEMS = {'rootfs', 'ramfs', 'tmpfs', 'devtmpfs', 'proc', 'sysfs', 'devpts', 'cgroup2', 'debugfs', 'tracefs', 'configfs'}
+# Storage is what a device holds: a block or MTD device node, or a UBI volume (ubiN:NAME, ubiN_M). Everything else in
+# the mount table is the kernel's own (proc, sysfs, tmpfs, pstore, tracefs and the like), with nothing to release.
+STORAGE = re.compile(r'/dev/\S+|ubi\d+(:\S+|_\d+)')
 
 
 def command_line(tree_words):
@@ -100,12 +103,13 @@ def supervised():
 
 
 def blocking():
-    """The mounts that must not cross a kexec: all but RAM filesystems and UBI volumes mounted read-only."""
+    """The mounts that must not cross a kexec or a NAND write: storage (a device under them), but for UBI volumes
+    mounted read-only."""
     text = unit.text('cat /proc/mounts')
     rows = [line.split() for line in text.splitlines()]
     if not rows or any(len(row) != 6 for row in rows):
         raise Refused('cannot read the mounted filesystems')
-    return [row for row in rows if row[2] not in RAM_FILESYSTEMS
+    return [row for row in rows if STORAGE.fullmatch(row[0])
             and not (row[2] == 'ubifs' and row[1] != '/' and 'ro' in row[3].split(','))]
 
 

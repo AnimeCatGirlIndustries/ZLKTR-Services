@@ -66,3 +66,17 @@ def test_one_shared_connection_per_run_and_a_fresh_one_after_kexec(monkeypatch):
     ('hardware', 'stock', 'hardware', True), ('hardware', 'stock', 'emulator', True)])    # stock: the one hardware form
 def test_an_image_runs_on_the_device_it_was_built_for_and_a_stock_image_on_either(target, profile, device, admitted):
     assert kexec.fits(SimpleNamespace(target=target, profile=profile), device) == admitted
+
+
+def test_only_what_a_device_holds_is_storage(monkeypatch):
+    from xzii_services import unit
+    table = '\n'.join([
+        'rootfs / rootfs rw 0 0', 'proc /proc proc rw 0 0', 'sysfs /sys sysfs rw 0 0', 'tmpfs /tmp tmpfs rw 0 0',
+        'pstore /sys/fs/pstore pstore rw 0 0', 'tracefs /sys/kernel/tracing tracefs rw 0 0',
+        'debugfs /sys/kernel/debug debugfs rw 0 0', 'configfs /sys/kernel/config configfs rw 0 0',
+        'cgroup2 /sys/fs/cgroup cgroup2 rw 0 0', 'devpts /dev/pts devpts rw 0 0', 'none /run tmpfs rw 0 0',
+        'ubi0:config /var/lib/config ubifs ro 0 0',                  # read-only UBI: may cross
+        'ubi0:data /var/lib/data ubifs rw 0 0', '/dev/sda1 /run/stick/sda1 vfat rw 0 0',
+        '/dev/mtdblock3 /mnt jffs2 rw 0 0', '/dev/ubi0_2 /mnt/data ubifs rw 0 0'])
+    monkeypatch.setattr(unit, 'text', lambda command, **options: table)
+    assert [row[1] for row in kexec.blocking()] == ['/var/lib/data', '/run/stick/sda1', '/mnt', '/mnt/data']

@@ -189,8 +189,8 @@ and changes nothing.
 1. The image is admitted (the same FIT checks as packaging). Its target must be the running controller's
    (hardware or emulator), the running kernel must have kexec with nothing loaded, and `/tmp` must be RAM
    with room for the image.
-2. Without the supervisor (the recovery image) the runtime must be clean: no mounted storage but RAM and
-   read-only UBI volumes, and no deck program. Under the supervisor its own restart lets everything go.
+2. Without the supervisor (the recovery image) the runtime must be clean: no mounted storage (a device under
+   it) but read-only UBI volumes, and no deck program. Under the supervisor its own restart lets everything go.
 3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
    each checked by hash, and `kexec -l` loads them. The tree carries the unit's Ethernet address in
    `local-mac-address` at the node its `ethernet0` alias names, as the loader writes it at every start.

@@ -112,8 +112,10 @@ machine too. One piece of code lets storage go before a kexec: under the supervi
 `xs` loads the kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service,
 syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded kernel (if that
 kexec returns, it restarts through the loader, and `xs` reports that the image did not answer). Without the
-supervisor (the recovery image), `xs` starts the kernel with `kexec -e`, and refuses a running deck or any mounted
-filesystem outside the RAM and kernel pseudo-filesystem allowlist, but for UBI volumes mounted read-only. A failed
+supervisor (the recovery image), `xs` starts the kernel with `kexec -e`, and refuses a running deck or mounted
+storage: a mount with a device under it (a block or MTD device node, or a UBI volume), but for UBI volumes mounted
+read-only; the kernel's own filesystems (proc, sysfs, tmpfs, pstore, tracefs and the like) hold nothing to release.
+The NAND writers' preflight refuses the same. A failed
 hand-over before the start unloads the kernel. `--plan` says which hand-over a load would take.
 
 After admission, `load` uploads the three components and command line to tmpfs,
