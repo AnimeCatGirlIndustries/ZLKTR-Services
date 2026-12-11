@@ -4,8 +4,11 @@
 It serves what a function from a requested name to a file gives it, and nothing else: `selection`
 below gives the boot name (catalog.BOOT) the image selected for it, read again at every request, so a
 selection takes effect with no restart.
-Protocol: RFC 1350 read requests in octet mode, with the block size option of RFC 2348 when a client
-asks (the controller's U-Boot does not: 512-byte blocks). One transfer a thread, each on its own port.
+Protocol: RFC 1350 read requests in octet mode. The options a client asks for are answered with an OACK (RFC 2347):
+the block size (RFC 2348), the window size (RFC 7440: several blocks sent before an acknowledgement, the last one
+acknowledged, a gap answered by sending again from the block after the last one acknowledged) and the transfer size
+(RFC 2349). A client that asks for none gets 512-byte blocks, one at a time. One transfer a thread, each on its own
+port.
 Every transfer is recorded; the client's address never is.
 """
 from pathlib import Path
@@ -18,6 +21,7 @@ from xzii_services import catalog
 
 RRQ, DATA, ACK, ERROR, OACK = 1, 3, 4, 5, 6
 BLOCK = 512
+BLOCK_RANGE, WINDOW_RANGE = (8, 65464), (1, 65535)
 # how long a block waits for its acknowledgement, and how often it is sent again before the transfer is given up
 RETRY_SECONDS = 1.0
 RETRIES = 8
@@ -32,6 +36,18 @@ def parse_request(packet):
         raise ValueError('only octet mode is served')
     options = {words[i].lower().decode(): words[i + 1].decode() for i in range(2, len(words) - 1, 2) if words[i]}
     return words[0].decode(), options
+
+
+def negotiate(options, size):
+    """{option: value} the server answers a request's options with, for a file of `size` bytes: those it takes, each
+    within its RFC's range; the others are left out, as RFC 2347 lets a server do."""
+    answer = {}
+    for name, (low, high) in (('blksize', BLOCK_RANGE), ('windowsize', WINDOW_RANGE)):
+        if options.get(name, '').isdecimal() and low <= int(options[name]) <= high:
+            answer[name] = int(options[name])
+    if options.get('tsize') == '0':
+        answer['tsize'] = size
+    return answer
 
 
 def error(code, text):
@@ -54,47 +70,62 @@ def transfer(find, request, client, address, record, retry=None):
                 link.sendto(error(1, 'File not found'), client)
                 entry['error'] = 'not found'
                 return
-            size = BLOCK
-            if 'blksize' in options and 8 <= int(options['blksize']) <= 65464:
-                size = int(options['blksize'])
+            data = path.read_bytes()
+            answer = negotiate(options, len(data))
+            size, window = answer.get('blksize', BLOCK), answer.get('windowsize', 1)
+            entry |= {'block_size': size, 'window': window}
 
-            def exchange(packet, expect):
-                """Send until the block `expect` is acknowledged; False when the client says stop or goes silent."""
+            def acknowledged(low, high):
+                """The block the client acknowledges, between `low` and `high` (numbered from 1, its 16 bits matched),
+                or None after `retry` seconds; RuntimeError when the client says stop."""
+                deadline = time.monotonic() + retry
+                while time.monotonic() < deadline:
+                    try:
+                        packet, sender = link.recvfrom(64)
+                    except OSError:
+                        return None
+                    if sender != client or len(packet) < 4:
+                        continue
+                    code, block = struct.unpack('>HH', packet[:4])
+                    if code == ERROR:
+                        raise RuntimeError('refused by the client: ' + packet[4:].rstrip(b'\0').decode(errors='replace'))
+                    found = [n for n in range(low, high + 1) if n & 0xffff == block] if code == ACK else []
+                    if found:
+                        return found[-1]
+                return None
+
+            if answer:
+                oack = struct.pack('>H', OACK) + b''.join(f'{k}\0{v}\0'.encode() for k, v in answer.items())
                 for attempt in range(RETRIES):
-                    link.sendto(packet, client)
+                    link.sendto(oack, client)
                     entry['resent'] += attempt > 0
-                    deadline = time.monotonic() + retry
-                    while time.monotonic() < deadline:
-                        try:
-                            answer, sender = link.recvfrom(64)
-                        except OSError:
-                            break
-                        if sender != client or len(answer) < 4:
-                            continue
-                        code, block = struct.unpack('>HH', answer[:4])
-                        if code == ERROR:
-                            entry['error'] = 'refused by the client: ' + answer[4:].rstrip(b'\0').decode(errors='replace')
-                            return False
-                        if code == ACK and block == expect & 0xffff:
-                            return True
-                entry['error'] = f'no acknowledgement of block {expect}'
-                return False
-
-            if size != BLOCK and not exchange(struct.pack('>H', OACK) + b'blksize\0' + str(size).encode() + b'\0', 0):
-                return
-            entry['block_size'] = size
-            with path.open('rb') as source:
-                number = 0
-                while True:
-                    data = source.read(size)
-                    number += 1
-                    if not exchange(struct.pack('>HH', DATA, number & 0xffff) + data, number):
-                        return
-                    entry['bytes'] += len(data)
-                    entry['blocks'] = number
-                    if len(data) < size:
+                    if acknowledged(0, 0) == 0:
                         break
+                else:
+                    entry['error'] = 'no acknowledgement of the options'
+                    return
+            total = len(data) // size + 1          # the last block is short, empty when the file fills its blocks
+            done, silent = 0, 0
+            while done < total:
+                last = min(done + window, total)
+                for number in range(done + 1, last + 1):
+                    link.sendto(struct.pack('>HH', DATA, number & 0xffff) + data[(number - 1) * size:number * size], client)
+                # only progress counts: a repeated acknowledgement of a block already acknowledged is stale (each
+                # block of a resent window can bring one), and answering each would send the window again and again
+                got = acknowledged(done + 1, last)
+                if got is None:
+                    silent += 1
+                    if silent >= RETRIES:
+                        entry['error'] = f'no acknowledgement of block {done + 1}'
+                        return
+                else:
+                    silent, done = 0, got
+                if got != last:
+                    entry['resent'] += 1      # silence, or a gap: the window again from the block after the last acknowledged
+            entry |= {'bytes': len(data), 'blocks': total}
             entry['passed'] = True
+        except RuntimeError as failure:
+            entry['error'] = str(failure)
         except (ValueError, OSError) as failure:
             entry['error'] = str(failure)
             try:

@@ -154,3 +154,55 @@ def test_the_loop_ends_when_idle_says_so(tmp_path):
         done.set()
     threading.Thread(target=run, daemon=True).start()
     assert done.wait(5) and calls == [0, 0]
+
+
+def windowed(port, name, block, window, tsize=False, drop_block=None):
+    """An RFC 7440 client: asks for a block size and a window (and the transfer size), acknowledges the last block of
+    each window, or the last in order after a gap; `drop_block` is lost once on the way. Returns (bytes, OACK options)."""
+    link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    link.settimeout(5)
+    asked = f'blksize\0{block}\0windowsize\0{window}\0'.encode() + (b'tsize\x000\0' if tsize else b'')
+    link.sendto(b'\0\1' + name.encode() + b'\0octet\0' + asked, ('127.0.0.1', port))
+    packet, sender = link.recvfrom(1024)
+    assert struct.unpack('>H', packet[:2])[0] == 6, packet
+    words = packet[2:].split(b'\0')
+    answered = {words[i].decode(): int(words[i + 1]) for i in range(0, len(words) - 1, 2)}
+    link.sendto(struct.pack('>HH', 4, 0), sender)
+    data, have, dropped, since = b'', 0, False, 0
+    while True:
+        packet, sender = link.recvfrom(4 + block)
+        number = struct.unpack('>H', packet[2:4])[0]
+        if number == drop_block and not dropped:
+            dropped = True
+            continue
+        if number == (have + 1) & 0xffff:
+            have, since = have + 1, since + 1
+            data += packet[4:]
+            last = len(packet) - 4 < block
+            if since == window or last:
+                link.sendto(struct.pack('>HH', 4, have & 0xffff), sender)
+                since = 0
+            if last:
+                return data, answered
+        else:                                   # a gap: acknowledge the last block in order
+            link.sendto(struct.pack('>HH', 4, have & 0xffff), sender)
+            since = 0
+
+
+def test_a_window_of_large_blocks_is_served_whole_with_its_options_answered(server):
+    port, payload, records = server
+    data, answered = windowed(port, BOOT, 1468, 8, tsize=True)
+    assert data == payload and answered == {'blksize': 1468, 'windowsize': 8, 'tsize': len(payload)}
+    done = recorded(records, BOOT)
+    assert done['passed'] and done['block_size'] == 1468 and done['window'] == 8 and done['blocks'] == len(payload) // 1468 + 1
+
+
+def test_a_block_lost_in_a_window_is_sent_again_from_the_gap(server):
+    port, payload, records = server
+    data, _ = windowed(port, BOOT, 1468, 8, drop_block=11)
+    assert data == payload and recorded(records, BOOT)['resent'] >= 1
+
+
+def test_options_out_of_range_are_left_out_of_the_answer():
+    assert serve.negotiate({'blksize': '4', 'windowsize': '0', 'tsize': '5'}, 100) == {}
+    assert serve.negotiate({'blksize': '1468', 'windowsize': '16', 'tsize': '0'}, 100) == {'blksize': 1468, 'windowsize': 16, 'tsize': 100}

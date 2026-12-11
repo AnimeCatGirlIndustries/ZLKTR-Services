@@ -162,8 +162,11 @@ name the boot loader asks for, `xdj/boot.itb`.
 `xs serve` answers read requests on UDP port 69. It serves exactly one name, `xdj/boot.itb`, and gives the
 image currently selected for it, reading the catalog at every request, so a new selection takes effect
 with no restart. Anything else gets a TFTP error. The protocol is RFC 1350 read requests in octet mode,
-with the block size option of RFC 2348 when a client asks for it. Each transfer runs in its own thread on
-its own port, and a block is sent again after a second without its acknowledgement, up to eight times.
+with the options a client asks for answered by an OACK: the block size (RFC 2348; the loader asks for 1468,
+one Ethernet frame), the window size (RFC 7440: that many blocks before an acknowledgement, a gap answered by
+sending again from the block after the last acknowledged) and the transfer size (RFC 2349). A client that asks for
+none gets 512-byte blocks, one at a time. Each transfer runs in its own thread on its own port, and a window is
+sent again after a second with no progress, up to eight times in a row.
 The server sends the selected file as it is on disk; checking it against the catalog's SHA-256 on every
 request is planned.
 
