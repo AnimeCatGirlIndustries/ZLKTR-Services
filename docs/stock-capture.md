@@ -36,8 +36,8 @@ Each capture is text: `#` header lines (the label and what was done, in the take
 the image, the clock, what was left out, each core's buffer counts), then one line an
 event with the trace's own clock in seconds and microseconds. A kernel log is saved beside
 a `take`. Addresses of the unit are replaced before a capture is written on the host.
-A sitting's captures are kept in `../xz-vault/sittings/<date>-<what>/`, with a line in that folder's `README.md`
-(who ran it, on what image, where the findings are written); the tool writes them first to `.tmp/` here.
+A sitting's captures are kept outside the repository, never committed, with who ran it, on what image and where the
+findings are written; the tool writes them first to `.tmp/` here.
 
 ## Measured on the controller
 

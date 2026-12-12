@@ -22,5 +22,5 @@ docker run --rm --platform linux/amd64 --network none \
 
 It is not in the stock root: at the sitting it is copied to the unit's `/tmp` over SSH with its SHA-256
 checked, after the start capture (`take start --drained`, eth0 up), and run there. The built binary is
-kept outside the repository, `/Volumes/PMD/build/stock/tools/mii-read-<sha256, 12>`, with a
+kept outside the repository, in the build store's `stock/tools/mii-read-<sha256, 12>`, with a
 `manifest.json` naming the compiler, the source's hash and this repository's commit.

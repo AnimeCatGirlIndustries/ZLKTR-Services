@@ -17,8 +17,8 @@ formatting the whole partition (ubiformat, which keeps the erase counters it can
     update   a chip laid out to the layout: attach, save the system volume, write the image into it alone by volume
              update, read it back; config and data hashed before and after and refused unless the same; detach
     restore  the way back from a recorded save: an install's, the whole partition erased and written back; an
-             update's, the system volume alone written back; each read back. Or from a whole-NAND snapshot (the
-             vault's, snapshot.json): the partition's span of it, by offset, written back the same way, the unit's
+             update's, the system volume alone written back; each read back. Or from a whole-NAND snapshot
+             (snapshot.json, nand.data): the partition's span of it, by offset, written back the same way, the unit's
              partition saved first. `--plan` runs a restore up to its first write
 
 It runs from the recovery image: its kernel has UBI and attaches nothing at boot, and its root carries mtd-utils (found

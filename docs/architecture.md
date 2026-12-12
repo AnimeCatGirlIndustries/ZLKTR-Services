@@ -14,7 +14,7 @@ their code.
 |---|---|---|
 | The kernel project (ZLKTR-Linux) | The kernel, its device trees and `System.map` | The kernel store, named in a package spec by path and SHA-256 |
 | The runtime project (ZLKTR-XZ) | Root filesystems, the system volume for the flash root, the deck program | The root store; the deck program as a file |
-| The boot loader project (ZLKTR-UBoot) | A loader build (its contract and tools), and NAND packages for a loader copy or a kernel slot | The loader store, `/Volumes/PMD/build/loader/<build id>/`; packages as directories |
+| The boot loader project (ZLKTR-UBoot) | A loader build (its contract and tools), and NAND packages for a loader copy or a kernel slot | The loader store, the build store's `loader/<build id>/`; packages as directories |
 | The emulation project (ZLKTR-Emulation) | The emulated controller | Started by this project's kexec regression, and by the boot loader project's suites, which run this project's loader and slot code |
 
 From there to the controller is this project's work. There are three ways an image reaches it:

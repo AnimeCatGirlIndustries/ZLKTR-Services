@@ -6,7 +6,7 @@
     uv run tests/emulator/flashroot.py --port P --out RESULT.json restore SAVED|SNAPSHOT [--plan]
 
 The same production code as `xs flashroot`, against an emulated machine running a recovery image with the
-flash-root table, on a copy of a NAND file (never the vault's own file: the machine writes it).
+flash-root table, on a copy of a NAND file (a copy: the machine writes it).
 """
 import argparse
 import json

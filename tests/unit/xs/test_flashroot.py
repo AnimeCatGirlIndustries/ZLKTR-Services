@@ -396,7 +396,7 @@ def test_a_volume_restore_refuses_volumes_other_than_the_update_found(controller
 
 
 def snapshot(directory, chip, bad=(), **change):
-    """A whole-NAND snapshot as the vault keeps one: the chip's corrected data, bad blocks padded with 0xFF."""
+    """A whole-NAND snapshot as one is kept: the chip's corrected data, bad blocks padded with 0xFF."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / 'nand.data').write_bytes(chip)
     meta = {'started': '2026-12-05T00:58:00-0500', 'bad_blocks': list(bad),

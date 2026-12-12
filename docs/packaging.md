@@ -3,13 +3,13 @@
 `xs package` is the single packager for built Linux images. A Linux
 payload is inspected, cataloged, served by TFTP and unpacked for kexec. The kernel and its trees are
 xz-linux's (built into the kernel store by `xzk`); the roots and the deck program are zlktr-xz's (published
-to `/Volumes/PMD/build/root`); xz-uboot adds its memory checks around this command, and makes
+to the build store's `root/`); xz-uboot adds its memory checks around this command, and makes
 the loader and kernel-slot packages `xs` writes to NAND ([loader copies](#loader-copies),
 [kernel slots](#kernel-slots)). Neither consumer constructs its own image envelope.
 
 ```sh
-xs package spec.toml --loader /Volumes/PMD/build/loader/ID --plan
-xs package spec.toml --loader /Volumes/PMD/build/loader/ID --out build/recovery
+xs package spec.toml --loader "$ZLKTR_BUILD_DIR"/loader/ID --plan
+xs package spec.toml --loader "$ZLKTR_BUILD_DIR"/loader/ID --out build/recovery
 xs image inspect build/recovery
 xs image add recovery build/recovery --origin 'producer revision and build record'
 xs image check recovery 'exact emulator result and payload hash'
@@ -73,7 +73,7 @@ one, with SHA-256 hashes. The default configuration selects them all; external d
 unsupported compression/hash types, invalid references, missing hashes and
 corruption are refused. These hashes detect damage; signed boot is not enabled.
 The FIT is made for one loader build, named by its directory (`--loader`: a published build,
-/Volumes/PMD/build/loader/ID, or for xz-uboot's suites its build directory). Everything the loader decides is
+the build store's `loader/ID`, or for xz-uboot's suites its build directory). Everything the loader decides is
 read from that build's contract (contract.json, checked against the build's manifest): where the FIT is loaded,
 where each component goes and how large it may be, the room for the decompressed kernel plus BSS (bounded by
 System.map), and the configuration it starts (`conf-xz`). Its own mkimage and dtc, checked against the manifest,
@@ -288,15 +288,15 @@ end, the erase size, and the volumes, `system` (64 MiB, holding the image), `con
 else or of another size.
 
 ```sh
-xs flashroot plan /Volumes/PMD/build/root/KEY      # read-only: the partition against the layout, its bad blocks,
+xs flashroot plan "$ZLKTR_BUILD_DIR"/root/KEY      # read-only: the partition against the layout, its bad blocks,
                                                    #   nothing attached, the tools, the image, install or update
-xs flashroot install /Volumes/PMD/build/root/KEY   # a chip not laid out: save, ubiformat, attach, the volumes, the
+xs flashroot install "$ZLKTR_BUILD_DIR"/root/KEY   # a chip not laid out: save, ubiformat, attach, the volumes, the
                                                    #   image, read back, detach
-xs flashroot update /Volumes/PMD/build/root/KEY    # a laid-out chip: attach, save the system volume, the image into
+xs flashroot update "$ZLKTR_BUILD_DIR"/root/KEY    # a laid-out chip: attach, save the system volume, the image into
                                                    #   it alone, read back, config and data proved unchanged, detach
 xs flashroot restore store/flashroot/STAMP         # the way back from a recorded save: an install's, an update's
                                                    #   or a snapshot restore's
-xs flashroot restore ../xz-vault/unit/xz-1/flash/SNAPSHOT   # the partition as a whole-NAND snapshot holds it
+xs flashroot restore SNAPSHOT                      # the partition as a whole-NAND snapshot holds it
 xs flashroot restore SAVED --plan                  # any restore up to its first write, and what it would write
 ```
 
@@ -321,7 +321,7 @@ the ECC's parity, and UBI, which takes a page that reads 0xFF for free, would pr
 erase, which corrupts a NAND page. So besides the read-back through ECC against the save, a raw read (`nanddump -n -o`)
 must find every page that reads 0xFF through ECC erased, data and spare area, but for a few bit flips.
 
-A restore from a whole-NAND snapshot (the vault's, `snapshot.json` with the chip's corrected data in `nand.data`, bad
+A restore from a whole-NAND snapshot (a directory with `snapshot.json` and the chip's corrected data in `nand.data`, bad
 blocks padded with 0xFF) puts the unit's partition back to that point whatever came between. The snapshot's data must
 match its SHA-256 and every partition in it must have read the same twice. The partition's span is taken by offset,
 so a snapshot from under stock's table serves as well as one from under ours. The bad blocks are the unit's now, by
@@ -330,7 +330,7 @@ position (`mtdinfo -M`, which must mark as many as the kernel counts), and are l
 partition is saved first, as an install saves it, so the snapshot restore has its own way back; then it is erased,
 written with its pages of 0xFF left erased, and read back through ECC and raw, as above.
 
-On the emulator (2026-12-05, recovery `b430ae71` with root `4585c392`, on the vault's after-stage-2 chip with block
+On the emulator (2026-12-05, recovery `b430ae71` with root `4585c392`, on a copy of the unit's NAND after stage 2, with block
 1486 marked bad): the plan said `update`; the restore of the pre-rollout snapshot, planned and then run, wrote
 `30cf1b70` (the same bytes the unit's stage-2 install had saved) with block 1286 of the partition left out, bad then
 and now; the plan then said `install`; the restore of its own save (`4313521a`, the after-stage-2 snapshot's partition
@@ -347,10 +347,9 @@ marked volume is refused, so a half-written root is never mounted. It reads the 
 the system volume alone the same way: the volumes must be named and sized as the update found them, while `config`
 and `data` are left as they are now (a release that has run since has written them) and proved unchanged by the
 restore itself, hashed before and after it, and the whole volume read back against the save. Every write to a unit's NAND needs
-Colin's word for that write. Stock in full is kept in `../xz-vault/unit/xz-1/flash/20261130-stock-reconstruction/`.
+Colin's word for that write.
 
-On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the vault's stock NAND file, records in
-`../xz-vault/runs/xzii-services/20261130-flashroot-emulator/`): the install over stock's partition contents passed
+On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the unit's stock NAND): the install over stock's partition contents passed
 in about 2 minutes; the release image then attached UBI from that flash, mounted `system` read-only and ran the
 supervisor, which started the deck; the restore put stock's partition back and read back equal, in under 4 minutes.
 On the unit (2026-12-05, from recovery `b430ae71` with root `4585c392`): the install of system volume `5e3c5789`

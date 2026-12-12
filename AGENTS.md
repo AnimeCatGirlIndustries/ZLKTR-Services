@@ -10,7 +10,7 @@ roots and the deck program from zlktr-xz, the loaders from xz-uboot) and call th
 
 | Question | Answer | How to confirm |
 |---|---|---|
-| Repository | `/Volumes/PMD/Projects/xzii-services`, branch `main`, no worktrees, no remote | `git rev-parse --show-toplevel --abbrev-ref HEAD` |
+| Repository | this checkout, branch `main`, no worktrees; origin is GitHub (ZLKTR-Services) | `git rev-parse --show-toplevel --abbrev-ref HEAD` |
 | Python | uv only: `uv run`, `uv sync`, `uv add` | `pyproject.toml` |
 | The command | `xs`, installed as `.venv/bin/xs`; source in `src/xzii_services` | `uv run xs --help` |
 | The store | `store/` in the checkout (ignored) | `ls store` |

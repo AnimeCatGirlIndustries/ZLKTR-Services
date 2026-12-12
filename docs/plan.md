@@ -18,7 +18,7 @@ What works, what is next, and in what order.
 | The controller found by name | `xs unit status`, `xs unit ssh` |
 | Nothing of another project is imported: the kernels, roots and loader and slot packages arrive as built files with manifests, each refused unless its manifest says so; the emulated machine is started by xz-uboot's suites | `pyproject.toml` |
 | One holder at a time for the controller, the emulator, a kernel build | `xs lease` |
-| Kernel builds from the kernel project (`../xz-linux`, branch `xdj-xz/7.3`): one per set of inputs, in `/Volumes/PMD/build/kernel/<key>` with a manifest | `xzk build/key/path/require` |
+| Kernel builds from the kernel project (`../xz-linux`, branch `xdj-xz/7.3`): one per set of inputs, in the build store's `kernel/<key>` with a manifest | `xzk build/key/path/require` |
 
 ## Next
 
