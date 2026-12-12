@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 """A kernel slot from a nand-slot package, against a stand-in recovery controller."""
+from copy import deepcopy
 import json
 
-from conftest import TABLE, fdt, mtd_answer, tree
-from loaderkit import CONTRACT, G
+from conftest import SMALL_TABLE as TABLE
+from conftest import WRITER_CONTRACT, G, fdt, mtd_answer, tree
 import pytest
 
 from xzii_services import unit
@@ -17,7 +18,12 @@ RAW = G.raw(SIZE)
 PARTITIONS = {letter: dict(G.sysfs(name), name=name, mtd=TABLE[name][0], nand_offset=TABLE[name][1])
               for letter, name in slot.SLOTS.items()}
 # The loader build the packages name: the test contract, published by the fixture below
-RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(CONTRACT).encode())}
+RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(WRITER_CONTRACT).encode())}
+
+
+@pytest.fixture
+def contract():
+    return deepcopy(WRITER_CONTRACT)
 
 
 @pytest.fixture(autouse=True)
@@ -73,15 +79,15 @@ class Controller:
         if command == 'cat /proc/cmdline':
             return say('console=ttymxc0 recovery rdinit=/init')
         if command.startswith('cat /proc/mtd'):
-            return mtd_answer(self.running_table)
+            return mtd_answer(self.running_table, G.erase)
         if command.startswith('cat /sys/firmware/fdt'):
             return tree(self.running_table)
         if command == 'cat /proc/device-tree/model':
             return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
         if command.startswith('for f in name'):
             number = int(command.split('/sys/class/mtd/mtd')[1][0])
-            size = {0: G.sizes['boot'], 2: 0x100000, 3: 0xa00000, 4: 0xa00000}[number]
-            return say('\n'.join([names[number], 'nand', str(size), str(G.erase), str(G.page), '64', '0', '0x400']))
+            size = G.sizes[names[number]]
+            return say('\n'.join([names[number], 'nand', str(size), str(G.erase), str(G.page), str(G.raw_page - G.page), '0', '0x400']))
         if command == '/sbin/mtd-block-write --version':
             return say('mtd-block-write v1')
         if command.startswith('i=0; while pidof'):
@@ -184,7 +190,7 @@ def test_a_package_whose_actions_are_not_the_differing_blocks_is_refused(tmp_pat
         slot.read(path, 'install')
     manifest = json.loads((package(tmp_path / 'other', STOCK, FIT, ECC) / 'manifest.json').read_text())
     # a slot with a bad block, and a partition that is no slot
-    for change in (dict(bad_blocks=1), dict(name='rootfs', mtd=5, nand_offset=0x1900000)):
+    for change in (dict(bad_blocks=1), dict(name='rootfs', mtd=5, nand_offset=TABLE['ubi'][1])):
         manifest['partition'] = dict(PARTITIONS['b'], **change)
         (tmp_path / 'other' / 'manifest.json').write_text(json.dumps(manifest))
         with pytest.raises(ValueError, match='not for a whole kernel slot'):
@@ -194,9 +200,9 @@ def test_a_package_whose_actions_are_not_the_differing_blocks_is_refused(tmp_pat
 def test_a_package_for_a_slot_elsewhere_than_the_running_table_is_refused(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, ECC)
     manifest = json.loads((path / 'manifest.json').read_text())
-    manifest['partition'] = dict(PARTITIONS['b'], mtd=3, nand_offset=0x500000)     # kernel_b's name on kernel_a's place
+    manifest['partition'] = dict(PARTITIONS['b'], mtd=3, nand_offset=TABLE['kernel_a'][1])     # kernel_b's name on kernel_a's place
     for step in manifest['actions']:
-        step['nand_offset'] = 0x500000 + step['offset']
+        step['nand_offset'] = TABLE['kernel_a'][1] + step['offset']
     (path / 'manifest.json').write_text(json.dumps(manifest))
     unit_ = controller(STOCK)
     with pytest.raises(ValueError, match='the running kernel has it as mtd4'):
@@ -246,8 +252,8 @@ def fit_ecc(table, bootargs):
 
 @pytest.mark.parametrize('running, image, why', [
     ({k: v for k, v in TABLE.items() if k != 'ubi'}, TABLE, 'no partition named ubi'),
-    (TABLE | {'ubi': (5, 0x1900000, 0x1e00000)}, TABLE, 'would boot to another table'),
-    (TABLE, TABLE | {'kernel_b': (4, 0xf00000, 0x800000)}, 'would boot to another table'),
+    (TABLE | {'ubi': (5, TABLE['ubi'][1], TABLE['ubi'][2] - G.erase)}, TABLE, 'would boot to another table'),
+    (TABLE, TABLE | {'kernel_b': (4, TABLE['kernel_b'][1], SIZE - G.erase)}, 'would boot to another table'),
 ])
 def test_a_fit_whose_tree_disagrees_with_the_running_table_is_refused(tmp_path, controller, running, image, why):
     """The image would attach `ubi` (or boot from kernel_b) where the running kernel has something else."""

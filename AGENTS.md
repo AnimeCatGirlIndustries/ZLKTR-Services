@@ -14,7 +14,7 @@ roots and the deck program from zlktr-xz, the loaders from xz-uboot) and call th
 | Python | uv only: `uv run`, `uv sync`, `uv add` | `pyproject.toml` |
 | The command | `xs`, installed as `.venv/bin/xs`; source in `src/xzii_services` | `uv run xs --help` |
 | The store | `store/` in the checkout (ignored) | `ls store` |
-| Caches | uv and zig: machine-wide, set in the environment; pytest and its temporary runs: `.cache/` in the checkout (`tests/conftest.py`) | `uv cache dir` |
+| Caches | uv and zig: machine-wide, set in the environment; pytest and failed test output from one run: `.cache/` in the checkout (`tests/conftest.py`) | `uv cache dir` |
 | The build store | where the projects publish builds (`loader/`, `kernel/`, `root/`): `ZLKTR_BUILD_DIR`, else `build/` beside the checkout | `ls "${ZLKTR_BUILD_DIR:-../build}"` |
 | Tests | `uv run pytest -q` and `uv run ruff check` | run them |
 | The TFTP server | `xs serve` on UDP 69, in a Ghostty window outside zellij ([docs/network.md](docs/network.md#the-tftp-server)) | `lsof -nP -iUDP:69` |

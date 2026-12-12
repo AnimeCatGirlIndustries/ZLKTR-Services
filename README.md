@@ -60,7 +60,8 @@ device-tree tools (`dtc`, `fdtput`) and U-Boot's `mkimage` from your `PATH`.
 ```sh
 uv sync                  # installs xs into .venv/bin/xs
 uv run xs --help         # every command; uv run xs COMMAND --help for each
-uv run pytest -q         # the unit tests, in seconds
+uv run pytest -q         # every unit test with compact synthetic flash
+XS_TEST_FULL_NAND=1 uv run pytest -q  # same cases at board size
 uv run ruff check
 ```
 

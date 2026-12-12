@@ -248,6 +248,14 @@ erase, torn, erased, after the first page, before the last page). The writer mus
 cut left it, the same package must finish it, and every interrupted boot partition must still give the boot
 ROM a whole loader copy.
 
+For ordinary runs the loader and slot stand-ins divide byte counts by 32, preserving page and
+block counts, placement relative to other blocks and the ratio of data to spare bytes. The UBI
+tests keep board-sized pages and erase blocks in a short partition with a nonzero offset. The
+loader contract tests always use board dimensions. Run `XS_TEST_FULL_NAND=1 uv run pytest -q`
+to exercise all cases at board size when checking geometry, offsets or size limits. Neither
+mode reads captured flash. Each checkout has its own temporary root. Pytest removes passing
+cases and keeps failed cases for one run. Use `--durations=10` to identify slow cases.
+
 `tests/emulator/` holds small programs that run the real delivery code against an emulated controller:
 
 - `kexec_run.py` starts a machine itself (it takes the emulator lease through the emulation project's

@@ -7,7 +7,8 @@ import json
 import struct
 import zlib
 
-from conftest import TABLE, mtd_answer, tree
+from conftest import FULL_NAND, mtd_answer, tree
+from conftest import TABLE as BOARD
 import pytest
 
 from xzii_services import unit
@@ -19,9 +20,15 @@ from xzii_services.util.hashing import sha256
 MiB = 1 << 20
 ERASE = 0x20000
 LEB = ERASE - 4096
+# UBI headers need real pages and erase blocks. Shorten the span instead, keeping a
+# nonzero prefix, two table copies, non-integral volume sizes and an interior bad block.
+TABLE = BOARD if FULL_NAND else {'ubi': (5, 2 * ERASE, 16 * ERASE)}
+BAD = 100 if FULL_NAND else 8
+SYSTEM, CONFIG, DATA = (64 * MiB, 8 * MiB, 152 * MiB) if FULL_NAND else (2 * ERASE, ERASE, 6 * ERASE)
+SYSTEM_LEBS, CONFIG_LEBS, DATA_LEBS = (529, 67, 1200) if FULL_NAND else (3, 2, 6)
 START, END = TABLE['ubi'][1], TABLE['ubi'][1] + TABLE['ubi'][2]
 LAYOUT = {'page_bytes': 2048, 'erase_block_bytes': ERASE, 'partition': {'name': 'ubi', 'start_bytes': START, 'end_bytes': END},
-          'volumes': [{'name': 'system', 'bytes': 64 * MiB}, {'name': 'config', 'bytes': 8 * MiB}, {'name': 'data', 'bytes': None}],
+          'volumes': [{'name': 'system', 'bytes': SYSTEM}, {'name': 'config', 'bytes': CONFIG}, {'name': 'data', 'bytes': None}],
           'volume': 'system'}
 
 
@@ -33,7 +40,7 @@ def ubifs(size=4096):
     return bytes(data)
 
 
-def volume(directory, image=None, layout=None, limit=64 * MiB - 65536, **change):
+def volume(directory, image=None, layout=None, limit=SYSTEM - 65536, **change):
     """A system-volume store entry as zlktr-xz publishes it."""
     image = ubifs() if image is None else image
     directory.mkdir(parents=True, exist_ok=True)
@@ -48,7 +55,7 @@ def crc(data):
     return struct.pack('>I', zlib.crc32(data) ^ 0xFFFFFFFF)
 
 
-def laid_out(size, volumes=(('system', 529), ('config', 67), ('data', 1200)), image=7, updating=False):
+def laid_out(size, volumes=(('system', SYSTEM_LEBS), ('config', CONFIG_LEBS), ('data', DATA_LEBS)), image=7, updating=False):
     """A partition's good blocks as ubiformat and three ubimkvol leave them: an erase counter header on every block,
     the volume table (two copies) in the first two, `volumes` as (name, logical blocks)."""
     def ec():
@@ -81,7 +88,7 @@ class Controller:
         good = table['ubi'][2] - bad * ERASE if 'ubi' in table else 0
         self.flash = laid_out(good) if layout else b'\x5a' * good
         # a laid-out chip's volumes: their names, sizes and contents as UBI reads them
-        self.sizes = [529 * LEB, 67 * LEB, 1200 * LEB] if layout else [64 * MiB, 8 * MiB, 152 * MiB]
+        self.sizes = [SYSTEM_LEBS * LEB, CONFIG_LEBS * LEB, DATA_LEBS * LEB] if layout else [SYSTEM, CONFIG, DATA]
         self.contents = [ubifs(8192).ljust(self.sizes[0], b'\xff'), b'config'.ljust(self.sizes[1], b'\xff'),
                          b'data'.ljust(self.sizes[2], b'\xff')] if layout else []
         if layout:
@@ -136,8 +143,8 @@ class Controller:
         if command.startswith('sha256sum '):
             return sha256(self.files[words[1]]).encode() + b'  x'
         if command.startswith('/usr/sbin/mtdinfo -M'):
-            # the eraseblock map: four blocks a line, a bad one marked; the bad blocks start at block 100
-            cells = [f'{n:5}: {n * ERASE:08x}' + ('    BAD' if 100 <= n < 100 + self.bad else '       ') for n in range(TABLE['ubi'][2] // ERASE)]
+            # the eraseblock map: four blocks a line, a bad one marked; the bad blocks start at BAD
+            cells = [f'{n:5}: {n * ERASE:08x}' + ('    BAD' if BAD <= n < BAD + self.bad else '       ') for n in range(TABLE['ubi'][2] // ERASE)]
             return ('mtd5\nEraseblock map:\n' + '\n'.join(' '.join(cells[i:i + 4]) for i in range(0, len(cells), 4))).encode()
         if command.startswith('cat /sys/class/mtd/mtd5/writesize'):
             return b'2048'
@@ -200,7 +207,7 @@ def test_the_plan_refuses_a_table_without_the_partition_or_elsewhere(controller,
     controller(table={k: v for k, v in TABLE.items() if k != 'ubi'})
     with pytest.raises(Refused, match='no partition named ubi'):
         flashroot.plan(volume(tmp_path / 'v'))
-    controller(table=TABLE | {'ubi': (5, START, 200 * MiB)})
+    controller(table=TABLE | {'ubi': (5, START, TABLE['ubi'][2] - ERASE)})
     with pytest.raises(Refused, match='the layout has'):
         flashroot.plan(volume(tmp_path / 'w'))
 
@@ -222,7 +229,7 @@ def test_the_plan_says_what_blocks_it(controller, tmp_path, options, why):
 def test_install_saves_first_then_lays_out_and_reads_back(controller, tmp_path, store):
     made = controller(bad=2)
     result = flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
-    assert result['passed'] and result['volume_bytes'] == {'system': 64 * MiB, 'config': 8 * MiB, 'data': 152 * MiB}
+    assert result['passed'] and result['volume_bytes'] == {'system': SYSTEM, 'config': CONFIG, 'data': DATA}
     order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--version' not in c]
     assert order == ['nanddump', 'nanddump', 'nanddump', 'ubiformat', 'ubiattach', 'ubimkvol', 'ubimkvol', 'ubimkvol', 'ubiupdatevol', 'ubidetach']
     assert any('--bb=skipbad' in c for c in made.commands if 'nanddump' in c)
@@ -304,10 +311,10 @@ def test_install_writes_nothing_when_two_reads_of_the_partition_differ(controlle
 def test_the_volume_table_is_read_off_the_flash_and_chooses_the_writer():
     table = flashroot.ubi_table(laid_out(40 * ERASE), ERASE)
     assert table['leb_bytes'] == LEB
-    assert [(v['id'], v['name'], v['bytes']) for v in table['volumes']] == [(0, 'system', 529 * LEB), (1, 'config', 67 * LEB), (2, 'data', 1200 * LEB)]
+    assert [(v['id'], v['name'], v['bytes']) for v in table['volumes']] == [(0, 'system', SYSTEM_LEBS * LEB), (1, 'config', CONFIG_LEBS * LEB), (2, 'data', DATA_LEBS * LEB)]
     assert flashroot.operation(LAYOUT, table) == 'update'
-    assert flashroot.operation(LAYOUT, flashroot.ubi_table(laid_out(40 * ERASE, volumes=(('system', 600), ('config', 67), ('data', 9))), ERASE)) == 'install'
-    assert flashroot.operation(LAYOUT, flashroot.ubi_table(laid_out(40 * ERASE, volumes=(('rootfs', 529),)), ERASE)) == 'install'
+    assert flashroot.operation(LAYOUT, flashroot.ubi_table(laid_out(40 * ERASE, volumes=(('system', 600), ('config', CONFIG_LEBS), ('data', 9))), ERASE)) == 'install'
+    assert flashroot.operation(LAYOUT, flashroot.ubi_table(laid_out(40 * ERASE, volumes=(('rootfs', SYSTEM_LEBS),)), ERASE)) == 'install'
     assert flashroot.ubi_table(b'\x5a' * 40 * ERASE, ERASE) is None                       # not UBI: stock's, or anything
     two = laid_out(4 * ERASE) + laid_out(4 * ERASE, image=8)[2 * ERASE:]
     assert flashroot.ubi_table(two, ERASE) is None                                          # blocks of two UBI images
@@ -414,13 +421,13 @@ def chip_with(span_blocks):
 
 def test_a_snapshot_restore_writes_the_span_without_the_blocks_bad_now_and_saves_first(controller, tmp_path, store):
     blocks = [(n % 250) + 1 for n in range(TABLE['ubi'][2] // ERASE)]
-    blocks[100] = 0xff                                              # bad in the snapshot too: padded
+    blocks[BAD] = 0xff                                              # bad in the snapshot too: padded
     first = START // ERASE
     made = controller(bad=1)
     made.flash = b'\x77' * len(made.flash)
     before = made.flash
-    flashroot.restore(snapshot(tmp_path / 's', chip_with(blocks), bad=[first + 100]), say=lambda line: None)
-    want = b''.join(bytes([value]) * ERASE for n, value in enumerate(blocks) if n != 100)
+    flashroot.restore(snapshot(tmp_path / 's', chip_with(blocks), bad=[first + BAD]), say=lambda line: None)
+    want = b''.join(bytes([value]) * ERASE for n, value in enumerate(blocks) if n != BAD)
     assert made.flash == want
     order = [c.split()[0].rsplit('/', 1)[-1] for c in made.commands if c.startswith('/usr/sbin/') and '--help' not in c
              and '--version' not in c]
@@ -428,7 +435,7 @@ def test_a_snapshot_restore_writes_the_span_without_the_blocks_bad_now_and_saves
     saved = next((store / 'flashroot').iterdir())
     assert (saved / 'before.bin').read_bytes() == before
     record = json.loads((saved / 'result.json').read_text())
-    assert record['passed'] and record['bad_then'] == [100] and record['bad_now'] == [100]
+    assert record['passed'] and record['bad_then'] == [BAD] and record['bad_now'] == [BAD]
     flashroot.restore(saved, say=lambda line: None)                 # and its own save is a way back
     assert made.flash == before
 
@@ -436,9 +443,9 @@ def test_a_snapshot_restore_writes_the_span_without_the_blocks_bad_now_and_saves
 def test_a_snapshot_restore_plan_writes_nothing(controller, tmp_path, store):
     made = controller(bad=1)
     blocks = [5] * (TABLE['ubi'][2] // ERASE)
-    blocks[100] = 0xff                                              # gone bad since, but held nothing then
+    blocks[BAD] = 0xff                                              # gone bad since, but held nothing then
     review = flashroot.restore(snapshot(tmp_path / 's', chip_with(blocks)), plan=True)
-    assert review['kind'] == 'snapshot' and review['bad_now'] == [100] and review['bad_then'] == []
+    assert review['kind'] == 'snapshot' and review['bad_now'] == [BAD] and review['bad_then'] == []
     assert review['written_bytes'] == TABLE['ubi'][2] - ERASE
     assert not any(c.startswith(('/usr/sbin/flash_erase -q', '/usr/sbin/nandwrite -p', '/usr/sbin/nanddump --bb')) for c in made.commands)
     assert not (store / 'flashroot').exists() or not any((store / 'flashroot').iterdir())
@@ -446,7 +453,7 @@ def test_a_snapshot_restore_plan_writes_nothing(controller, tmp_path, store):
 
 def test_a_snapshot_restore_refuses_a_block_gone_bad_that_held_data(controller, tmp_path, store):
     made = controller(bad=1)
-    with pytest.raises(Refused, match=r'blocks \[100\] of /dev/mtd5 have gone bad since the snapshot'):
+    with pytest.raises(Refused, match=rf'blocks \[{BAD}\] of /dev/mtd5 have gone bad since the snapshot'):
         flashroot.restore(snapshot(tmp_path / 's', chip_with([5] * (TABLE['ubi'][2] // ERASE))), say=lambda line: None)
     assert not any(c.startswith(('/usr/sbin/flash_erase -q', '/usr/sbin/nandwrite -p')) for c in made.commands)
 
