@@ -1,8 +1,13 @@
 # Sittings at the unit
 
 Trips to the unit with Colin at the controls, in their order. Whichever session drives one does it under
-the `unit` lease with `xs`; what each step reads and why is in the documents named. Each trip's records are kept outside the
-repository, a folder a trip, never committed.
+the `unit` lease with `xs`; what each step reads and why is in the documents named. A trip's logs and captures are
+raw unit data and are never committed; what was found is stated here.
+
+| Date | Who | What it found |
+|---|---|---|
+| 2026-11-23, 21:17 to 23:00 | Colin at the unit, the planning session relaying, the services session driving | zlktr booted on the unit by TFTP for the first time. The links chart: every deck control charted, PLAY and LOAD validated by repeat and bound. `measure 20000`: exit status 0. `measure load` at 44.1 kHz and 96 kHz. After a power cycle onto zlktr-utility-939c14fd1b2e (PLAY and LOAD bound): LOAD, PLAY and pitch heard clean on both decks, with a slight click at PLAY's start. Not done: the stock part, a 10-minute run of both decks, Colin's on-the-beat call, a photograph |
+| 2026-11-24 | the services session, Colin at the unit | The stock cold start on stock-capture-9d49ec8dab9a: the first 3.0 start on the unit, its whole start captured (`take start --drained`); the LAN switch's PHY identity by mii-read, registers 2 and 3 at address 0: `0x001c:0xc860` |
 
 ## The first trip: the controls, the timing, the stock program
 
