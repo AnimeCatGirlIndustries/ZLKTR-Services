@@ -6,8 +6,6 @@ import json
 from pathlib import Path
 import shutil
 
-from xzii_services.image import loader
-
 MiB = 1 << 20
 # A loader build's contract with loader 4422dbd0's values, as xz-uboot writes it
 CONTRACT = {
@@ -46,8 +44,3 @@ def make_loader(directory, contract=None, named=None):
     (directory / 'manifest.json').write_text(json.dumps({'build_id': contract['build_id'], 'artifacts': artifacts, 'contract': {
         'path': 'contract.json', 'sha256': named or hashlib.sha256(data).hexdigest()}}))
     return directory
-
-
-
-# Its geometry, for test data made at import
-G = loader.geometry(CONTRACT)

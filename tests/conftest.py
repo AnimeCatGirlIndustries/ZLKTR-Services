@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""pytest's temporary directories go in the checkout's own .cache/, on whatever drive holds the checkout, not the
-system's temporary directory: the loader and slot tests build whole-partition fakes, and pytest keeps its last three
-runs (about 1 GB each). Each checkout has a root of its own: pytest removes older runs from its root as it starts, so
-two checkouts sharing one (several sessions test at once) removed each other's running tests' directories."""
+"""Keep concurrent checkouts independent. Only failures need temporary files after a test."""
 import copy
 import json
 import os
@@ -35,8 +32,8 @@ def loader_build():
 
 
 @pytest.fixture
-def published(tmp_path, monkeypatch):
+def published(tmp_path, monkeypatch, contract):
     """A loader store holding build b1 (loader 4422dbd0's contract); returns the record a package names it by."""
     monkeypatch.setenv('ZLKTR_BUILD_DIR', str(tmp_path / 'build'))
-    built = make_loader(tmp_path / 'build' / 'loader' / 'b1')
+    built = make_loader(tmp_path / 'build' / 'loader' / 'b1', contract)
     return {'build_id': 'b1', 'sha256': json.loads((built / 'manifest.json').read_text())['contract']['sha256']}

@@ -2,7 +2,6 @@
 """The capture root's DHCP rescue (stock/dhcp_rescue.sh), run with stand-ins for ifconfig, route, udhcpc and sleep."""
 import os
 from pathlib import Path
-import shlex
 import subprocess
 
 import pytest
@@ -20,11 +19,30 @@ def ifconfig_block(name, address=None, mask='255.255.0.0'):
 LOOPBACK = 'lo        Link encap:Local Loopback\n          inet addr:127.0.0.1  Mask:255.0.0.0\n\n'
 
 
+@pytest.fixture(scope='module', autouse=True)
+def commands(tmp_path_factory):
+    commands = tmp_path_factory.mktemp('dhcp-bin')
+    scripts = {
+        'ifconfig': '''if [ $# -gt 0 ]; then echo ifconfig "$@" >> "$TEST_DIR/calls"; exit 0; fi
+n=$(cat "$TEST_DIR/counter"); [ "$n" -gt "$TEST_LAST" ] && n="$TEST_LAST"
+cat "$TEST_DIR/states"/$n; echo $((n + 1)) > "$TEST_DIR/counter"''',
+        'route': '''if [ "$1" = -n ]; then printf %s "$TEST_ROUTES"; exit 0; fi
+echo route "$@" >> "$TEST_DIR/calls"''',
+        'udhcpc': 'echo udhcpc "$@" >> "$TEST_DIR/calls"',
+        'sleep': 'echo sleep "$@" >> "$TEST_DIR/calls"',
+    }
+    for name, body in scripts.items():
+        target = commands / name
+        target.write_text('#!/bin/sh\n' + body + '\n')
+        target.chmod(0o755)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('PATH', str(commands), prepend=os.pathsep)
+        yield
+
+
 def run(tmp_path, outputs, args=(), routes='', env=None):
     """The step with `ifconfig` printing each of `outputs` in turn (the last one again after), every other
     command recorded. Returns (calls, console, log, exit status)."""
-    commands = tmp_path / 'bin'
-    commands.mkdir(exist_ok=True)
     calls = tmp_path / 'calls'
     states = tmp_path / 'states'
     states.mkdir(exist_ok=True)
@@ -33,20 +51,6 @@ def run(tmp_path, outputs, args=(), routes='', env=None):
     counter = tmp_path / 'counter'
     counter.write_text('0')
     last = len(outputs) - 1
-    q = shlex.quote
-    scripts = {
-        'ifconfig': f'''if [ $# -gt 0 ]; then echo ifconfig "$@" >> {q(str(calls))}; exit 0; fi
-n=$(cat {q(str(counter))}); [ "$n" -gt {last} ] && n={last}
-cat {q(str(states))}/$n; echo $((n + 1)) > {q(str(counter))}''',
-        'route': f'''if [ "$1" = -n ]; then printf %s {q(routes)}; exit 0; fi
-echo route "$@" >> {q(str(calls))}''',
-        'udhcpc': f'echo udhcpc "$@" >> {q(str(calls))}',
-        'sleep': f'echo sleep "$@" >> {q(str(calls))}',
-    }
-    for name, body in scripts.items():
-        target = commands / name
-        target.write_text('#!/bin/sh\n' + body + '\n')
-        target.chmod(0o755)
     uptime = tmp_path / 'uptime'
     uptime.write_text('12.34 40.00\n')
     console, log = tmp_path / 'console', tmp_path / 'log'
@@ -57,7 +61,7 @@ echo route "$@" >> {q(str(calls))}''',
         source = source.replace(old, new)
     script = tmp_path / 'rescue.sh'
     script.write_text(source)
-    environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH']) | (env or {})
+    environment = dict(os.environ, TEST_DIR=str(tmp_path), TEST_LAST=str(last), TEST_ROUTES=routes) | (env or {})
     result = subprocess.run(['sh', str(script), *args], env=environment, capture_output=True, text=True)
     return _read(calls).splitlines(), _read(console), _read(log), result.returncode
 

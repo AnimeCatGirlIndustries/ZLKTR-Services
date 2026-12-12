@@ -38,6 +38,8 @@ python-preference = "only-managed"
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
 cache_dir = ".cache/pytest"
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 
 [tool.ruff]
 line-length = 120

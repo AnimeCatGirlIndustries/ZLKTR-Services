@@ -1,10 +1,19 @@
 # SPDX-License-Identifier: MIT
 import os
 from pathlib import Path
-import shlex
 import subprocess
 
 import pytest
+
+
+@pytest.fixture(scope='module')
+def commands(tmp_path_factory):
+    commands = tmp_path_factory.mktemp('watchdog-bin')
+    for name in ('mount', 'umount', 'mknod', 'watchdog'):
+        target = commands / name
+        target.write_text(f'#!/bin/sh\necho {name} "$@" >> "$TEST_LOG"\n')
+        target.chmod(0o755)
+    return commands
 
 
 @pytest.mark.parametrize('line, fed', [
@@ -19,14 +28,8 @@ import pytest
     ('console=ttymxc0,115200 xzii.watchdog=10', False),
     ('console=ttymxc0,115200 notxzii.watchdog=1', False),
 ])
-def test_watchdog_is_fed_only_where_the_shim_found_it_running(tmp_path, line, fed):
-    commands = tmp_path / 'bin'
-    commands.mkdir()
+def test_watchdog_is_fed_only_where_the_shim_found_it_running(tmp_path, commands, line, fed):
     log = tmp_path / 'log'
-    for name in ('mount', 'umount', 'mknod', 'watchdog'):
-        target = commands / name
-        target.write_text(f'#!/bin/sh\necho {name} "$@" >> {shlex.quote(str(log))}\n')
-        target.chmod(0o755)
     cmdline = tmp_path / 'cmdline'
     cmdline.write_text(line + '\n')
     source = (Path(__file__).resolve().parents[3] / 'stock/watchdog.sh').read_text()
@@ -34,7 +37,7 @@ def test_watchdog_is_fed_only_where_the_shim_found_it_running(tmp_path, line, fe
                      ('/dev/watchdog', str(tmp_path / 'watchdog-device'))]:
         assert old in source
         source = source.replace(old, new)
-    env = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ['PATH'])
+    env = dict(os.environ, TEST_LOG=str(log), PATH=str(commands) + os.pathsep + os.environ['PATH'])
     result = subprocess.run(['sh', '-c', source], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     device = tmp_path / 'watchdog-device'

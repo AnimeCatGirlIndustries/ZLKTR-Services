@@ -4,11 +4,12 @@
 Synthetic raw data for admission and ordering; BCH and the ROM's own reading are covered by the XZ
 emulator, not claimed by these byte tests.
 """
+from copy import deepcopy
 import json
 import struct
 
-from conftest import mtd_answer, tree
-from loaderkit import CONTRACT, G
+from conftest import SMALL_TABLE as TABLE
+from conftest import WRITER_CONTRACT, G, mtd_answer, tree
 import pytest
 
 from xzii_services.delivery import bootloader as delivery
@@ -30,7 +31,12 @@ def cut_block(new, cut):
             'last-page': new[:RAW_BLOCK - RAW_PAGE] + b'\xff' * RAW_PAGE}[cut]
 WRITER, REBOOT = b'synthetic writer bytes', b'synthetic restart bytes'
 # The loader build the packages name: the test contract, published by the fixture below
-RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(CONTRACT).encode())}
+RECORD = {'build_id': 'b1', 'sha256': sha256(json.dumps(WRITER_CONTRACT).encode())}
+
+
+@pytest.fixture
+def contract():
+    return deepcopy(WRITER_CONTRACT)
 
 
 @pytest.fixture(autouse=True)
@@ -80,6 +86,7 @@ def raw_at(data, offset, size):
     return data[offset // PAGE * RAW_PAGE:(offset + size) // PAGE * RAW_PAGE]
 
 
+SLOTS = {'/dev/mtd3ro': b'\xa3', '/dev/mtd4ro': b'\xb4'}
 ENV = b'\xee' * (G.sizes['env'] // PAGE * RAW_PAGE)
 
 
@@ -134,7 +141,7 @@ def package(directory, before, after, copy, operation='install', target='emulato
 STOCK = boot({1: {0: 0xa0, 1: 0xa1, 2: 0xa2}, 2: {0: 0xb0, 1: 0xb1}}, (192, 128))
 NEW_A = boot({1: {0: 0xc0, 1: 0xc1, 2: 0xa2, 3: 0xc3}, 2: {0: 0xb0, 1: 0xb1}}, (256, 128))
 NEW_B = boot({1: {0: 0xa0, 1: 0xa1, 2: 0xa2}, 2: {0: 0xd0, 1: 0xb1, 2: 0xd2}}, (192, 192))
-FCBS = [0x60000, 0x40000, 0x20000, 0]
+FCBS = [3 * ERASE, 2 * ERASE, ERASE, 0]
 
 
 class Unit:
@@ -158,9 +165,9 @@ class Unit:
             return say('Pioneer DJ XDJ-XZ (QEMU xdj-xz)')
         if command.startswith('for f in name'):
             number = command.split('/sys/class/mtd/mtd')[1][0]
-            name, size = {'0': ('boot', G.sizes['boot']), '2': ('env', 0x100000),
-                          '3': ('kernel_a', 0xa00000), '4': ('kernel_b', 0xa00000)}[number]
-            return say('\n'.join([name, 'nand', str(size), str(ERASE), str(PAGE), '64', '0', '0x400']))
+            name, size = {'0': ('boot', G.sizes['boot']), '2': ('env', G.sizes['env']),
+                          '3': ('kernel_a', G.sizes['kernel_a']), '4': ('kernel_b', G.sizes['kernel_b'])}[number]
+            return say('\n'.join([name, 'nand', str(size), str(ERASE), str(PAGE), str(G.raw_page - G.page), '0', '0x400']))
         if command.startswith('awk'):
             return say('tmpfs')
         if command.startswith('df -k'):
@@ -180,19 +187,20 @@ class Unit:
         if command == 'cat /sys/class/mtd/mtd0/ecc_failures /sys/class/mtd/mtd0/corrected_bits':
             return say(f'{self.failures} 0')
         if command.startswith('cat /proc/mtd'):
-            return mtd_answer()
+            return mtd_answer(TABLE, ERASE)
         if command.startswith('cat /sys/firmware/fdt'):
-            return tree()
+            return tree(TABLE)
         if command.startswith('busybox nanddump -n -o'):
             offset, size, device = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1]), words[-1]
-            slots = {'/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE), '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}
-            source = self.boot if device == '/dev/mtd0ro' else self.env if device == '/dev/mtd2ro' else slots[device]
-            return bytes(raw_at(source, offset, size))
+            if device in SLOTS:
+                length = G.sizes['kernel_a' if device == '/dev/mtd3ro' else 'kernel_b']
+                return SLOTS[device] * G.raw(min(size, max(0, length - offset)))
+            return bytes(raw_at(self.boot if device == '/dev/mtd0ro' else self.env, offset, size))
         if command.startswith('busybox nanddump --bb=padbad') and words[-1] != '/dev/mtd0ro':
-            # a whole partition through ECC (the regions a loader write must not change): its data bytes
-            raw_part = {'/dev/mtd2ro': self.env, '/dev/mtd3ro': b'\xa3' * (0xa00000 // PAGE * RAW_PAGE),
-                        '/dev/mtd4ro': b'\xb4' * (0xa00000 // PAGE * RAW_PAGE)}[words[-1]]
-            return data_pages(bytes(raw_part))
+            device = words[-1]
+            if device == '/dev/mtd2ro':
+                return data_pages(self.env)
+            return SLOTS[device] * G.sizes['kernel_a' if device == '/dev/mtd3ro' else 'kernel_b']
         if command.startswith('busybox nanddump --bb=padbad'):
             offset, size = int(words[words.index('-s') + 1]), int(words[words.index('-l') + 1])
             if self.unreadable and offset < self.unreadable[1] and self.unreadable[0] < offset + size:

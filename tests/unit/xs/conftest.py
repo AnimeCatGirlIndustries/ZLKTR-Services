@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
 """Every test of the package runs against a store of its own, never this machine's."""
+import copy
+import os
 from pathlib import Path
 import struct
 import subprocess
 import sys
 
-from loaderkit import make_loader
+from loaderkit import CONTRACT, make_loader
 import pytest
 
-from xzii_services.image import package
+from xzii_services.image import loader, package
 from xzii_services.image import zimage as header
 from xzii_services.util.hashing import sha256
 
@@ -27,6 +29,31 @@ def store(tmp_path, monkeypatch):
 TABLE = {'boot': (0, 0, 0x300000), 'bb1': (1, 0x300000, 0x100000), 'env': (2, 0x400000, 0x100000),
          'kernel_a': (3, 0x500000, 0xa00000), 'kernel_b': (4, 0xf00000, 0xa00000), 'ubi': (5, 0x1900000, 0xe600000),
          'bbt': (6, 0xff00000, 0x100000)}
+
+
+# Byte-level delivery tests keep every block and page, including OOB and marker positions,
+# but use smaller pages. The manifest tests above this layer always use the real contract.
+FULL_NAND = os.environ.get('XS_TEST_FULL_NAND') == '1'
+SCALE = 1 if FULL_NAND else 32
+SMALL_TABLE = {name: (number, offset // SCALE, size // SCALE) for name, (number, offset, size) in TABLE.items()}
+
+
+def writer_contract():
+    contract = copy.deepcopy(CONTRACT)
+    nand = contract['nand']
+    for key in ('page', 'raw_page', 'oob', 'erase'):
+        nand[key] //= SCALE
+    for part in (nand['boot'], nand['env'], *contract['slots'].values()):
+        part['offset'] //= SCALE
+        part['size'] //= SCALE
+    for region in nand['copies']:
+        region['start'] //= SCALE
+        region['size'] //= SCALE
+    return contract
+
+
+WRITER_CONTRACT = writer_contract()
+G = loader.geometry(WRITER_CONTRACT)
 
 
 def fdt(nodes):
