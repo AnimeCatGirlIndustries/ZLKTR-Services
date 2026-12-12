@@ -9,10 +9,11 @@ from pathlib import Path
 
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
+from xzii_services.util.store import build
 
 SCHEMA = 'xz-uboot.contract/1'
 # Where published loader builds are, each in a directory named by its build id (xz-uboot's `xzboot publish`)
-STORE = Path('/Volumes/PMD/build/loader')
+STORE = build() / 'loader'
 REGIONS = ('ram', 'unpack', 'kernel', 'fdt', 'ramdisk', 'scratch', 'fit')
 
 

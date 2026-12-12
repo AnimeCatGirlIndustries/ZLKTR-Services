@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Where the store is, and who is asking.
+"""Where the store and the build store are, and who is asking.
 
 The store is this machine's state: images, the catalog, leases, the journal, kernel builds. It is
 `store/` in the checkout that holds this package (ignored by git), or the directory `XS_STORE` names.
+The build store is where the projects publish what they build, by kind (`loader/`, `kernel/`, `root/`): the directory
+`ZLKTR_BUILD_DIR` names, else `build/` beside this checkout (in the umbrella repository, its `build/`).
 """
 import getpass
 import os
@@ -11,6 +13,7 @@ import time
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 STORE_VARIABLE = 'XS_STORE'
+BUILD_VARIABLE = 'ZLKTR_BUILD_DIR'
 # A session's name, when it has put one in its environment; a person at a shell has none.
 HOLDER_VARIABLE = 'ZLKTR_HOLDER'
 
@@ -20,6 +23,11 @@ def store():
     path = Path(os.environ.get(STORE_VARIABLE) or REPOSITORY / 'store')
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def build():
+    """The build store's directory."""
+    return Path(os.environ.get(BUILD_VARIABLE) or REPOSITORY.parent / 'build')
 
 
 def who():

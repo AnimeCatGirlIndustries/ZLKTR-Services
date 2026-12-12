@@ -342,7 +342,7 @@ def parser():
     packed.add_argument('--out')
     packed.add_argument('--plan', action='store_true', help='validate inputs and print the resolved spec without packaging')
     packed.add_argument('--loader', type=Path, required=True, help='the loader build to package for: its directory '
-                        '(/Volumes/PMD/build/loader/ID, or a build directory for xz-uboot\'s suites)')
+                        '(the build store\'s loader/ID, or a build directory for xz-uboot\'s suites)')
     packed.add_argument('--fdtput', default='fdtput')
     packed.add_argument('--epoch', type=int, default=0, help='reproducible image timestamp')
     packed.set_defaults(action=package_image)

@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""pytest's temporary directories go on the PMD volume beside the other caches, not the internal disk: the loader
-and slot tests build whole-partition fakes, and pytest keeps its last three runs (about 1 GB each). Each checkout
-has a root of its own there: pytest removes older runs from its root as it starts, so two checkouts sharing one
-(several sessions test at once) removed each other's running tests' directories."""
+"""pytest's temporary directories go in the checkout's own .cache/, on whatever drive holds the checkout, not the
+system's temporary directory: the loader and slot tests build whole-partition fakes, and pytest keeps its last three
+runs (about 1 GB each). Each checkout has a root of its own: pytest removes older runs from its root as it starts, so
+two checkouts sharing one (several sessions test at once) removed each other's running tests' directories."""
 import copy
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,11 +11,9 @@ from pathlib import Path
 from loaderkit import CONTRACT, make_loader
 import pytest
 
-CACHES = Path('/Volumes/PMD/.cache')
-if CACHES.is_dir():
-    ROOT = CACHES / 'pytest-tmp' / hashlib.sha256(str(Path(__file__).resolve().parents[1]).encode()).hexdigest()[:12]
-    ROOT.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault('PYTEST_DEBUG_TEMPROOT', str(ROOT))
+ROOT = Path(__file__).resolve().parents[1] / '.cache' / 'pytest-tmp'
+ROOT.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault('PYTEST_DEBUG_TEMPROOT', str(ROOT))
 
 
 @pytest.fixture
