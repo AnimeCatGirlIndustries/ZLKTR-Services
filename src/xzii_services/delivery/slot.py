@@ -24,7 +24,7 @@ from xzii_services.image import loader
 from xzii_services.util import journal, render
 from xzii_services.util.errors import require
 from xzii_services.util.hashing import sha256
-from xzii_services.util.store import run_directory
+from xzii_services.util.store import relative, run_directory
 
 SLOTS = {'a': 'kernel_a', 'b': 'kernel_b'}
 STAGE = '/tmp/xs-slot'
@@ -134,7 +134,7 @@ def write(path, operation, letter=None, say=print):
     (saved / f'{name}-before.raw').write_bytes(current)
     render.write(saved / 'manifest.json', manifest)
     staged = remote.stage(STAGE, {f"block-{step['offset']:x}.raw": g.block(files['after'], step['offset']) for step in review['remaining']})
-    journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
+    journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=relative(saved))
     completed, failure, result = [], None, {}
     try:
         for step in review['remaining']:
@@ -166,5 +166,5 @@ def write(path, operation, letter=None, say=print):
             result['error'] = str(failure)
         render.write(saved / 'result.json', result)
     require(result['complete'] and result['protected_unchanged'], f'final bytes differ: {name}, or a region that must not change')
-    journal.record(f'slot {operation} written', partition=name, after=result['after_sha256'], saved=str(saved))
-    return dict(written=True, partition=name, saved=str(saved), **result)
+    journal.record(f'slot {operation} written', partition=name, after=result['after_sha256'], saved=relative(saved))
+    return dict(written=True, partition=name, saved=relative(saved), **result)

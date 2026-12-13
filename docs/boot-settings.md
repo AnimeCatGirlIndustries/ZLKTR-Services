@@ -10,7 +10,7 @@ At power-on it asks DHCP and fetches `xdj/boot.itb` by TFTP: whatever `xs serve`
 the FIT chosen with `xs select NAME`, from the next power-on. With nothing served, or no network, it boots
 kernel_b, then kernel_a, from NAND ([kernel slots](packaging.md#kernel-slots)). How the network supplies
 the rest: [network.md](network.md). What the loader does on each failure: xz-uboot's
-[secondary delivery](../../xz-uboot/docs/secondary-trial.md).
+secondary delivery (its `docs/secondary-trial.md`).
 
 No setting on the controller chooses any of this: the modern loader keeps no saved environment.
 

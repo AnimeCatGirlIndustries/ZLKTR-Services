@@ -37,7 +37,7 @@ the image, the clock, what was left out, each core's buffer counts), then one li
 event with the trace's own clock in seconds and microseconds. A kernel log is saved beside
 a `take`. Addresses of the unit are replaced before a capture is written on the host.
 A sitting's captures are kept outside the repository, never committed, with who ran it, on what image and where the
-findings are written; the tool writes them first to `.tmp/` here.
+findings are written; the tool writes them to the directory `--out` names.
 
 ## Measured on the controller
 

@@ -12,8 +12,8 @@ from xzii_services.util.hashing import sha256
 from xzii_services.util.store import build
 
 SCHEMA = 'xz-uboot.contract/1'
-# Where published loader builds are, each in a directory named by its build id (xz-uboot's `xzboot publish`)
-STORE = build() / 'loader'
+# Published loader builds are in the build store's loader/, each in a directory named by its build id (xz-uboot's
+# `xzboot publish`)
 REGIONS = ('ram', 'unpack', 'kernel', 'fdt', 'ramdisk', 'scratch', 'fit')
 
 
@@ -95,8 +95,9 @@ def of(record):
     be exactly that one."""
     require(isinstance(record, dict) and isinstance(record.get('build_id'), str) and '/' not in record['build_id'],
             'the package names no loader build it was made with')
-    directory = STORE / record['build_id']
-    require(directory.is_dir(), f'loader build {record["build_id"]} is not published in {STORE}')
+    store = build() / 'loader'
+    directory = store / record['build_id']
+    require(directory.is_dir(), f'loader build {record["build_id"]} is not published in {store}')
     contract = read(directory)
     require(sha256((directory / 'contract.json').read_bytes()) == record.get('sha256'),
             f'the package was made with another contract than loader build {record["build_id"]}\'s')

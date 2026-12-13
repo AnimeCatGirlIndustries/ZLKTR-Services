@@ -22,7 +22,7 @@ from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
 from xzii_services.util.render import shell
-from xzii_services.util.store import run_directory
+from xzii_services.util.store import relative, run_directory
 
 STAGE = '/tmp/xs-loader'
 
@@ -121,7 +121,7 @@ def write(path, operation, say=print):
     # repeat (copy 1's FCBs: redirected, then returned), so a staged block is named by its step.
     first = review['done']
     staged = remote.stage(STAGE, {f'step-{number}.raw': image.content(g, step, files) for number, step in enumerate(steps[first:], first)})
-    journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=str(saved))
+    journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=relative(saved))
     images = image.states(g, files, steps)
     completed, copy_checked, other_checked, failure, result = [], False, False, None, {}
     try:
@@ -171,8 +171,8 @@ def write(path, operation, say=print):
         render.write(saved / 'result.json', result)
     require(result['complete'] and result['protected_unchanged'], 'final NAND bytes differ: the boot partition, or a region that must not change')
     say(f'Loader copy {copy} and FCBs verified; the other copy, the remaining boot bytes, the environment and both kernel slots are byte-identical.')
-    journal.record(f'loader {operation} written', copy=copy, after=result['after_sha256'], saved=str(saved))
-    return dict(installed=True, copy=copy, saved=str(saved), selector_changed=False, **result)
+    journal.record(f'loader {operation} written', copy=copy, after=result['after_sha256'], saved=relative(saved))
+    return dict(installed=True, copy=copy, saved=relative(saved), selector_changed=False, **result)
 
 
 def arm(path, *, mode='secondary'):

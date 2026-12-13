@@ -38,7 +38,7 @@ from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
 from xzii_services.util.render import shell
-from xzii_services.util.store import run_directory
+from xzii_services.util.store import relative, run_directory
 
 KIND = 'system-volume'
 STAGE = '/tmp/xs-flashroot'
@@ -202,7 +202,7 @@ def plan(entry):
     if not any('mtd-utils' in problem for problem in problems):
         table = ubi_table(unit.run(shell(tools()['nanddump'], '--bb=skipbad', '-q', found.device), timeout=1800), found.erase)
     return dict(partition=found.label, device=found.device, offset=found.offset, bytes=found.size, erase=found.erase,
-                bad_blocks=found.bad, image=str(entry), image_bytes=len(data), image_sha256=digest,
+                bad_blocks=found.bad, image=relative(entry), image_bytes=len(data), image_sha256=digest,
                 volumes=layout['volumes'], found_volumes=table and table['volumes'],
                 operation=None if any('mtd-utils' in problem for problem in problems) else operation(layout, table),
                 ready=not problems, blockers=problems)
@@ -419,7 +419,7 @@ def restore_volume(directory, say, plan=False):
     use = tools()
     if plan:
         others = [v['name'] for v in record['volumes'] if v['name'] != 'system']
-        return dict(kind='volume', partition=found.label, device=found.device, save=str(directory), saved_sha256=digest,
+        return dict(kind='volume', partition=found.label, device=found.device, save=relative(directory), saved_sha256=digest,
                     volumes=record['volume_bytes'], writes='the system volume alone',
                     keeps=f'{", ".join(others)} as they are now, proved unchanged by this restore')
     volumes = [(v['name'], v['bytes']) for v in record['volumes']]
@@ -470,7 +470,7 @@ def restore_partition(directory, say, plan=False):
             'its bad blocks have changed since it was saved, and this restore would put blocks in the wrong places')
     use = writer_tools()
     if plan:
-        return dict(kind='partition', partition=found.label, device=found.device, save=str(directory), before_sha256=digest,
+        return dict(kind='partition', partition=found.label, device=found.device, save=relative(directory), before_sha256=digest,
                     bad_blocks=found.bad)
     journal.record('flashroot restore', device=found.device, before=digest)
     write_partition(found, use, data, digest, say)
@@ -513,7 +513,7 @@ def snapshot_span(directory, found, bad):
     require(not lost, f'blocks {lost} of {found.device} have gone bad since the snapshot, which holds data for them: '
             'there is nowhere to put it')
     good = b''.join(span[block * erase:(block + 1) * erase] for block in range(found.size // erase) if block not in bad)
-    return good, dict(snapshot=str(directory), snapshot_started=meta.get('started'), bad_then=then, bad_now=bad)
+    return good, dict(snapshot=relative(directory), snapshot_started=meta.get('started'), bad_then=then, bad_now=bad)
 
 
 def restore_snapshot(directory, say, plan=False):
@@ -537,7 +537,7 @@ def restore_snapshot(directory, say, plan=False):
     try:
         say('1. the partition as it is, saved before anything is written')
         result['before_sha256'] = save(out / 'before.bin', use['nanddump'], found, say)
-        journal.record('flashroot snapshot restore', device=found.device, snapshot=str(directory), before=result['before_sha256'])
+        journal.record('flashroot snapshot restore', device=found.device, snapshot=relative(directory), before=result['before_sha256'])
         write_partition(found, use, data, digest, say, first=2)
         result['passed'] = True
         journal.record('flashroot snapshot restored', device=found.device, written=digest)

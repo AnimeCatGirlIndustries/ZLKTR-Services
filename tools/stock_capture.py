@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 """Take bus captures from the stock 3.0 capture image on the unit (the observation kernel's hooks), one file a step.
 
-    uv run tools/stock_capture.py status
-    uv run tools/stock_capture.py take start --whole     # what the buffer holds since the early step
-    uv run tools/stock_capture.py take LABEL --seconds 10 [--note 'what was done']
-    uv run tools/stock_capture.py stream LABEL --seconds 60 [--note '...']   # as it happens, for a run that ends in a power-down
+    uv run tools/stock_capture.py --out DIR status
+    uv run tools/stock_capture.py --out DIR take start --whole     # what the buffer holds since the early step
+    uv run tools/stock_capture.py --out DIR take LABEL --seconds 10 [--note 'what was done']
+    uv run tools/stock_capture.py --out DIR stream LABEL --seconds 60 [--note '...']   # as it happens, for a run that ends in a power-down
 
 Everything on the unit is in RAM (/dev/shm/capture); nothing touches flash. A capture is the kernel's trace text:
 one line an event, bytes in hexadecimal as the driver handed them to the SPI core (before the controller's
@@ -26,7 +26,6 @@ import sys
 import time
 
 from xzii_services import unit
-from xzii_services.util.store import REPOSITORY
 
 
 def emulated_ssh(port):
@@ -118,7 +117,7 @@ def main():
     parser.add_argument('--drained', action='store_true', help='take the start capture the image drained to its RAM disk by itself')
     parser.add_argument('--seconds', type=float, default=10)
     parser.add_argument('--note', default='')
-    parser.add_argument('--out', type=Path, default=REPOSITORY / '.tmp' / f'stock-capture-{time.strftime("%Y%m%d")}')
+    parser.add_argument('--out', type=Path, required=True, help='the directory the captures are written to')
     parser.add_argument('--emulated', type=int, metavar='PORT', help='an emulated machine of this host instead of the unit')
     args = parser.parse_args()
     # the image's SSH server makes its host key at the first connection: a long wait for the banner

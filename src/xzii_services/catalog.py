@@ -36,7 +36,7 @@ from xzii_services.image import payload
 from xzii_services.util import journal, render
 from xzii_services.util.errors import Refused, require
 from xzii_services.util.hashing import sha256
-from xzii_services.util.store import store, who
+from xzii_services.util.store import relative, store, who
 
 FILE = 'catalog.json'
 IMAGE = 'boot.img'
@@ -286,5 +286,5 @@ def export(directory):
     manifest = dict(schema=1, kind='tftp-tree', names=names, catalog_sha256=None if written is None else sha256(written))
     directory.mkdir(parents=True, exist_ok=True)
     render.write(directory / 'manifest.json', manifest)
-    journal.record('export tftp', directory=str(directory), names={boot: entry['image'] for boot, entry in names.items()})
+    journal.record('export tftp', directory=relative(directory), names={boot: entry['image'] for boot, entry in names.items()})
     return manifest

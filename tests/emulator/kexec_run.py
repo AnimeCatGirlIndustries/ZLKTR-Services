@@ -3,7 +3,7 @@
 """The kexec regression on an emulated controller, run from here: start a machine on a utility kernel and root,
 load each image given in turn through the production `xs load` path (load.py), and stop the machine.
 
-    uv run tests/emulator/kexec_run.py --kernel DIR --initrd ROOT --out RESULT IMAGE...
+    uv run tests/emulator/kexec_run.py --emulator TAG --kernel DIR --initrd ROOT --out RESULT IMAGE...
 
 DIR is a kernel store entry's utility variant (zImage and imx6q-xdj-xz-emu.dtb), ROOT a utility root's
 initramfs, each IMAGE a recovery FIT or package. The first load starts from the utility image; each later one from the recovery image the
@@ -28,11 +28,20 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import load  # noqa: E402
 
+from xzii_services.util.store import build  # noqa: E402
+
 CHECKOUT = Path(__file__).resolve().parents[2]
 ADDRESS = bytes.fromhex('020000000001')
-# the emulator's command from its checkout beside this one (ZLKTR_EMU: another checkout); its starts need this
-# checkout's directory in ZLKTR_SERVICES_DIR
-ZLKTR_EMU = Path(os.environ.get('ZLKTR_EMU') or CHECKOUT.parent / 'xz-emu') / '.venv/bin/zlktr-emu'
+
+
+def emulator(tag):
+    """The emulator's command: a tagged entry of the build store's emulator/ (--emulator TAG), or the executable
+    ZLKTR_EMU names; never a checkout's. Its starts get this checkout's directory in ZLKTR_SERVICES_DIR."""
+    if tag:
+        return build() / 'emulator' / tag / '.venv' / 'bin' / 'zlktr-emu'
+    if os.environ.get('ZLKTR_EMU'):
+        return Path(os.environ['ZLKTR_EMU'])
+    raise SystemExit('name the emulator: --emulator TAG (the build store\'s emulator/TAG) or ZLKTR_EMU (its executable)')
 BOOT_SECONDS = 300
 
 
@@ -60,6 +69,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--wait', type=int, default=600, help='seconds to wait for a place on the emulator')
     parser.add_argument('--nand', type=Path, help='a NAND chip\'s cells to run on (written as the machine runs: give a copy)')
+    parser.add_argument('--emulator', metavar='TAG', help="the build store's emulator/TAG (else ZLKTR_EMU, its executable)")
     parser.add_argument('images', nargs='+', type=Path)
     args = parser.parse_args()
     # a short path: the emulator's socket paths are limited to 80 bytes
@@ -70,19 +80,19 @@ def main():
         tree = run / 'tree.dtb'
         tree.write_bytes(load.kexec.with_address((args.kernel / 'imx6q-xdj-xz-emu.dtb').read_bytes(), ADDRESS))
         with open(run / 'emu.log', 'w') as log:
-            emulator = subprocess.Popen([str(ZLKTR_EMU), 'direct', '--run', str(run / 'run'), '--wait', str(args.wait),
+            machine = subprocess.Popen([str(emulator(args.emulator)), 'direct', '--run', str(run / 'run'), '--wait', str(args.wait),
                                          '--kernel', str(args.kernel / 'zImage'), '--dtb', str(tree),
                                          '--initrd', str(args.initrd)] + (['--nand', str(args.nand)] if args.nand else []),
                                         stdout=log, stderr=subprocess.STDOUT, env=os.environ | {'ZLKTR_SERVICES_DIR': str(CHECKOUT)})
         try:
-            port = up(run, emulator)
+            port = up(run, machine)
             results = load.loads(port, args.images)
         finally:
-            emulator.send_signal(signal.SIGTERM)
+            machine.send_signal(signal.SIGTERM)
             try:
-                emulator.wait(timeout=60)
+                machine.wait(timeout=60)
             except subprocess.TimeoutExpired:
-                emulator.kill()
+                machine.kill()
             # the machine's console beside the result, kept whichever way the run ended
             if (run / 'run' / 'console.log').is_file():
                 shutil.copy(run / 'run' / 'console.log', args.out.with_name(args.out.name + '.console.log'))

@@ -52,8 +52,10 @@ held by another.
 
 ### The store and the journal
 
-The store is this computer's state: `store/` in the checkout, or the directory named by `XS_STORE`
-(`src/xzii_services/util/store.py`). It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
+The store is this computer's state: the directory `XS_STORE` names, one a machine, so every `xs` on it shares one
+set of leases; unset, `xs` refuses (`src/xzii_services/util/store.py`). The build store is the directory
+`ZLKTR_BUILD_DIR` names. Records written by a run name a path inside either by its place there (`store:...`,
+`build:...`), never by where the directory is. It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
 leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
 `flashroot/`). It is never committed.
 

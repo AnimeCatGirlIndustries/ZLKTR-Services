@@ -28,7 +28,7 @@ from xzii_services.util import journal
 from xzii_services.util.errors import Refused
 from xzii_services.util.hashing import sha256
 from xzii_services.util.render import shell
-from xzii_services.util.store import store
+from xzii_services.util.store import relative, store
 
 SIZE = 0x20000
 PARTITION = 'env'
@@ -149,7 +149,7 @@ def write(block, say=print):
         raise Refused(short)
     staged = remote.stage(STAGE, {'env.bin': block})
     say(f'2. the new block is in the controller\'s RAM, checked; the erase is {eraser}')
-    journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=str(kept), eraser=eraser)
+    journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=relative(kept), eraser=eraser)
     unit.run(shell(eraser, '-q', target, 0, 1), timeout=60)
     say('3. erased the environment\'s block')
     unit.run(shell('nandwrite', '-p', target, staged['env.bin']), timeout=60)
@@ -157,7 +157,7 @@ def write(block, say=print):
     after = read()
     unit.run(shell('rm', '-rf', STAGE), check=False)
     if after != block:
-        journal.record('bootenv write FAILED', read_back=sha256(after), saved=str(kept))
+        journal.record('bootenv write FAILED', read_back=sha256(after), saved=relative(kept))
         raise Refused('the environment does NOT read back as written. Do not power the controller off. '
                       f'Write the saved block back: xs bootenv write --file {kept}')
     journal.record('bootenv written', after=sha256(block))

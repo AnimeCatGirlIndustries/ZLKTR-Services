@@ -441,8 +441,7 @@ def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
 def test_a_loader_that_fetches_another_boot_file_is_refused(tmp_path, controller, published, loader_build, contract):
     contract['build_id'] = 'b9'
     contract['boot']['file'] = contract['boot']['order'][0]['file'] = 'xdj/other.itb'
-    from xzii_services.image import loader
-    built = loader_build(loader.STORE / 'b9', contract)
+    built = loader_build(stores.build() / 'loader' / 'b9', contract)
     record = {'build_id': 'b9', 'sha256': json.loads((built / 'manifest.json').read_text())['contract']['sha256']}
     path = package(tmp_path / 'b', STOCK, NEW_B, 2, change=lambda m: m.update(contract=record))
     controller(STOCK)

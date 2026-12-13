@@ -13,9 +13,9 @@ roots and the deck program from zlktr-xz, the loaders from xz-uboot) and call th
 | Repository | this checkout, branch `main`, no worktrees; origin is GitHub (ZLKTR-Services) | `git rev-parse --show-toplevel --abbrev-ref HEAD` |
 | Python | uv only: `uv run`, `uv sync`, `uv add` | `pyproject.toml` |
 | The command | `xs`, installed as `.venv/bin/xs`; source in `src/xzii_services` | `uv run xs --help` |
-| The store | `store/` in the checkout (ignored) | `ls store` |
+| The store | the directory `XS_STORE` names, one a machine (xs refuses to run without it) | `ls "$XS_STORE"` |
 | Caches | uv and zig: machine-wide, set in the environment; pytest and its temporary runs: `.cache/` in the checkout (`tests/conftest.py`) | `uv cache dir` |
-| The build store | where the projects publish builds (`loader/`, `kernel/`, `root/`): `ZLKTR_BUILD_DIR`, else `build/` beside the checkout | `ls "${ZLKTR_BUILD_DIR:-../build}"` |
+| The build store | where the projects publish builds (`loader/`, `kernel/`, `root/`, `emulator/`): the directory `ZLKTR_BUILD_DIR` names (xs refuses to run without it) | `ls "$ZLKTR_BUILD_DIR"` |
 | Tests | `uv run pytest -q` and `uv run ruff check` | run them |
 | The TFTP server | `xs serve` on UDP 69, in a Ghostty window outside zellij ([docs/network.md](docs/network.md#the-tftp-server)) | `lsof -nP -iUDP:69` |
 
