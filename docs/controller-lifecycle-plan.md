@@ -16,12 +16,13 @@ Read `AGENTS.md`, this plan, then the relevant findings in the
 for this branch's newer base. Do not run its archived reproduction against current fixtures and treat a
 fixture/import failure as a production regression.
 
-The live checkout remains on main. Resume from the branch saved in the live repository, in a fresh clone
-of it (`LIVE` is the live checkout, `CLONE` a new directory of your choosing):
+Development continues in the ZLKTR umbrella repository, where this project is the `xzii-services`
+submodule. Resume there, from `main` (P1 is on it), on a new branch for the next package (`LIVE` is the
+live checkout whose `xs` holds the leases):
 
 ```sh
-git clone --no-hardlinks --branch refactor/controller-lifecycle "$LIVE" "$CLONE"
-cd "$CLONE"
+cd xzii-services          # inside the ZLKTR checkout
+git switch main && git pull --ff-only && git switch -c refactor/controller-lifecycle-p2
 export ZLKTR_HOLDER=controller-lifecycle
 uv sync
 git status --short
@@ -31,7 +32,7 @@ uv run pytest -q
 uv run ruff check
 ```
 
-Choose a directory that does not exist yet; preserve any earlier clone's work. Fetch/reconcile
+Preserve any work already on the umbrella's checkout of this project. Fetch/reconcile
 new main commits before implementation, and update this plan's status rather than redoing completed
 work. Changes in sibling repositories must be read again before assuming an interface is unchanged.
 
@@ -251,13 +252,14 @@ artifact hashes. Do not reset main or replace another session's work to make the
 
 | Item | Status |
 |---|---|
-| Branch / implementation base | `refactor/controller-lifecycle` / `5cfd7d8` |
-| Completed in this handoff | Plan, baseline audit, portable evidence files, source reconciliation |
-| P1 | Done: `catalog.py`, `delivery/tftp/server.py`, `image/payload.py`, `cli.py` (image add, list, load), their tests and docs |
-| P1 validation | `uv run pytest -q`: 406 passed; `uv run ruff check`: passed. The request path is tested with a TFTP client on localhost against the server `xs serve` runs. The catalog inspects an image's bytes whenever it gives it out, so the live catalog's entries needed no rewrite: all 60 were intact and passed inspection when this landed. No emulator or physical qualification: `xs export-tftp`'s tree, which the emulator suites boot from, is unchanged in form |
-| Next concrete task | P2: loader memory overlap and partition agreement in `image/loader.py`; manifest schema and path confinement; UBIFS and initramfs validation |
+| Branch | `refactor/controller-lifecycle`, landed on `main` at `0a618dc` (2026-12-12) and pushed to origin; the plan was written on `5cfd7d8` |
+| Completed | Plan, baseline audit, portable evidence files, source reconciliation; P1 |
+| P1 | Done: `catalog.py`, `delivery/tftp/server.py`, `image/payload.py`, `cli.py` (image add, list, load), their tests and docs. Every input form of `xs image add` is inspected; select, the TFTP server, `export-tftp` and `xs load NAME` take an image's bytes in one read, check them against the entry and inspect them again. Entries record no inspection that is relied on: one an older `xs` added is given out on the same terms (`xs list`: `not recorded`), so the live catalog was never rewritten |
+| P1 validation | `uv run pytest -q`: 406 passed; `uv run ruff check`: passed; the request path tested with a TFTP client on localhost against the server `xs serve` runs. After landing: the live `xs serve` restarted itself on it, and a localhost request for `xdj/boot.itb` with nothing selected was answered "not found". Reviewed in a clean clone by the xzii-services session (406 passed). xz-uboot's full loader campaign passed on `0a618dc` (loader `97c90f7b`, kernel `bb0d9356`; rollout from the unit's snapshot 1/1, utility 1, diagnostic 20, release 2, release-ab 2, recovery 24, recovery-ab 10; recorded in ZLKTR-UBoot `2ebb0841`). No physical trial |
+| Live catalog at landing | 66 images, none selected. 6 pass inspection; 60 are refused (`payload needs one zlktr.image identity`): they were packaged before `3a16354` renamed the identity word from `xzii.image=`, which `xs load` and `xs image inspect` already refused. Using one again means packaging its inputs again |
+| Next concrete task | P2: loader memory overlap and partition agreement in `image/loader.py`; manifest schema and path confinement; UBIFS and initramfs validation. P1 leaves for P2 a package directory published whole (F12), and for P3 the release manifest the kept package manifest becomes part of |
 | P2–P7 | Pending |
-| Hardware / emulator trials | None |
+| Open decisions | None |
 
 After each implementation commit, update this table with the completed package/slice, commit, test
 commands/results, exact qualification artifacts, remaining issue and next executable step. Record
