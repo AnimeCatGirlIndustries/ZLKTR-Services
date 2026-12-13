@@ -37,10 +37,11 @@ No recorded check and no emulator result is asked for: admission is about the by
 The entry records the image's length and SHA-256, and what inspection found: its target, profile and
 image identity. The bytes stored are the ones inspected, written read-only. `xs select`, the TFTP server,
 `xs export-tftp` and `xs load NAME` each take an image's bytes from the catalog in one read, checked
-against the entry, and use those bytes: a file changed or gone since it was added is refused
-(`... is not the file that was added`, `... has no file in the store`), and nothing done to the store
-while a transfer runs changes what it sends. An entry that records no inspection (one an older `xs`
-added) is refused the same way: remove it and add it again.
+against the entry and inspected again, and use those bytes: a file changed or gone since it was added is
+refused (`... is not the file that was added`, `... has no file in the store`), as is one that does not
+pass today's inspection (`... does not pass inspection: why`), and nothing done to the store while a
+transfer runs changes what it sends. An image an older `xs` added has no inspection in its entry
+(`xs list` shows `not recorded`); it is given out on the same terms.
 
 When the selected image is refused at a request, the server answers with a TFTP access violation and
 records `error: refused: ...` in the journal. The boot loader does not retry that answer (it retries

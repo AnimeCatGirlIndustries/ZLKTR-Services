@@ -254,7 +254,7 @@ artifact hashes. Do not reset main or replace another session's work to make the
 | Branch / implementation base | `refactor/controller-lifecycle` / `5cfd7d8` |
 | Completed in this handoff | Plan, baseline audit, portable evidence files, source reconciliation |
 | P1 | Done: `catalog.py`, `delivery/tftp/server.py`, `image/payload.py`, `cli.py` (image add, list, load), their tests and docs |
-| P1 validation | `uv run pytest -q`: 404 passed; `uv run ruff check`: passed. The request path is tested with a TFTP client on localhost against the server `xs serve` runs. The live catalog's entries were inspected again and given their inspection record when this landed. No emulator or physical qualification: `xs export-tftp`'s tree, which the emulator suites boot from, is unchanged in form |
+| P1 validation | `uv run pytest -q`: 406 passed; `uv run ruff check`: passed. The request path is tested with a TFTP client on localhost against the server `xs serve` runs. The catalog inspects an image's bytes whenever it gives it out, so the live catalog's entries needed no rewrite: all 60 were intact and passed inspection when this landed. No emulator or physical qualification: `xs export-tftp`'s tree, which the emulator suites boot from, is unchanged in form |
 | Next concrete task | P2: loader memory overlap and partition agreement in `image/loader.py`; manifest schema and path confinement; UBIFS and initramfs validation |
 | P2–P7 | Pending |
 | Hardware / emulator trials | None |

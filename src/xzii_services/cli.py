@@ -124,7 +124,9 @@ def list_images(args):
     for name, entry in sorted(held['images'].items()):
         mark = '*' if name in held['selected'].values() else ' '
         checks = f'{len(entry["checks"])} check(s)' if entry['checks'] else 'UNCHECKED'
-        print(f'{mark} {name}  {entry["target"]} {entry["profile"]}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  '
+        # an image an older xs added records no inspection; its bytes are inspected when it is given out
+        kind = f'{entry["target"]} {entry["profile"]}' if 'target' in entry else 'not recorded'
+        print(f'{mark} {name}  {kind}  {entry["bytes"]} bytes  {entry["sha256"][:12]}  '
               f'{entry["added"][:16]}  {checks}  {entry["origin"] or ""}'.rstrip())
     print(f'{catalog.BOOT}: {held["selected"].get(catalog.BOOT) or "nothing"} (the boot loader asks for it)')
     return 0
@@ -181,7 +183,7 @@ def serve(args):
 def load(args):
     """A kexec trial: nothing persistent changes and a power cycle undoes it."""
     if args.name in catalog.read()['images']:
-        image = payload.inspect(catalog.fetch(args.name))
+        image = catalog.fetch(args.name)
     else:
         path = Path(args.name)
         if not path.exists():

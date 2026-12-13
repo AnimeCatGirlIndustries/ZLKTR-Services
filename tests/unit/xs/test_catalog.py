@@ -101,15 +101,32 @@ def test_a_file_changed_since_it_was_added_is_not_selected(fits, store):
     assert catalog.read()['selected'] == {}
 
 
-def test_an_image_an_older_xs_added_is_not_given_out(fits, store):
-    """An entry that does not say what inspection found was never inspected."""
+def test_an_image_an_older_xs_added_is_inspected_when_it_is_given_out(fits, store):
+    """An entry that records no inspection is given out once its bytes pass inspection, and listed as such."""
     xs('image', 'add', 'one', str(fits()))
     held = catalog.read()
     for key in ('target', 'profile', 'image_id', 'manifest_sha256'):
         del held['images']['one'][key]
     (store / 'catalog.json').write_text(json.dumps(held))
-    refused = xs('select', 'one')
-    assert refused.returncode == 1 and 'did not inspect it' in refused.stderr
+    assert xs('select', 'one').returncode == 0
+    assert catalog.selected() == ('one', (fits() / 'boot.itb').read_bytes())
+    assert xs('list').stdout.splitlines()[0].startswith('* one  not recorded  ')
+
+
+def test_an_image_that_no_longer_passes_inspection_is_not_given_out(fits, store):
+    """The catalog's record matches the file, but the file is not an image inspection admits (one an older xs
+    took, or one a later rule refuses): it is neither selected, fetched, exported nor loaded."""
+    xs('image', 'add', 'one', str(fits()))
+    junk = FIT + b'just text, no tree'
+    tamper(store / 'images' / 'one' / 'boot.img', junk)
+    held = catalog.read()
+    held['images']['one'] |= {'bytes': len(junk), 'sha256': sha256(junk)}
+    (store / 'catalog.json').write_text(json.dumps(held))
+    for words in (('select', 'one'), ('load', 'one', '--plan')):
+        refused = xs(*words)
+        assert refused.returncode == 1 and 'one does not pass inspection' in refused.stderr
+    with pytest.raises(Refused, match='does not pass inspection'):
+        catalog.fetch('one')
 
 
 def test_rename_and_remove(fits, store):
@@ -147,7 +164,7 @@ def test_what_a_dead_command_left_is_cleared(fits, store):
     assert xs('image', 'rename', 'one', 'two').returncode == 0
     assert sorted(path.name for path in (store / 'images').iterdir()) == ['two']
     assert sorted(path.name for path in (store / 'images' / 'two').iterdir()) == ['boot.img', 'manifest.json']
-    assert catalog.fetch('two') == (fits() / 'boot.itb').read_bytes()
+    assert catalog.fetch('two').data == (fits() / 'boot.itb').read_bytes()
 
 
 def test_the_tftp_tree_is_what_the_server_gives(fits, tmp_path, store):
@@ -224,7 +241,7 @@ def test_the_selection_is_read_whole_while_it_is_renamed_and_replaced(fits):
 
 def test_fetch_gives_the_bytes_that_were_added_or_refuses(fits, store):
     catalog.add('one', fits())
-    assert catalog.fetch('one') == (fits() / 'boot.itb').read_bytes()
+    assert catalog.fetch('one').data == (fits() / 'boot.itb').read_bytes()
     with pytest.raises(Refused, match='not in the catalog'):
         catalog.fetch('two')
     tamper(store / 'images' / 'one' / 'boot.img', (fits('b') / 'boot.itb').read_bytes())      # a good image, but another

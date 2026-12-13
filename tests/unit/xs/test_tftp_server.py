@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The TFTP server against a client on localhost: the protocol over bytes a test gives it, then the catalog's
 selection as `xs serve` serves it."""
+import json
 import socket
 import struct
 import threading
@@ -169,6 +170,19 @@ def test_a_file_changed_after_it_was_selected_is_not_served(selecting, store):
         assert refused['error'].startswith('refused: a ') and why in refused['error']
     replace(stored, images['a']) if stored.exists() else stored.write_bytes(images['a'])
     assert fetch(port, BOOT) == images['a']
+
+
+def test_a_selected_image_that_does_not_pass_inspection_is_not_served(selecting, store):
+    """Its record matches its file, but the file is no image inspection admits: refused at the request."""
+    port, records, _ = selecting
+    junk = b'\xd0\x0d\xfe\xedjust text, no tree'
+    replace(store / 'images' / 'a' / 'boot.img', junk)
+    held = catalog.read()
+    held['images']['a'] |= {'bytes': len(junk), 'sha256': sha256(junk)}
+    (store / 'catalog.json').write_text(json.dumps(held))
+    with pytest.raises(RuntimeError, match='Access violation'):
+        fetch(port, BOOT)
+    assert 'a does not pass inspection' in recorded(records, BOOT)['error']
 
 
 def test_a_transfer_under_way_sends_what_it_started_with(selecting, store):

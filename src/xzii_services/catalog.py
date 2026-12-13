@@ -11,8 +11,9 @@ have passed) and, for the name the boot loader asks the server for, the image se
 
 Only what `payload.read` admits is added, whichever form it is given in (a boot file, a package directory,
 its manifest), and the bytes stored are the bytes that were inspected. Whatever takes an image out again
-(the TFTP server, `export`, `xs load`) is given its bytes by `fetch` or `selected`, which read the file
-once and refuse it unless it is the one that was added: what was checked is what is used.
+(the TFTP server, `export`, `xs load`) is given it by `fetch` or `selected`, which read the file once,
+refuse it unless it is the one that was added, and inspect those bytes again: what was checked is what is
+used, and nothing today's inspection refuses is given out, whichever `xs` added it.
 
 `select` puts an image under the boot name: one edit of the catalog. The TFTP server asks at each request,
 so nothing is restarted.
@@ -113,9 +114,9 @@ def _publish(stage, directory):
     os.rename(stage, directory)
 
 
-def _bytes(name, entry):
-    """The bytes of an image, read once; refused unless they are the ones that were added. The caller holds the lock."""
-    require('image_id' in entry, f'{name} was added by an xs that did not inspect it: remove it and add it again')
+def _image(name, entry):
+    """The payload of an image, its file read once; refused unless it is the one that was added and passes
+    inspection. The caller holds the lock."""
     try:
         data = image_path(name).read_bytes()
     except FileNotFoundError:
@@ -124,7 +125,10 @@ def _bytes(name, entry):
         raise Refused(f'the file of {name} cannot be read: {failure.strerror}') from failure
     require(len(data) == entry['bytes'] and sha256(data) == entry['sha256'],
             f'{name} is not the file that was added: its length or SHA-256 differs from the catalog')
-    return data
+    try:
+        return payload.inspect(data)
+    except ValueError as refusal:
+        raise Refused(f'{name} does not pass inspection: {refusal}') from refusal
 
 
 def add(name, source, origin=None, checks=()):
@@ -205,25 +209,25 @@ def check(name, what):
 
 
 def fetch(name):
-    """The bytes of an image in the catalog; refused unless its file is the one that was added."""
+    """The payload of an image in the catalog; refused unless its file is the one that was added and passes inspection."""
     with _lock(fcntl.LOCK_SH):
         entry = read()['images'].get(name)
         if entry is None:
             raise Refused(f'{name} is not in the catalog')
-        return _bytes(name, entry)
+        return _image(name, entry)
 
 
 def select(name):
     """Make an image the one served as BOOT, from the next request. Returns (BOOT, the image selected before).
 
-    Refused when the file is not the one that was added.
+    Refused when the file is not the one that was added, or does not pass inspection.
     """
     with _lock(fcntl.LOCK_EX):
         catalog = read()
         entry = catalog['images'].get(name)
         if entry is None:
             raise Refused(f'{name} is not in the catalog')
-        _bytes(name, entry)
+        _image(name, entry)
         before = catalog['selected'].get(BOOT)
         catalog['selected'][BOOT] = name
         _write(catalog)
@@ -243,27 +247,28 @@ def clear():
 
 
 def _selected(catalog):
-    """(name, entry, bytes) of the image `catalog` selects for the boot name, or None when it selects none;
-    refused unless its file is the one that was added. The caller holds the lock."""
+    """(name, entry, payload) of the image `catalog` selects for the boot name, or None when it selects none;
+    refused unless its file is the one that was added and passes inspection. The caller holds the lock."""
     name = catalog['selected'].get(BOOT)
     if name is None:
         return None
     entry = catalog['images'].get(name)
     require(entry is not None, f'{name} is selected and not in the catalog')
-    return name, entry, _bytes(name, entry)
+    return name, entry, _image(name, entry)
 
 
 def selected():
     """(name, bytes) of the image selected for the boot name, or None when none is; refused unless its file
-    is the one that was added."""
+    is the one that was added and passes inspection."""
     with _lock(fcntl.LOCK_SH):
         chosen = _selected(read())
-    return chosen and (chosen[0], chosen[2])
+    return chosen and (chosen[0], chosen[2].data)
 
 
 def export(directory):
     """Write the selected image into a new directory under the boot name, as `xs serve` gives it, with
-    manifest.json saying what it is. Refused when the image's file is not the one that was added."""
+    manifest.json saying what it is. Refused when the image's file is not the one that was added, or does not pass
+    inspection."""
     directory = Path(directory)
     if directory.exists() and any(directory.iterdir()):
         raise Refused(f'{directory} is not empty')
@@ -273,11 +278,11 @@ def export(directory):
         chosen = _selected(read())
     names = {}
     if chosen:
-        name, entry, data = chosen
+        name, entry, image = chosen
         target = directory / BOOT
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        names[BOOT] = dict(image=name, image_id=entry['image_id'], bytes=entry['bytes'], sha256=entry['sha256'])
+        target.write_bytes(image.data)
+        names[BOOT] = dict(image=name, image_id=image.image_id, bytes=entry['bytes'], sha256=entry['sha256'])
     manifest = dict(schema=1, kind='tftp-tree', names=names, catalog_sha256=None if written is None else sha256(written))
     directory.mkdir(parents=True, exist_ok=True)
     render.write(directory / 'manifest.json', manifest)
