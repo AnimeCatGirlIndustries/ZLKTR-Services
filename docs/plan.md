@@ -42,11 +42,11 @@ In order.
 | Refactor step 12: install records for the NAND writers (`install --confirm`), and `xs select` taking the `unit` lease | Not built |
 | xz-uboot's block-level package schema (`nand-blocks`, schema 4: `untouched`, `bound`, per-block copy, operation and ECC hash) | Agreed with xz-uboot; the reader and writers wait for its doc and samples |
 | The `build` link beside the standalone checkouts, pointing at the build store | Made for sessions started before `ZLKTR_BUILD_DIR` was exported machine-wide; remove once they have ended |
-| `XS_STORE` machine-wide | `xs` now refuses without it: export it (with `ZLKTR_BUILD_DIR`) where every session and `xs serve` read it |
 
-Moving the store into the umbrella (or anywhere): (a) with no lease held and `xs serve` stopped, move the store
+The store is in the umbrella's `xzii-services/store`, and `XS_STORE` is exported machine-wide with
+`ZLKTR_BUILD_DIR`. Moving it again: (a) with no lease held and `xs serve` stopped, move the store
 directory whole (lock files and the journal keep their history) and set `XS_STORE` to it everywhere; (b) start
-`xs serve` again from the umbrella's checkout, with `XS_STORE` and `ZLKTR_BUILD_DIR` in its environment, in the
+`xs serve` again from this checkout, with `XS_STORE` and `ZLKTR_BUILD_DIR` in its environment, in the
 terminal that has macOS's local-network permission; (c) `catalog.json` names images by name and hash, no
 absolute paths, so it moves as it is; (d) older NAND-write records (`result.json`) and journal entries name
 absolute paths only as information: every restore takes the directory given; (e) the leases are flock locks
