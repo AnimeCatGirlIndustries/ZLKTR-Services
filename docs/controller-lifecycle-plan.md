@@ -5,59 +5,16 @@ installation, data-preserving updates and stock restoration. Keep the specialize
 kernel/root/loader producer boundaries. Hardware and emulator images share the release definition with
 explicit target differences.
 
-Branch: `refactor/controller-lifecycle`. Implementation base: `5cfd7d88ca6a5b775adc29766656dc4cebf15462`.
-Plan prepared 2026-12-02. This branch initially adds the plan, the dated audit and its synthetic evidence;
-no implementation work below is marked complete by this documentation commit.
+## Scope and next step
 
-## Start here in the next session
+P1 covers catalog admission and request-time integrity. Start P2 with loader memory
+overlap and partition agreement in `image/loader.py`, then test manifest confinement,
+UBIFS and initramfs validation. This work uses synthetic fixtures and needs no hardware.
+P3–P7 define subsequent integration and qualification.
 
-Read `AGENTS.md`, this plan, then the relevant findings in the
-[baseline audit](system-audit-20261201.md). The audit describes `31bcb27`; use the reconciliation below
-for this branch's newer base. Do not run its archived reproduction against current fixtures and treat a
-fixture/import failure as a production regression.
-
-Development continues in the ZLKTR umbrella repository, where this project is the `xzii-services`
-submodule. Resume there, from `main` (P1 is on it), on a new branch for the next package (`LIVE` is the
-live checkout whose `xs` holds the leases):
-
-```sh
-cd xzii-services          # inside the ZLKTR checkout
-git switch main && git pull --ff-only && git switch -c refactor/controller-lifecycle-p2
-export ZLKTR_HOLDER=controller-lifecycle
-uv sync
-git status --short
-git log -4 --oneline
-"$LIVE/.venv/bin/xs" lease status
-uv run pytest -q
-uv run ruff check
-```
-
-Preserve any work already on the umbrella's checkout of this project. Fetch/reconcile
-new main commits before implementation, and update this plan's status rather than redoing completed
-work. Changes in sibling repositories must be read again before assuming an interface is unchanged.
-
-**P1, catalog admission and TFTP integrity, is done** (see its section and the handoff table).
-**Next slice: P2, local package and filesystem preflight**, which needs no producer coordination either.
-
-## What changed after the audit
-
-These are source observations at the plan's base, not fresh emulator or physical qualification.
-
-| Commit / finding | Implemented since the audit | Work that remains |
-|---|---|---|
-| `dd7a470`; rendering concerns | `util/render.py` centralizes JSON, quoted shell words and FIT source rendering | Reuse it. Audit sibling-generated policy and inventories; do not introduce a competing template engine |
-| `0f1cd5d`; NAND constants | Loader package contracts now supply NAND geometry; `image/nand.py` was removed | Check contract completeness, memory overlap and partition agreement; retain ordered-write/resume guarantees and verify producer admission of FCB contents |
-| `5cfd7d8`; F2 | `flashroot.system_volume()` now requires a manifest and checks image hash, size, limit and layout against the running partition | Filesystem validation still uses the short header check. Add schema/types/path confinement, layout consistency and bounded UBIFS validation |
-| `5cfd7d8`; F6 | Restore now checks `before_sha256` from the recorded save and original partition placement | Bind saves to the target/capture, record bad-block placement, and make the backup record durable before any erase |
-| `5cfd7d8`; F10 | Flash-root uses recovery's mtd-utils; network fetchers and tool staging were removed | Bundle/verify recovery tool identities and remove remaining host/path assumptions, including the fixed loader-store root |
-| F1 | Catalog/TFTP changes in this range concern rendering | Raw-file admission and request-time integrity remain P1 |
-| F3, F4 | Loader-contract plumbing expanded | Whole memory-layout admission and complete release identity remain P2/P3 |
-| F5, F7 | No complete update/stock-restoration transaction added | Remain P4/P5 |
-| F8–F14 | Several details above were replaced | Revalidate sibling state and remaining scope through P3–P7; never restore removed helpers to satisfy an old test |
-
-The baseline audit's **263 passing tests**, wheel-import result and synthetic observations belong to
-`31bcb27`. They are evidence for that snapshot, not qualification for this branch. Branch validation is
-recorded in the handoff section below.
+The [baseline audit](system-audit-20261201.md) records findings at `31bcb27`.
+Recheck findings against the current producer contracts. Use the
+[development guide](../AGENTS.md) for isolation and resource access.
 
 ## Design constraints
 
@@ -90,7 +47,7 @@ P1 and P2 can be completed before producer coordination; P3 defines the contract
 ### P1 Unify admission and immutable catalog delivery
 
 **Done.** How it works now: [what the catalog admits and gives out](packaging.md#what-the-catalog-admits-and-gives-out).
-The custom TFTP server stays and is built on (Colin, 2026-12-02; it may be split out later): a standard
+Services implements TFTP because a standard
 server serves a directory and can neither check the catalog at a request nor record a transfer without the
 client's address. A transfer is served from memory, the bytes the catalog checked. Left for P3: the release
 manifest that the kept package manifest becomes part of. Left for P2: a package directory published whole (F12).
@@ -232,7 +189,7 @@ same thing; and each remaining variant explains the hardware/runtime requirement
 | Persistent lifecycle | First provision; repeated update preserving data; source recovery entry; interruption/resume; rollback; complete stock restoration |
 | Controller communication change | xz-uboot loader suite against this services source before the next loader installation |
 | Release acceptance | Exact artifact/source/model hashes, target delta, full boot route and runtime health; physical observations labeled separately |
-| Removal-only changes | Full pytest/Ruff; emulator check when removed code lies on the image-delivery path |
+| Removal-only changes | Affected tests and Ruff. Exercise the emulator when removing an image-delivery path |
 
 All resource use follows `AGENTS.md`. Host unit tests use isolated stores. A scratch clone's private
 `store/leases` is not the machine's shared lock: controller/emulator/kernel-build work must use the live
@@ -247,22 +204,3 @@ session authorization and repository rules for physical work. Do not write into 
 Land by fast-forward only after reconciling main, required tests passing, and the canonical
 `xs lease status emulator` showing no campaign running. Keep qualification tied to exact source and
 artifact hashes. Do not reset main or replace another session's work to make the fast-forward succeed.
-
-## Handoff status
-
-| Item | Status |
-|---|---|
-| Branch | `refactor/controller-lifecycle`, landed on `main` at `0a618dc` (2026-12-12) and pushed to origin; the plan was written on `5cfd7d8` |
-| Completed | Plan, baseline audit, portable evidence files, source reconciliation; P1 |
-| P1 | Done: `catalog.py`, `delivery/tftp/server.py`, `image/payload.py`, `cli.py` (image add, list, load), their tests and docs. Every input form of `xs image add` is inspected; select, the TFTP server, `export-tftp` and `xs load NAME` take an image's bytes in one read, check them against the entry and inspect them again. Entries record no inspection that is relied on: one an older `xs` added is given out on the same terms (`xs list`: `not recorded`), so the live catalog was never rewritten |
-| P1 validation | `uv run pytest -q`: 406 passed; `uv run ruff check`: passed; the request path tested with a TFTP client on localhost against the server `xs serve` runs. After landing: the live `xs serve` restarted itself on it, and a localhost request for `xdj/boot.itb` with nothing selected was answered "not found". Reviewed in a clean clone by the xzii-services session (406 passed). xz-uboot's full loader campaign passed on `0a618dc` (loader `97c90f7b`, kernel `bb0d9356`; rollout from the unit's snapshot 1/1, utility 1, diagnostic 20, release 2, release-ab 2, recovery 24, recovery-ab 10; recorded in ZLKTR-UBoot `2ebb0841`). No physical trial |
-| Live catalog at landing | 66 images, none selected. 6 pass inspection; 60 are refused (`payload needs one zlktr.image identity`): they were packaged before `3a16354` renamed the identity word from `xzii.image=`, which `xs load` and `xs image inspect` already refused. Using one again means packaging its inputs again |
-| Next concrete task | P2: loader memory overlap and partition agreement in `image/loader.py`; manifest schema and path confinement; UBIFS and initramfs validation. P1 leaves for P2 a package directory published whole (F12), and for P3 the release manifest the kept package manifest becomes part of |
-| P2–P7 | Pending |
-| Open decisions | None |
-
-After each implementation commit, update this table with the completed package/slice, commit, test
-commands/results, exact qualification artifacts, remaining issue and next executable step. Record
-sibling dependencies as concrete producer/consumer contract changes; continue independent local work
-while those are resolved. Keep unresolved technical choices with their measured constraints and
-decision, rather than sending settled aims back to Colin.

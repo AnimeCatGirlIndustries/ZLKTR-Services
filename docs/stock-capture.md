@@ -69,11 +69,8 @@ the controller, so it takes no lease.
 
 ## The sitting
 
-The one list of what is taken at the unit under the stock program, merged from zlktr-xz's control map
-(`docs/components/deck/notes/prototype-plan.md`, "The sitting", P0) and the stock-image note in xz-linux
-(`xz/docs/kernel/notes/stock-image.md`, "The sitting at the panel"). Those documents say why each row is
-wanted; this one says how it is taken. This session drives it under the `unit` lease and schedules it with
-Colin, who works the controls.
+Use the [controller checklist](sittings.md) to coordinate the operator and the
+session holding the unit lease. This procedure defines the stock observations.
 
 What it changes on the unit: the capture image started by the loader (`xs select`, a power cycle) or by a kexec
 from a utility image (`xs load`). Nothing is written to NAND or the environment partition. The
@@ -81,12 +78,10 @@ capture root has no kexec, so the way back is `xs select` of a utility image, th
 capture image: the watchdog resets the unit within 60 s and the loader fetches the selection (a power cycle
 does the same). It needs the capture-root image built, packaged and booted once on the emulator first.
 
-Where this sitting falls in a trip to the unit, and what else that trip takes: [sittings.md](sittings.md).
-
 Set-up: the stock program running as shipped and idle; a stick with two tracks of constant tempo (120.00
 and 128.00 as stock analyses them). Every bus traced, the ioctl and GPIO hooks on, no filter (the tool
 lifts the start's filters). Each row is `tools/stock_capture.py take LABEL --seconds 10 --note '…'`, the
-label being the row's, the note what was done and what the screen shows, said by Colin as it happens.
+label being the row's, the note what was done and what the screen shows, as reported by the operator.
 `take start --drained` is copied off first. The first window's header says whether 10 s of every bus fits
 the buffer; if it does not, windows shrink.
 
@@ -145,5 +140,5 @@ Each ends the program or the run, so each is its own `xs load`, on another day i
 
 | # | Load | Ends |
 |---|---|---|
-| C1 | the program stopped (`SIGSTOP`), then killed, the test sound playing, Colin listening; what stock's driver then sends the power controller and the mixer. By the controller's firmware, frames that stop, fail their check or ask nothing close no mute once it is released (only a power-down does), so a silence here comes from elsewhere | the program |
+| C1 | the program stopped (`SIGSTOP`), then killed, the test sound playing, the operator listening; what stock's driver then sends the power controller and the mixer. By the controller's firmware, frames that stop, fail their check or ask nothing close no mute once it is released (only a power-down does), so a silence here comes from elsewhere | the program |
 | C2 | the switch off: `stream` of the power controller's link, and the mixer's link too if the stream keeps up with both. By the firmware, the reply's byte 27 goes to 0, the controller blanks the lights and waits up to 100 s for the power-down (sent byte 111 = `53`, in stock's last frame), then closes the mute, removes the supply 310 ms later and is in standby | the run |

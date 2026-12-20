@@ -59,6 +59,11 @@ set of leases; unset, `xs` refuses (`src/xzii_services/util/store.py`). The buil
 leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
 `flashroot/`). It is never committed.
 
+To relocate the store, stop all clients and `xs serve`, confirm every lease is free,
+and move the whole directory including lock files, saves and journal. Set `XS_STORE`
+consistently for all clients before restarting. Verify the catalog and lease status.
+Keep published builds separate from these records.
+
 The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
 who, what, and the details (`src/xzii_services/util/journal.py`). Lines from commands running at once do
 not mix, because each is one write. Who is the holder name in `ZLKTR_HOLDER`, or the user's login name.

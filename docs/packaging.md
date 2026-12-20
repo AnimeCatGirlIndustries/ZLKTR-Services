@@ -370,7 +370,7 @@ marked volume is refused, so a half-written root is never mounted. It reads the 
 the system volume alone the same way: the volumes must be named and sized as the update found them, while `config`
 and `data` are left as they are now (a release that has run since has written them) and proved unchanged by the
 restore itself, hashed before and after it, and the whole volume read back against the save. Every write to a unit's NAND needs
-Colin's word for that write.
+explicit authorization for that specific write.
 
 On the emulator (2026-11-30, `tests/emulator/flashroot.py` on a copy of the unit's stock NAND): the install over stock's partition contents passed
 in about 2 minutes; the release image then attached UBI from that flash, mounted `system` read-only and ran the

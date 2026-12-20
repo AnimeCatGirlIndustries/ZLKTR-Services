@@ -21,6 +21,10 @@ XS = [sys.executable, '-m', 'xzii_services.cli']
 def store(tmp_path, monkeypatch):
     path = tmp_path / 'store'
     monkeypatch.setenv('XS_STORE', str(path))
+    monkeypatch.setenv('ZLKTR_BUILD_DIR', str(tmp_path / 'build'))
+    for key in tuple(os.environ):
+        if key.startswith('XS_LEASE_'):
+            monkeypatch.delenv(key)
     monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
     return Path(path)
 
