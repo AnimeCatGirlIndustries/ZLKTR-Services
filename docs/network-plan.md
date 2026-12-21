@@ -98,6 +98,19 @@ unit runs). Each row is settled in the build that is written, or recorded as dec
 | Limits and constants | a 16 MiB bound on the kernel image; a fixed 60 s watchdog at the jump; a 1 s countdown; the unit's slot order is a build variant, not the default | the bound raised; the watchdog's margin checked against a flash root's attach; the unit's order the default |
 | Names and comments | "development" in the version and banner; comments and docs that speak of the stock loader, `xdj/boot.img`, and timeouts the code no longer has | restated in the same change |
 
+### Where the loader build stands (2026-12-21)
+
+On xz-uboot `topic/network-discovery`, build 3d1f265a, not written to the unit:
+
+| Row | State |
+|---|---|
+| proxyDHCP, the vendor class, the contract | done. The loader bound its lease and fetched from the boot host's answer (`auto-tftp-first`); with a lease, a bootable FIT on the network's own file server and no boot host it said `serverip not set` 0.1 s after the lease and read the slots (`auto-server-missing`) |
+| The emulator's network boot | done on xz-emu `topic/network-discovery`: a boot host on the network `--tftp` gives, `--no-boot-host` for a network without one. The loader's run file still names the emulator's last tag; it takes the next tag |
+| Console commands | done: fuse programming and twenty unused commands are out |
+| Display start, the board tree, recovery's slot order, limits, names | open |
+
+The whole recovery suite, and the other images' suites, are run on the build that is written.
+
 ### The white frame at boot
 
 Open. The loader's display code has not changed since 2026-12-06, so a white frame that began
