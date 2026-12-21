@@ -23,6 +23,10 @@ admission, update/restoration, portability and emulator-parity work, including a
 
 ## Open integration work
 
+- [No device known to the router](network-plan.md): the loader's boot server by proxyDHCP, the
+  controller found by mDNS, kexec from the release image, and a server that cannot refuse in
+  silence. Until its first step is on the unit, the router's boot entry holds the host's address.
+
 - Exercise exported TFTP trees through the loader and `zlktr-emu boot`. Record
   the exact loader, kernel and root hashes and evaluate the loader result.
 - Check stock 3.0 images and capture tooling as one diagnostic workflow.
