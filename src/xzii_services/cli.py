@@ -43,7 +43,7 @@ from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, progra
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import loader, package, payload
-from xzii_services.util import journal, render
+from xzii_services.util import journal, render, store
 from xzii_services.util.errors import Refused
 from xzii_services.util.redact import redact
 
@@ -160,7 +160,15 @@ def serve(args):
         journal.record('tftp transfer', **shown)
         print(json.dumps(shown, sort_keys=True), flush=True)
 
-    print(f'serving {catalog.BOOT} on port {args.port}', flush=True)
+    # Before anything is bound: a server with no store refuses every request and can record none of
+    # them, so a start without one is refused here, where whoever starts it reads why.
+    where = store.store()
+    try:
+        chosen = catalog.selected()
+        now = chosen[0] if chosen else 'nothing selected'
+    except Refused as refusal:
+        now = f'the selected image is refused ({refusal})'
+    print(f'serving {catalog.BOOT} on port {args.port}: {now}, from the store {where}', flush=True)
     # When this checkout's code changes, the server starts again as the same process (so macOS's Local
     # Network permission still applies), once nothing is being sent and only if the new code imports.
     source = Path(server.__file__).resolve().parents[2]

@@ -19,7 +19,8 @@ An interactive SSH connection alone does not verify that Python has access.
 
 ## The TFTP server
 
-Run one `xs serve` on UDP 69 using the shared store. Keep it running for network
+Run one `xs serve` on UDP 69 using the shared store. It is refused at its start when
+`XS_STORE` is not set, and says at its start which image it serves and from which store. Keep it running for network
 boot. The editable installation reloads after source changes settle for five
 seconds, active transfers finish and the updated code imports successfully.
 Use an isolated checkout for development.

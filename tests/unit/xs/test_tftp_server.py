@@ -296,3 +296,14 @@ def test_a_block_lost_in_a_window_is_sent_again_from_the_gap(named):
 def test_options_out_of_range_are_left_out_of_the_answer():
     assert serve.negotiate({'blksize': '4', 'windowsize': '0', 'tsize': '5'}, 100) == {}
     assert serve.negotiate({'blksize': '1468', 'windowsize': '16', 'tsize': '0'}, 100) == {'blksize': 1468, 'windowsize': 16, 'tsize': 100}
+
+
+def test_a_server_with_no_store_is_refused_at_its_start(monkeypatch):
+    """With no store it could find no selection and journal no request: every boot would be refused in
+    silence. So it does not start."""
+    import argparse
+    from xzii_services import cli
+    from xzii_services.util.errors import Refused
+    monkeypatch.delenv('XS_STORE', raising=False)
+    with pytest.raises(Refused, match='XS_STORE is not set'):
+        cli.serve(argparse.Namespace(address='127.0.0.1', port=0))
