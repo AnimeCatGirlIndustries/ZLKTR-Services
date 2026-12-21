@@ -80,6 +80,32 @@ Two, each announced before it is made, each after its emulator suite passes on t
   findings join this build or are recorded as declined.
 - **A kernel slot**, the release kernel with kexec (step 3).
 
+## The one loader build
+
+From the review of the loader's configuration (build 97c90f7b-ab, whose source is what the
+unit runs). Each row is settled in the build that is written, or recorded as declined.
+
+| Item | What the review found | For this build |
+|---|---|---|
+| proxyDHCP | upstream's option needs no code and works with the boot command as it is; with it on, the lease's own next-server is no longer read. The loader accepts, between its discovery and the router's acknowledgement, a BOOTP reply from port 67 with its transaction id, its hardware address, a zero client address and the server in the next-server field | on; `xs serve` answers the discovery and the request |
+| Which loaders `xs serve` answers | the loader's vendor class is U-Boot's default, which any U-Boot sends | a class of ours, set in the boot command, and the only one answered |
+| The emulator's network boot | QEMU's DHCP gives the server only in the lease, which the option ignores: every emulator network case fails until the emulated network has a proxy answer | the emulator's suites get one; nothing falls back to the lease |
+| The build's contract | checks the boot command and network values exactly | carries the option, its delay and the class, so a mismatch is refused |
+| Display start | the backlight is lit one frame after the signal starts, and its enable rises with its dimming input, with no delay between; these values are compiled into the loader | settled from a measurement on the unit before the build ([the white frame](#the-white-frame-at-boot)) |
+| The kernel's board tree | the loader carries a copy and refuses a build when they differ | imported again at the kernel revision that goes to the slot |
+| Recovery | both copies read kernel_a first, so recovery is reached only over the network or when kernel_a fails | the second copy reads kernel_b first, so the existing restart into the second copy is the way into recovery |
+| Console commands | fuse programming, and several unused loaders and commands, are built in | fuse programming off; the unused ones removed |
+| Limits and constants | a 16 MiB bound on the kernel image; a fixed 60 s watchdog at the jump; a 1 s countdown; the unit's slot order is a build variant, not the default | the bound raised; the watchdog's margin checked against a flash root's attach; the unit's order the default |
+| Names and comments | "development" in the version and banner; comments and docs that speak of the stock loader, `xdj/boot.img`, and timeouts the code no longer has | restated in the same change |
+
+### The white frame at boot
+
+Open. The loader's display code has not changed since 2026-12-06, so a white frame that began
+later is the kernel's takeover or the program's first mode set; the loader's own start (the
+backlight one frame after the signal, enable with dimming) remains a candidate for a white
+flash at power-on. Closed by: where in the boot the white appears, read on the unit against
+the boot stages and the kernel's log.
+
 ## Until step 1 is on the unit
 
 The router's boot entry holds the host's current address by hand. It is wrong again whenever
