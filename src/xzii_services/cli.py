@@ -37,9 +37,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 from xzii_services import catalog, lease, unit
 from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, program, remote, slot
+from xzii_services.delivery.bootserver import listen as boot_listen
 from xzii_services.delivery.tftp import server
 from xzii_services.image import bootloader as loader_image
 from xzii_services.image import loader, package, payload
@@ -182,6 +184,12 @@ def serve(args):
             return False
         return True
 
+    # beside the files: the answer that tells a loader of ours where this host is (bootserver/answer.py)
+    def answered(entry):
+        journal.record('boot server answer', **entry)
+        print(json.dumps(entry, sort_keys=True), flush=True)
+
+    threading.Thread(target=boot_listen.serve, args=(answered, threading.Event()), daemon=True).start()
     server.serve(server.selection(), args.address, args.port, record, idle=idle)
     journal.record('serve restart', reason='its code changed')
     print('the code changed: starting again', flush=True)

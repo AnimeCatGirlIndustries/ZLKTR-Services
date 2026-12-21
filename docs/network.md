@@ -17,6 +17,25 @@ Run network commands from an application with Local Network access. Check the
 process that starts Python, particularly for login agents and terminal multiplexers.
 An interactive SSH connection alone does not verify that Python has access.
 
+## The boot server's answer
+
+`xs serve` also answers a loader's DHCP broadcast with where this host is: a proxyDHCP answer,
+a BOOTP reply that gives no address and names the boot server
+(`src/xzii_services/delivery/bootserver/`). The lease still comes from the network's own DHCP
+server, which holds nothing about this host or the controller.
+
+| | |
+|---|---|
+| Who is answered | a client whose vendor class (option 60) is `zlktr.loader`, which the loader's boot command sets; a discovery is offered, a request acknowledged. Nobody else: the network's server is theirs |
+| What is said | the address this host has on the interface the question arrived on, in the next-server field; no client address |
+| Where | one socket an interface, UDP 67, bound to that interface; the answer is broadcast from it to UDP 68 |
+| A change of port, lease or interface | followed within 2 s, with no restart: the interfaces are read again and each change is said (`boot server: answering a loader on IF as ADDRESS`) |
+| Record | each answer in the journal as `boot server answer` (interface, the address given, to what); the asking machine's address never |
+
+A loader takes this answer only once it is built to (xz-uboot, the proxyDHCP option): until that
+build is on a unit, the unit's loader reads the lease's next-server field and
+[the plan](network-plan.md#until-step-1-is-on-the-unit) says what stands in.
+
 ## The TFTP server
 
 Run one `xs serve` on UDP 69 using the shared store. It is refused at its start when
