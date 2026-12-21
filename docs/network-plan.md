@@ -30,10 +30,11 @@ What failed, and why it was silent:
 - A boot entry that names the server instead of its address does not resolve: the router's
   dnsmasq (2.92) resolves a boot server's name from fixed host entries only, never from a lease
   (`No IPv4 address found for <name>`). A name is no way round a fixed entry.
-- A `xs serve` that had run for two days answered a request for the selected image with an
-  access violation and wrote no journal entry, while the same image passed the same check run
-  fresh from the same checkout. The server's own state had gone stale, and neither `xs select`
-  nor the journal showed it.
+- The `xs serve` that was running had been started with `XS_STORE` unset. Since the store
+  became a required variable it could neither find the selection nor write the journal: it
+  bound its port, answered every request for the selected image with an access violation, and
+  recorded nothing. The loader does not retry that answer. Fixed: a server with no store is
+  refused at its start, and a started one says which image it serves and from which store.
 - The release kernel on the flash has no kexec, so `xs load` is refused from the image a unit
   normally runs, and the network boot was the only way to start a trial image.
 
@@ -64,7 +65,7 @@ In order; each is whole when its "done when" holds and the contract page says so
 | 2 | Every image announces `<name>.local` and `_ssh._tcp` from the supervisor; `xs` resolves the controller by mDNS | zlktr-xz, Services | `xs unit status` passes on utility, recovery and release images with no router name |
 | 3 | kexec in the release kernel | xz-linux | `xs load --plan` reports ready from the flash image. One kernel-slot write |
 | 4 | The desktop follows the active interface | zlktr-desktop | pairing survives the host changing port |
-| 5 | `xs serve` cannot refuse in silence: every refusal is journalled, a stale server says so, and `xs select` asks the running server for the image and reports what it got | Services | a test with a server made stale; `xs select` against a stopped server says the image will not be fetched |
+| 5 | `xs serve` cannot refuse in silence. Built: no start without the store. Open: `xs select` asks the running server for the image and reports what it got | Services | `xs select` against a stopped server, or one serving another store, says the image will not be fetched |
 | 6 | The router and relay hold no entry for any device of ours | the networks | the boot entry, the controller's tag and the relay's reservation and names are gone; step 9 passes |
 | 7 | The host's network services take their name servers from DHCP | the host | `scutil --dns` shows the router's, on every service |
 | 8 | `network.md`, `boot-settings.md`, `packaging.md` and the loader's delivery page restated: no router configuration | Services, xz-uboot | the pages say what steps 1 to 3 built |
