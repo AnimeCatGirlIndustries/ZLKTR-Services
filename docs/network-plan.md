@@ -107,7 +107,8 @@ On xz-uboot `topic/network-discovery`, build 3d1f265a, not written to the unit:
 | proxyDHCP, the vendor class, the contract | done. The loader bound its lease and fetched from the boot host's answer (`auto-tftp-first`); with a lease, a bootable FIT on the network's own file server and no boot host it said `serverip not set` 0.1 s after the lease and read the slots (`auto-server-missing`) |
 | The emulator's network boot | done on xz-emu `topic/network-discovery`: a boot host on the network `--tftp` gives, `--no-boot-host` for a network without one. The loader's run file still names the emulator's last tag; it takes the next tag |
 | Console commands | done: fuse programming and twenty unused commands are out |
-| Display start, the board tree, recovery's slot order, limits, names | open |
+| Limits | the 16 MiB bound (`CONFIG_SYS_BOOTM_LEN`) is on the kernel image inside the FIT, which is a self-unpacking zImage of 2.1 to 3.6 MB in the current kernel's three variants (store key b7f6960f): kept, with more than four times the largest. The room the kernel unpacks into is the contract's own region, checked at packaging. The watchdog's 60 s and the unit's slot order are settled with recovery's slot order |
+| Display start, the board tree, recovery's slot order, names | open |
 
 The whole recovery suite, and the other images' suites, are run on the build that is written.
 
