@@ -26,7 +26,7 @@ server, which holds nothing about this host or the controller.
 
 | | |
 |---|---|
-| Who is answered | a client whose vendor class (option 60) is `zlktr.loader`, which the loader's boot command sets; a discovery is offered, a request acknowledged. Nobody else: the network's server is theirs |
+| Who is answered | a client whose vendor class (option 60) is `zlktr.loader`, which the loader's boot command sets; the loader is the home of that word (`XZ_BOOT_CLASS` in its board source, `network.vendor_class` in its published contract), and the answerer here and the emulator's boot host each hold a copy; a discovery is offered, a request acknowledged. Nobody else: the network's server is theirs |
 | What is said | the address this host has on the interface the question arrived on, in the next-server field; no client address |
 | Where | one socket an interface, UDP 67, bound to that interface; the answer is broadcast from it to UDP 68 |
 | A change of port, lease or interface | followed within 2 s, with no restart: the interfaces are read again and each change is said (`boot server: answering a loader on IF as ADDRESS`) |
