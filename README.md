@@ -65,10 +65,9 @@ published builds or emulator. Use full NAND geometry for writer and layout quali
 verify a restore path before deployment. Most NAND writes require a recovery image.
 See [network setup](docs/network.md) and [leases](AGENTS.md#leases-and-live-installations).
 
-Call `.venv/bin/xs` directly from other programs. `XS_STORE` and `ZLKTR_BUILD_DIR` are set
-once for the machine, not per checkout; where, and why there is no default, is in
-[the store and the journal](docs/architecture.md#the-store-and-the-journal), the one
-statement of it.
+Call `.venv/bin/xs` directly from other programs. `XS_STORE` and `ZLKTR_BUILD_DIR` are named
+once for the machine, not per checkout. See
+[the store and the journal](docs/architecture.md#the-store-and-the-journal).
 Keep these directories out of cache cleanup.
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or
