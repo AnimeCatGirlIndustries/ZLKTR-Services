@@ -189,7 +189,21 @@ def serve(args):
         journal.record('boot server answer', **entry)
         print(json.dumps(entry, sort_keys=True), flush=True)
 
-    threading.Thread(target=boot_listen.serve, args=(answered, threading.Event()), daemon=True).start()
+    def answering():
+        # The answer runs as long as the server: if it ever ends, the server says so and stops, since
+        # one that served files and answered no loader would look well and boot nothing.
+        try:
+            boot_listen.serve(answered, threading.Event())
+            reason = 'it returned'
+        except BaseException as failure:  # noqa: BLE001
+            reason = f'{type(failure).__name__}: {failure}'
+        print(f'boot server: the answer to loaders has ended ({reason}): the server stops', flush=True)
+        try:
+            journal.record('boot server ended', reason=reason, passed=False)
+        finally:
+            os._exit(70)
+
+    threading.Thread(target=answering, daemon=True).start()
     server.serve(server.selection(), args.address, args.port, record, idle=idle)
     journal.record('serve restart', reason='its code changed')
     print('the code changed: starting again', flush=True)

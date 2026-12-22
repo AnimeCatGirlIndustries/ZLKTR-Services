@@ -92,6 +92,55 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         client.close()
 
 
+def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(monkeypatch):
+    """The journal refuses one answer's record: the failure is said and recorded, and the answer goes on."""
+    import socket
+    import threading
+    from xzii_services.delivery.bootserver import listen
+
+    monkeypatch.setattr(listen, 'FAILED_WAIT', 0.01)
+    name = next(n for _, n in socket.if_nameindex() if n.startswith('lo'))
+    index = socket.if_nametoindex(name)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+        free.bind(('127.0.0.1', 0))
+        port = free.getsockname()[1]
+    client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    client.bind(('127.0.0.1', 0))
+    client.settimeout(5)
+    records, said, stop = [], [], threading.Event()
+
+    def record(entry):
+        records.append(entry)
+        if len(records) == 1:
+            raise OSError('the journal is full')
+
+    def found():
+        if len(records) == 2 and not any('interfaces' in text for text in said):
+            said.append('interfaces failed once')
+            raise RuntimeError('the interfaces could not be read')
+        return {name: (index, '127.0.0.1')}
+
+    worker = threading.Thread(target=listen.serve, args=(record, stop), daemon=True,
+                              kwargs={'port': port, 'to': client.getsockname(), 'found': found, 'say': lambda text, **_: said.append(text)})
+    worker.start()
+    try:
+        for _ in range(2):
+            client.sendto(asking(), ('127.0.0.1', port))
+            assert boot.FIXED.unpack_from(client.recvfrom(2048)[0])[9] == bytes((127, 0, 0, 1))
+        answered = {'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}
+        # the first answer's record failed and is recorded as a failure; reading the interfaces then
+        # failed once, also recorded; the second question was answered and recorded all the same
+        assert records[0] == answered and records[1] == {'passed': False, 'error': 'OSError: the journal is full'}
+        assert answered in records[2:]
+        assert 'boot server: a turn failed, still answering: OSError: the journal is full' in said
+        assert worker.is_alive()
+    finally:
+        stop.set()
+        worker.join(5)
+        client.close()
+    assert not worker.is_alive()
+
+
 def test_the_hosts_interfaces_are_read_and_the_loopback_left_out():
     from xzii_services.delivery.bootserver import listen
     found = listen.interfaces()

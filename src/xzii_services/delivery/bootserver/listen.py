@@ -20,6 +20,8 @@ from xzii_services.delivery.bootserver import answer
 
 # how often the host's interfaces are read again, and the longest a stop waits
 PERIOD = 2.0
+# after a turn that failed, before the next: a failure that persists is said this often, not in a spin
+FAILED_WAIT = 1.0
 BROADCAST = '255.255.255.255'
 # the request for an interface's IPv4 address, and binding a socket to one interface, by system
 ADDRESS_OF = 0xc0206921 if sys.platform == 'darwin' else 0x8915
@@ -60,8 +62,9 @@ def bound(name, index, port):
 
 
 def serve(record, stop, port=answer.SERVER_PORT, to=(BROADCAST, answer.CLIENT_PORT), found=interfaces, say=print):
-    """Answer loaders of ours until `stop` is set. `record(entry)` is given each answer; `found()` the
-    host's interfaces (a test gives its own); `to` where an answer is sent."""
+    """Answer loaders of ours until `stop` is set, and only then return. `record(entry)` is given each
+    answer and each failed turn; `found()` the host's interfaces (a test gives its own); `to` where an
+    answer is sent."""
     links = {}                      # (name, index, address): its socket
 
     def follow():
@@ -77,26 +80,40 @@ def serve(record, stop, port=answer.SERVER_PORT, to=(BROADCAST, answer.CLIENT_PO
                 continue
             say(f'boot server: answering a loader on {new[0]} as {new[2]}', flush=True)
 
+    def turn():
+        follow()
+        ready, _, _ = select.select(list(links.values()), [], [], PERIOD) if links else ([], [], stop.wait(PERIOD))
+        for key, link in list(links.items()):
+            if link not in ready:
+                continue
+            try:
+                packet, _ = link.recvfrom(2048)
+            except OSError:
+                continue
+            asked = answer.question(packet)
+            if asked is None:
+                continue
+            entry = {'interface': key[0], 'server': key[2], 'to': 'a discovery' if asked['kind'] == answer.DISCOVER else 'a request', 'passed': True}
+            try:
+                link.sendto(answer.answer(asked, key[2]), to)
+            except OSError as failure:
+                entry |= {'passed': False, 'error': str(failure)}
+            record(entry)
+
     try:
         while not stop.is_set():
-            follow()
-            ready, _, _ = select.select(list(links.values()), [], [], PERIOD) if links else ([], [], stop.wait(PERIOD))
-            for key, link in list(links.items()):
-                if link not in ready:
-                    continue
+            # Whatever fails in a turn (the record's journal, reading the interfaces) is said and
+            # recorded, and the next question is still answered: the answer never stops in silence.
+            try:
+                turn()
+            except Exception as failure:  # noqa: BLE001: any failure is said, none ends the answer
+                text = f'{type(failure).__name__}: {failure}'
+                say(f'boot server: a turn failed, still answering: {text}', flush=True)
                 try:
-                    packet, _ = link.recvfrom(2048)
-                except OSError:
-                    continue
-                asked = answer.question(packet)
-                if asked is None:
-                    continue
-                entry = {'interface': key[0], 'server': key[2], 'to': 'a discovery' if asked['kind'] == answer.DISCOVER else 'a request', 'passed': True}
-                try:
-                    link.sendto(answer.answer(asked, key[2]), to)
-                except OSError as failure:
-                    entry |= {'passed': False, 'error': str(failure)}
-                record(entry)
+                    record({'passed': False, 'error': text})
+                except Exception as again:  # noqa: BLE001
+                    say(f'boot server: that failure could not be recorded: {type(again).__name__}: {again}', flush=True)
+                stop.wait(FAILED_WAIT)
     finally:
         for link in links.values():
             link.close()

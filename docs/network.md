@@ -36,6 +36,13 @@ A loader takes this answer only once it is built to (xz-uboot, the proxyDHCP opt
 build is on a unit, the unit's loader reads the lease's next-server field and
 [the plan](network-plan.md#until-step-1-is-on-the-unit) says what stands in.
 
+The answer never stops in silence. A turn in which anything fails (an answer's journal record,
+reading the host's interfaces) is said on the server's console, recorded as `boot server answer`
+with `passed` false and the error, and the next question is answered all the same. Should the
+answering itself ever end, the server says so, records `boot server ended` and stops with exit
+status 70: a server that served files and answered no loader would look well and boot nothing.
+
+
 ## The TFTP server
 
 Run one `xs serve` on UDP 69 using the shared store. It is refused at its start when
