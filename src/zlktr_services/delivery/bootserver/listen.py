@@ -106,7 +106,7 @@ def serve(record, stop, port=answer.SERVER_PORT, to=(BROADCAST, answer.CLIENT_PO
             # recorded, and the next question is still answered: the answer never stops in silence.
             try:
                 turn()
-            except Exception as failure:  # noqa: BLE001: any failure is said, none ends the answer
+            except Exception as failure:  # noqa: BLE001
                 text = f'{type(failure).__name__}: {failure}'
                 say(f'boot server: a turn failed, still answering: {text}', flush=True)
                 try:
