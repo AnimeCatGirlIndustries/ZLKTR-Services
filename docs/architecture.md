@@ -28,7 +28,7 @@ From there to the controller is this project's work. There are three ways an ima
 
 ## The command
 
-Everything is one command, `xs` (`src/xzii_services/cli.py`). `uv sync` installs it as `.venv/bin/xs`;
+Everything is one command, `xs` (`src/zlktr_services/cli.py`). `uv sync` installs it as `.venv/bin/xs`;
 other programs call that path directly. `uv run xs COMMAND --help` lists each command's options.
 
 | Command | What it does |
@@ -53,7 +53,7 @@ held by another.
 ### The store and the journal
 
 The store is this computer's state: the directory `XS_STORE` names, one a machine, so every `xs` on it shares one
-set of leases; unset, `xs` refuses (`src/xzii_services/util/store.py`). The build store is the directory
+set of leases; unset, `xs` refuses (`src/zlktr_services/util/store.py`). The build store is the directory
 `ZLKTR_BUILD_DIR` names. Records written by a run name a path inside either by its place there (`store:...`,
 `build:...`), never by where the directory is. It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
 leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
@@ -65,30 +65,30 @@ consistently for all clients before restarting. Verify the catalog and lease sta
 Keep published builds separate from these records.
 
 The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
-who, what, and the details (`src/xzii_services/util/journal.py`). Lines from commands running at once do
+who, what, and the details (`src/zlktr_services/util/journal.py`). Lines from commands running at once do
 not mix, because each is one write. Who is the holder name in `ZLKTR_HOLDER`, or the user's login name.
 No journal entry records the TFTP client's address. The results of `xs load --plan`, `xs kernel`,
 `xs flashroot` and `xs bootenv show`, and the message for an unreachable controller, pass through a redactor
-that replaces IP and Ethernet addresses (`src/xzii_services/util/redact.py`). The store is private all the same:
+that replaces IP and Ethernet addresses (`src/zlktr_services/util/redact.py`). The store is private all the same:
 a saved environment block holds the unit's identity (its Ethernet address and serial number), and a NAND
 capture holds the controller's own software.
 
 ### Reaching the controller
 
-`src/xzii_services/unit.py`. The controller takes its address by DHCP, and the router gives that address
+`src/zlktr_services/unit.py`. The controller takes its address by DHCP, and the router gives that address
 the name `xdj-xz`. `xs` asks the router itself for that name (this computer's default gateway, with `dig`),
 so no address is written anywhere. One run of `xs` makes one SSH connection and sends every command
 through it. `XS_UNIT_SSH` can replace the whole SSH command line, for a controller reached another way.
 If the controller does not answer, a command exits with status 3.
 
-`src/xzii_services/delivery/remote.py` holds what every delivery asks first: what the controller is (an
+`src/zlktr_services/delivery/remote.py` holds what every delivery asks first: what the controller is (an
 XDJ-XZ, real or emulated), the words of its running kernel's command line, and whether its `/tmp` is RAM
 with room enough. It also puts files in the controller's RAM and checks each one arrived whole, by
 `sha256sum` (or `md5sum` where that is all the system has), before anything uses it.
 
 ## Leases
 
-`src/xzii_services/lease.py`; how a session takes one is in [AGENTS.md](../AGENTS.md).
+`src/zlktr_services/lease.py`; how a session takes one is in [AGENTS.md](../AGENTS.md).
 
 Several sessions work on this machine at once, and three things can only have one user at a time:
 the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-build`). Each has a lease.
@@ -117,7 +117,7 @@ is not a security boundary.
 
 ## Packaging
 
-`src/xzii_services/image/package.py`; the contract is [packaging.md](packaging.md#payloads).
+`src/zlktr_services/image/package.py`; the contract is [packaging.md](packaging.md#payloads).
 
 `xs package SPEC --loader BUILD --out DIR` turns built files into the one file the boot loader starts, a
 FIT.
@@ -129,12 +129,12 @@ from its SHA-256 is refused.
 
 **The command line** has one home: the input tree's `/chosen/bootargs`. `xs` judges no image by it: it
 refuses a line only when it is not literal words or already carries the identity or source `xs` adds
-(`src/xzii_services/image/words.py`), and reads `emu` and the stock word from it. The spec's profile is a
+(`src/zlktr_services/image/words.py`), and reads `emu` and the stock word from it. The spec's profile is a
 label it records. A FIT holds an initramfs when the spec gives one; a release that boots from flash has none,
 for a loader whose contract boots that.
 
 **The loader build** is named by its directory, usually a published build in the loader store. Its
-`contract.json` (`src/xzii_services/image/loader.py`), checked against the build's manifest, says
+`contract.json` (`src/zlktr_services/image/loader.py`), checked against the build's manifest, says
 everything the loader decides: where the FIT is loaded, where each part goes and how large it may be,
 the room for the unpacked kernel, the FIT configuration it starts, and whether it boots a FIT without an
 initramfs. The build's own `mkimage` and `dtc` make the FIT, each checked against the manifest.
@@ -142,13 +142,13 @@ initramfs. The build's own `mkimage` and `dtc` make the FIT, each checked agains
 **The FIT** is made twice and compared byte for byte, so packaging is reproducible. The image's identity is
 12 hex digits of a SHA-256 over the profile, target, release, command line and input hashes. Packaging
 adds it to the command line in a copy of the device tree as `zlktr.image=`. The finished FIT is checked
-again by the same admission code that checks any image (`src/xzii_services/image/payload.py`): the
+again by the same admission code that checks any image (`src/zlktr_services/image/payload.py`): the
 SHA-256 of each part, the zImage, the device tree, the command line. The manifest beside it records the
 inputs, the tools' hashes, the loader build and its contract's hash.
 
 ## The catalog and selection
 
-`src/xzii_services/catalog.py`.
+`src/zlktr_services/catalog.py`.
 
 The catalog is `catalog.json` in the store: for each image its length, SHA-256, what inspection found it
 to be (target, profile, image identity), the SHA-256 of its package's manifest, when it was added, by whom,
@@ -172,7 +172,7 @@ The details: [what the catalog admits and gives out](packaging.md#what-the-catal
 
 ## The TFTP server and its journal
 
-`src/xzii_services/delivery/tftp/server.py`.
+`src/zlktr_services/delivery/tftp/server.py`.
 
 `xs serve` answers read requests on UDP port 69. It serves exactly one name, `xdj/boot.itb`, and gives the
 image currently selected for it, reading the catalog at every request, so a new selection takes effect
@@ -198,7 +198,7 @@ controller's TFTP.
 
 ## Kexec loads
 
-`src/xzii_services/delivery/kexec.py`; the steps are in [packaging.md](packaging.md).
+`src/zlktr_services/delivery/kexec.py`; the steps are in [packaging.md](packaging.md).
 
 `xs load NAME` starts an image on the running controller now. `xs load NAME --plan` makes the same checks
 and changes nothing.
@@ -219,7 +219,7 @@ and changes nothing.
    boot id, the image's identity and the kexec source word.
 
 `xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and
-asks the running program to stop; the supervisor starts the new one (`src/xzii_services/delivery/program.py`).
+asks the running program to stop; the supervisor starts the new one (`src/zlktr_services/delivery/program.py`).
 
 ## The NAND writers
 
@@ -232,7 +232,7 @@ writer. What they share:
   `mtd-block-write`, and mtd-utils).
 - **Partitions by label.** A writer finds what it writes by name in the running kernel's table
   (`/proc/mtd`), and where each partition starts from the running kernel's own device tree
-  (`/sys/firmware/fdt`), never by a fixed number or address (`src/xzii_services/delivery/device.py`).
+  (`/sys/firmware/fdt`), never by a fixed number or address (`src/zlktr_services/delivery/device.py`).
 - **Geometry from the package.** A loader or slot package names the loader build it was made with. `xs`
   reads that build's contract from the loader store and takes the page and erase sizes, the partitions'
   sizes and the boot partition's layout from it; it keeps no NAND layout of its own. The package's
@@ -247,10 +247,10 @@ writer. What they share:
 
 | Writer | Source | Its own checks, in short |
 |---|---|---|
-| Loader copy: `xs bootloader` | `src/xzii_services/delivery/bootloader.py`, `image/bootloader.py` | Copy 1 is written while every FCB points at copy 2, so the boot ROM always has a whole copy to start; the other copy must read through ECC first; this copy must read back through ECC before any FCB changes; the loader must fetch the boot file `xs` serves; the recovery tools must match the hashes the package was qualified with |
-| Kernel slot: `xs kernel` | `src/xzii_services/delivery/slot.py` | Only the named slot is written; the slot must match the package outside its blocks; a FIT's own device tree must agree with the running table about the slot and every partition the new image attaches |
-| Flash root: `xs flashroot` | `src/xzii_services/delivery/flashroot.py` | The layout comes from the system volume's manifest and must match the running table; nothing may be attached to the partition; install takes only a chip not laid out, update only a laid-out one, which keeps config and data and proves it; the image must read back through UBI; a restore takes only a save an install, update or restore recorded, or a whole-NAND snapshot whose data matches its record; a partition written back leaves its pages of 0xFF erased |
-| Environment: `xs bootenv write` | `src/xzii_services/delivery/bootenv.py` | A new block may not drop or change the eight variables a wipe loses (among them the unit's identity); it runs on the factory system or a recovery image, and needs their `flash_erase` |
+| Loader copy: `xs bootloader` | `src/zlktr_services/delivery/bootloader.py`, `image/bootloader.py` | Copy 1 is written while every FCB points at copy 2, so the boot ROM always has a whole copy to start; the other copy must read through ECC first; this copy must read back through ECC before any FCB changes; the loader must fetch the boot file `xs` serves; the recovery tools must match the hashes the package was qualified with |
+| Kernel slot: `xs kernel` | `src/zlktr_services/delivery/slot.py` | Only the named slot is written; the slot must match the package outside its blocks; a FIT's own device tree must agree with the running table about the slot and every partition the new image attaches |
+| Flash root: `xs flashroot` | `src/zlktr_services/delivery/flashroot.py` | The layout comes from the system volume's manifest and must match the running table; nothing may be attached to the partition; install takes only a chip not laid out, update only a laid-out one, which keeps config and data and proves it; the image must read back through UBI; a restore takes only a save an install, update or restore recorded, or a whole-NAND snapshot whose data matches its record; a partition written back leaves its pages of 0xFF erased |
+| Environment: `xs bootenv write` | `src/zlktr_services/delivery/bootenv.py` | A new block may not drop or change the eight variables a wipe loses (among them the unit's identity); it runs on the factory system or a recovery image, and needs their `flash_erase` |
 
 The step-by-step contracts are in [packaging.md](packaging.md#loader-copies),
 [packaging.md](packaging.md#kernel-slots), [packaging.md](packaging.md#the-flash-root) and

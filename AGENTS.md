@@ -11,7 +11,7 @@ continue independent work.
 - Start with a failing example in `tests/unit/`. Run the affected pytest node or file
   first. Use compact synthetic data. Exercise full geometry for layout or writer
   changes and the affected emulator path for delivery changes. See the README for commands.
-- Keep shared Services utilities in `src/xzii_services/util`. Producers define image
+- Keep shared Services utilities in `src/zlktr_services/util`. Producers define image
   content. Services checks formats, hashes, loader constraints and write preconditions.
   Preserve each writer's backup, refusal and read-back behavior.
 - Update the owning spec with code. Describe behavior and limitations directly.

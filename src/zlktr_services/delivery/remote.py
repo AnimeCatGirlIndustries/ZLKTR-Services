@@ -3,9 +3,9 @@
 scratch, and files put there and checked whole before anything uses them."""
 import hashlib
 
-from xzii_services import unit
-from xzii_services.util.errors import Refused, require
-from xzii_services.util.render import shell
+from zlktr_services import unit
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.render import shell
 
 EMULATOR_MODEL = '(QEMU xdj-xz)'
 # A file on the controller is checked by sha256sum, or by md5sum where that is all it has (the factory's BusyBox)

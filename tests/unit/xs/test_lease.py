@@ -10,8 +10,8 @@ import time
 from conftest import XS
 import pytest
 
-from xzii_services import lease
-from xzii_services.util import journal
+from zlktr_services import lease
+from zlktr_services.util import journal
 
 PRINT_PID = [sys.executable, '-c', 'import os; print(os.getpid())']
 SLEEP = [sys.executable, '-c', 'import time; time.sleep(30)']

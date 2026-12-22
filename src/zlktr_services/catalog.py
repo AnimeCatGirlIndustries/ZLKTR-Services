@@ -32,11 +32,11 @@ import re
 import shutil
 import time
 
-from xzii_services.image import payload
-from xzii_services.util import journal, render
-from xzii_services.util.errors import Refused, require
-from xzii_services.util.hashing import sha256
-from xzii_services.util.store import relative, store, who
+from zlktr_services.image import payload
+from zlktr_services.util import journal, render
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.store import relative, store, who
 
 FILE = 'catalog.json'
 IMAGE = 'boot.img'

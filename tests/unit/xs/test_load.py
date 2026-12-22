@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from xzii_services.delivery import kexec
+from zlktr_services.delivery import kexec
 
 
 def test_nothing_of_the_running_line_crosses_and_only_the_source_is_added():
@@ -24,8 +24,8 @@ NODE = '/soc/bus@2100000/ethernet@2188000'
     (bytes.fromhex('010000000001'), '01:00:00:00:00:01', None),                          # a group address is no unit's
 ])
 def test_the_address_is_the_running_trees_else_the_environments(monkeypatch, held, ethaddr, told):
-    from xzii_services import unit
-    from xzii_services.delivery import bootenv
+    from zlktr_services import unit
+    from zlktr_services.delivery import bootenv
     answers = {'cat /proc/device-tree/aliases/ethernet0 2>/dev/null || true': NODE.encode() + b'\0',
                f'cat /proc/device-tree{NODE}/local-mac-address 2>/dev/null || true': held}
     monkeypatch.setattr(unit, 'run', lambda command, **options: answers[command])
@@ -36,7 +36,7 @@ def test_the_address_is_the_running_trees_else_the_environments(monkeypatch, hel
 def test_the_address_goes_into_the_tree_at_the_alias_node(tmp_path):
     import subprocess
 
-    from xzii_services.image import fdt
+    from zlktr_services.image import fdt
     source = tmp_path / 't.dts'
     source.write_text('/dts-v1/;\n/ { aliases { ethernet0 = "/soc/ethernet@2188000"; }; soc { ethernet@2188000 { }; }; };\n')
     subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(tmp_path / 't.dtb'), str(source)], check=True, capture_output=True)
@@ -47,7 +47,7 @@ def test_the_address_goes_into_the_tree_at_the_alias_node(tmp_path):
 
 
 def test_one_shared_connection_per_run_and_a_fresh_one_after_kexec(monkeypatch):
-    from xzii_services import unit
+    from zlktr_services import unit
     monkeypatch.delenv(unit.SSH_VARIABLE, raising=False)
     asked = []
     monkeypatch.setattr(unit, '_ask', lambda: asked.append(1) or '192.0.2.2')
@@ -69,7 +69,7 @@ def test_an_image_runs_on_the_device_it_was_built_for_and_a_stock_image_on_eithe
 
 
 def test_only_what_a_device_holds_is_storage(monkeypatch):
-    from xzii_services import unit
+    from zlktr_services import unit
     table = '\n'.join([
         'rootfs / rootfs rw 0 0', 'proc /proc proc rw 0 0', 'sysfs /sys sysfs rw 0 0', 'tmpfs /tmp tmpfs rw 0 0',
         'pstore /sys/fs/pstore pstore rw 0 0', 'tracefs /sys/kernel/tracing tracefs rw 0 0',

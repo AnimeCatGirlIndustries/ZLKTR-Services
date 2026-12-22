@@ -6,7 +6,7 @@ changes at `5cfd7d8`. Findings, line references and test results below refer to 
 
 The goals are compatible. The system needs one definition of a release and one validation pipeline, with explicit profiles and delivery methods. It does not need every compiler, filesystem builder, emulator, and NAND writer merged into one implementation.
 
-`xzii-services` has a useful foundation for development and carefully bounded NAND operations. It is not yet a complete portable installer or a data-preserving system updater. The highest-priority work is connecting the existing contracts and closing validation gaps, rather than a wholesale rewrite or indiscriminate removal of stock support.
+`zlktr-services` has a useful foundation for development and carefully bounded NAND operations. It is not yet a complete portable installer or a data-preserving system updater. The highest-priority work is connecting the existing contracts and closing validation gaps, rather than a wholesale rewrite or indiscriminate removal of stock support.
 
 This assessment covers the services checkout at `31bcb273b36fc552acf3bab2761b74823b684b33`, dated 2026-12-01. Implementation and controller state were not changed. The report and synthetic reproductions are in a scratch clone on `audit/system-review-20261201`.
 
@@ -16,7 +16,7 @@ The review covered the CLI, catalog, TFTP server, leases, image parsers and pack
 
 | Checkout | HEAD when inspected | Working state |
 |---|---|---|
-| xzii-services | `31bcb273b36fc552acf3bab2761b74823b684b33` | Clean main; one checkout, no remote |
+| zlktr-services | `31bcb273b36fc552acf3bab2761b74823b684b33` | Clean main; one checkout, no remote |
 | xz-linux | `0c617a430203ef6e0600f8d4f1e6d16e143d2153` | Clean `xdj-xz/7.3`; source Makefile says 7.3.4 |
 | zlktr-xz | `0a595198f1ca4329f3cb4201f1b0f32c93bbfde6` | Clean main |
 | xz-uboot | `659f023ec53b8426c796e4a14c12e00f8e53c0d7` | Dirty: packaging, slot order, release qualification and related files were in progress |
@@ -31,12 +31,12 @@ Fresh checks in the scratch clone:
 | `uv run pytest -q` | **263 passed in 46.26 s** | Existing host unit suite passes; no fresh controller or emulator qualification |
 | `uv run ruff check` | **Passed** | Existing lint rules pass |
 | `uv build --wheel --out-dir build/audit/dist` | **Passed** | A Python wheel can be built |
-| Isolated import of extracted wheel with Python `-I -S` | **Passed** | `xzii_services.cli` imports without the editable source checkout |
+| Isolated import of extracted wheel with Python `-I -S` | **Passed** | `zlktr_services.cli` imports without the editable source checkout |
 | `uv run python build/audit/probes.py` | **All findings reproduced** | Synthetic-file admission and packaging gaps described below; no device connections |
 
 The [reproduction script](audit/probes-20261201.py) is audit evidence, not a new production test suite. It uses only synthetic fixture files and temporary stores and requires the audited revision's fixtures. The [evidence index](audit/evidence-20261201.json) records source hashes and observations. See the [evidence instructions](audit/README.md) for reproduction on that revision.
 
-The existing flash-root emulator run of 2026-11-30 was also inspected (run by the xzii-services session, `xs flashroot` on xz-emu started directly, on a copy of stock's NAND partition contents). Its builds: kernel `510055db` for the utility and release images, zlktr-xz root `eb8fb1ac`, system volume image `9b97eb3c` (3,936,256 bytes). The plan found the `ubi` partition (230 MiB) ready with 0 bad blocks. The install passed in about 2 minutes: the whole partition formatted, volumes `system` 67,170,304, `config` 8,507,392 and `data` 152,371,200 bytes, the image written by volume update and read back. The release image (no initramfs) then attached UBI, mounted `ubi0:system` read-only and ran the supervisor, which started the deck. The restore wrote the saved partition back and read it back equal to the save, in 3 min 49 s. That run used these older kernel/root artifacts and direct emulator startup. It is not qualification of this entire current source snapshot, a cold-boot installer, sustained audio performance, or physical NAND behavior.
+The existing flash-root emulator run of 2026-11-30 was also inspected (run by the zlktr-services session, `xs flashroot` on xz-emu started directly, on a copy of stock's NAND partition contents). Its builds: kernel `510055db` for the utility and release images, zlktr-xz root `eb8fb1ac`, system volume image `9b97eb3c` (3,936,256 bytes). The plan found the `ubi` partition (230 MiB) ready with 0 bad blocks. The install passed in about 2 minutes: the whole partition formatted, volumes `system` 67,170,304, `config` 8,507,392 and `data` 152,371,200 bytes, the image written by volume update and read back. The release image (no initramfs) then attached UBI, mounted `ubi0:system` read-only and ran the supervisor, which started the deck. The restore wrote the saved partition back and read it back equal to the save, in 3 min 49 s. That run used these older kernel/root artifacts and direct emulator startup. It is not qualification of this entire current source snapshot, a cold-boot installer, sustained audio performance, or physical NAND behavior.
 
 ## What exists now
 
@@ -244,7 +244,7 @@ Retain the current producer boundaries:
 - **xz-linux** owns kernel compilation, configuration, DTBs, driver declarations and kernel manifests. `xzk build` remains the single modern-kernel producer; an umbrella command calls it rather than implementing another compiler path.
 - **zlktr-xz** owns supervisor/deck, root file sets, libraries, `/etc/`, runtime configuration and persistent-data schemas. Initramfs and UBIFS are serializations of explicitly described trees.
 - **xz-uboot** owns loader compilation, loader contracts and ROM/NAND encoding.
-- **xzii-services** owns release resolution, canonical FIT packaging/admission, catalog/export, device preflight, delivery/update/restoration transactions and their records.
+- **zlktr-services** owns release resolution, canonical FIT packaging/admission, catalog/export, device preflight, delivery/update/restoration transactions and their records.
 - **xz-emu** owns the machine model. Qualification runs production bundles and production delivery code against it, with explicit emulated-target deltas.
 
 Add one operator-facing orchestration entry point in `xs` for the complete workflow. It should call the established producers through declared executable/artifact interfaces. Its command names and schema are design work; they are not existing features.

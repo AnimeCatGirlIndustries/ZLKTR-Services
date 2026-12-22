@@ -10,7 +10,7 @@ writes the three words of that header that depend on the kernel behind it.
 import struct
 import zlib
 
-from xzii_services.image import zimage
+from zlktr_services.image import zimage
 
 SIZE = 0x2000
 START_AT = zimage.END_AT - 4

@@ -10,9 +10,9 @@ partition it writes or the new image attaches: the image would then boot to a di
 from dataclasses import dataclass
 import struct
 
-from xzii_services import unit
-from xzii_services.image import fdt
-from xzii_services.util.errors import Refused, require
+from zlktr_services import unit
+from zlktr_services.image import fdt
+from zlktr_services.util.errors import Refused, require
 
 # linux/mtd/mtd-abi.h: the flag a partition has when the kernel allows writes to it
 MTD_WRITEABLE = 0x400

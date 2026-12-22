@@ -25,8 +25,8 @@ one fails its checksum: every valid FCB points at a complete copy throughout.
 import json
 from pathlib import Path
 
-from xzii_services.util.errors import require
-from xzii_services.util.hashing import sha256
+from zlktr_services.util.errors import require
+from zlktr_services.util.hashing import sha256
 
 from . import loader
 

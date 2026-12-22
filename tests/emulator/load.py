@@ -11,10 +11,10 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from xzii_services import unit
-from xzii_services.delivery import kexec, remote
-from xzii_services.image import payload
-from xzii_services.util.hashing import sha256
+from zlktr_services import unit
+from zlktr_services.delivery import kexec, remote
+from zlktr_services.image import payload
+from zlktr_services.util.hashing import sha256
 
 
 def loads(port, images):

@@ -257,7 +257,7 @@ Writing, arming and restart are separate unit-leased operations.
 | Partitions by label: the running table and an image tree's, compared | `delivery/device.py` |
 | Production loader and kernel-slot delivery through emulator SSH | `tests/emulator/bootloader.py`, `tests/emulator/slot.py` |
 
-Paths above are under `src/xzii_services/` except the tests. The ROM/NAND/TFTP
+Paths above are under `src/zlktr_services/` except the tests. The ROM/NAND/TFTP
 recovery test and unchanged-NAND cold-start proof live in sibling xz-uboot.
 
 # Kernel slots

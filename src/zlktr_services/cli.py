@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""xs: the one command of xzii-services.
+"""xs: the one command of zlktr-services.
 
     xs package SPEC --loader BUILD --out DIR    a FIT from a hash-pinned spec, for one loader build
     xs image add NAME FILE [--origin TEXT] [--check 'WHAT PASSED']...
@@ -39,15 +39,15 @@ import subprocess
 import sys
 import threading
 
-from xzii_services import catalog, lease, unit
-from xzii_services.delivery import bootenv, bootloader, flashroot, kexec, program, remote, slot
-from xzii_services.delivery.bootserver import listen as boot_listen
-from xzii_services.delivery.tftp import server
-from xzii_services.image import bootloader as loader_image
-from xzii_services.image import loader, package, payload
-from xzii_services.util import journal, render, store
-from xzii_services.util.errors import Refused
-from xzii_services.util.redact import redact
+from zlktr_services import catalog, lease, unit
+from zlktr_services.delivery import bootenv, bootloader, flashroot, kexec, program, remote, slot
+from zlktr_services.delivery.bootserver import listen as boot_listen
+from zlktr_services.delivery.tftp import server
+from zlktr_services.image import bootloader as loader_image
+from zlktr_services.image import loader, package, payload
+from zlktr_services.util import journal, render, store
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.redact import redact
 
 
 def lease_run(args):
@@ -179,7 +179,7 @@ def serve(args):
     def idle(active):
         if not changed(active):
             return False
-        if subprocess.run([sys.executable, '-c', 'import xzii_services.cli'], capture_output=True).returncode:
+        if subprocess.run([sys.executable, '-c', 'import zlktr_services.cli'], capture_output=True).returncode:
             print('the changed code does not import; still serving with the code this server started with', flush=True)
             return False
         return True

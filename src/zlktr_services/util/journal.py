@@ -7,7 +7,7 @@ import json
 import os
 import time
 
-from xzii_services.util.store import store, who
+from zlktr_services.util.store import store, who
 
 NAME = 'journal.jsonl'
 

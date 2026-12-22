@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import struct
 
-from xzii_services.util.errors import Refused, require
-from xzii_services.util.hashing import sha256
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.hashing import sha256
 
 from . import fdt, words, zimage
 

@@ -45,7 +45,7 @@ reset:
 	cmp	r0, #0
 	/* No list: stay here. After loader B its watchdog, started before the jump, resets the unit
 	 * within a minute. After a kexec the watchdog runs only if the kernel before had it open
-	 * (xzii's supervisor opens it); if not, the unit stays here until a power cycle.
+	 * (the deck's supervisor opens it); if not, the unit stays here until a power cycle.
 	 */
 1:	bne	1b
 	mov	r0, #0

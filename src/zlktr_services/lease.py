@@ -29,8 +29,8 @@ import subprocess
 import sys
 import time
 
-from xzii_services.util import journal
-from xzii_services.util.store import HOLDER_VARIABLE, store
+from zlktr_services.util import journal
+from zlktr_services.util.store import HOLDER_VARIABLE, store
 
 # sysexits' EX_TEMPFAIL: nothing was started because another holds the resource
 HELD = 75
@@ -337,7 +337,7 @@ def taken(resource, purpose):
 def hold(resource, purpose, minutes, wait=0, sole=False):
     """Hold the lease across commands: a detached `run` of a sleep. Returns its note, or exits HELD."""
     seconds = int(minutes * 60)
-    argv = [sys.executable, '-m', 'xzii_services.cli', 'lease', 'run', resource, '--for', purpose, '--wait', str(wait),
+    argv = [sys.executable, '-m', 'zlktr_services.cli', 'lease', 'run', resource, '--for', purpose, '--wait', str(wait),
             '--until', str(time.time() + seconds)] + (['--sole'] if sole else []) + ['--', 'sleep', str(seconds)]
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True)

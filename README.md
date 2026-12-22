@@ -17,10 +17,10 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 
 | Path | What is there |
 |---|---|
-| `src/xzii_services/` | `xs` itself. `cli.py` is the command; `catalog.py`, `lease.py` and `unit.py` hold the catalog, the leases and the connection to the controller |
-| `src/xzii_services/image/` | Images on this computer: packaging (`package.py`), checking a FIT (`payload.py`, `fdt.py`), the kernel command line (`words.py`), a loader build's contract (`loader.py`), NAND packages (`bootloader.py`) |
-| `src/xzii_services/delivery/` | Everything done on the controller: kexec loads, the deck program, the NAND writers, the TFTP server |
-| `src/xzii_services/util/` | Shared pieces: the store, the journal, hashing, refusals, the one renderer for JSON, shell and device-tree text |
+| `src/zlktr_services/` | `xs` itself. `cli.py` is the command; `catalog.py`, `lease.py` and `unit.py` hold the catalog, the leases and the connection to the controller |
+| `src/zlktr_services/image/` | Images on this computer: packaging (`package.py`), checking a FIT (`payload.py`, `fdt.py`), the kernel command line (`words.py`), a loader build's contract (`loader.py`), NAND packages (`bootloader.py`) |
+| `src/zlktr_services/delivery/` | Everything done on the controller: kexec loads, the deck program, the NAND writers, the TFTP server |
+| `src/zlktr_services/util/` | Shared pieces: the store, the journal, hashing, refusals, the one renderer for JSON, shell and device-tree text |
 | `stock/` | Builds of the vendor's Linux 3.0 kernel, for observing the original software: [stock/README.md](stock/README.md) |
 | `tools/` | Capture tools for the stock software and its screen, and a small MII register reader |
 | `probes/` | A TFTP client for the controller, used to measure transfers |
@@ -70,7 +70,7 @@ from the primary umbrella root and share them with every live checkout on this m
 For a new installation the defaults are:
 
 ```sh
-export XS_STORE="${XS_STORE:-$PWD/xzii-services/store}"
+export XS_STORE="${XS_STORE:-$PWD/zlktr-services/store}"
 export ZLKTR_BUILD_DIR="${ZLKTR_BUILD_DIR:-$PWD/build}"
 ```
 

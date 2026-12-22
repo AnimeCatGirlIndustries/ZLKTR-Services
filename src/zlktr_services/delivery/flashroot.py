@@ -32,13 +32,13 @@ import struct
 import time
 import zlib
 
-from xzii_services import unit
-from xzii_services.delivery import device, remote
-from xzii_services.util import journal, render
-from xzii_services.util.errors import Refused, require
-from xzii_services.util.hashing import sha256
-from xzii_services.util.render import shell
-from xzii_services.util.store import relative, run_directory
+from zlktr_services import unit
+from zlktr_services.delivery import device, remote
+from zlktr_services.util import journal, render
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.render import shell
+from zlktr_services.util.store import relative, run_directory
 
 KIND = 'system-volume'
 STAGE = '/tmp/xs-flashroot'

@@ -43,7 +43,7 @@ What depends on the router today:
 | Dependency | Where |
 |---|---|
 | Boot server from the DHCP answer's next-server field | the loader's boot command (xz-uboot `board/pioneerdj/xdj_xz/boot.c`); `network.md`, which asks for a reservation and a boot entry |
-| The controller's name asked of the default gateway's DNS | `src/xzii_services/unit.py`: `route -n get default`, then `dig @gateway`; a VPN's default route asks the wrong machine, and a router that names no DHCP clients answers nothing |
+| The controller's name asked of the default gateway's DNS | `src/zlktr_services/unit.py`: `route -n get default`, then `dig @gateway`; a VPN's default route asks the wrong machine, and a router that names no DHCP clients answers nothing |
 | The desktop's interface kept by name | zlktr-desktop's settings: a change of port is not followed |
 
 What does not: the deck and the desktop find each other by mDNS and DNS-SD on the link, and

@@ -12,10 +12,10 @@ from conftest import SMALL_TABLE as TABLE
 from conftest import WRITER_CONTRACT, G, mtd_answer, tree
 import pytest
 
-from xzii_services.delivery import bootloader as delivery
-from xzii_services.image import bootloader
-from xzii_services.util import store as stores
-from xzii_services.util.hashing import sha256
+from zlktr_services.delivery import bootloader as delivery
+from zlktr_services.image import bootloader
+from zlktr_services.util import store as stores
+from zlktr_services.util.hashing import sha256
 
 ERASE, PAGE, RAW_PAGE, RAW_BLOCK = G.erase, G.page, G.raw_page, G.raw_block
 (A, COPY), (B, _) = G.copies
@@ -232,8 +232,8 @@ class Unit:
 
 @pytest.fixture
 def controller(monkeypatch, store):
-    from xzii_services import unit as unit_module
-    from xzii_services.delivery import kexec
+    from zlktr_services import unit as unit_module
+    from zlktr_services.delivery import kexec
 
     def make(before, **options):
         made = Unit(before, **options)

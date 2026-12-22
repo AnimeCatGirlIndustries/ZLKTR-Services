@@ -1,7 +1,7 @@
 # Boot settings
 
 What the controller boots, and the one settings block it still has: the environment partition, which
-holds the unit's identity. Source: `src/xzii_services/delivery/bootenv.py`.
+holds the unit's identity. Source: `src/zlktr_services/delivery/bootenv.py`.
 
 ## What boots at power-on
 

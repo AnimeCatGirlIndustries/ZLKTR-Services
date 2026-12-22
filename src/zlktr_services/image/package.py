@@ -10,9 +10,9 @@ import subprocess
 import tempfile
 import tomllib
 
-from xzii_services.util import render
-from xzii_services.util.errors import require
-from xzii_services.util.hashing import sha256
+from zlktr_services.util import render
+from zlktr_services.util.errors import require
+from zlktr_services.util.hashing import sha256
 
 from . import fdt, loader, payload, words, zimage
 

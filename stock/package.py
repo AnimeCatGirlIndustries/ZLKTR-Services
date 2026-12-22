@@ -10,8 +10,8 @@ import struct
 import subprocess
 
 from stock import shim
-from xzii_services.image import zimage
-from xzii_services.util.hashing import sha256
+from zlktr_services.image import zimage
+from zlktr_services.util.hashing import sha256
 
 
 def kernel_reservation(elf):

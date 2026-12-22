@@ -2,12 +2,12 @@
 """The NAND as the recovery image's writers see it: the partitions a loader or slot write touches and reads, by label,
 their geometry, raw and ECC reads, and the bounded block writer (one erase block, stopping at the first error, never
 relocating; general nandwrite can relocate after a program failure even with --noskipbad)."""
-from xzii_services import unit
-from xzii_services.delivery import device, kexec, remote
-from xzii_services.image.loader import Geometry
-from xzii_services.util.errors import require
-from xzii_services.util.hashing import sha256
-from xzii_services.util.render import shell
+from zlktr_services import unit
+from zlktr_services.delivery import device, kexec, remote
+from zlktr_services.image.loader import Geometry
+from zlktr_services.util.errors import require
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.render import shell
 
 WRITER = 'mtd-block-write'
 WRITER_SECONDS = 120

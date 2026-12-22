@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 
-from xzii_services import unit
+from zlktr_services import unit
 
 
 def emulated_ssh(port):
@@ -58,7 +58,7 @@ echo > $t/trace
 echo 1 > $t/tracing_on
 ls -l $d/$1.trace.gz $d/$1.dmesg.gz | awk '{{print $5, $NF}}'
 '''
-BEGIN = f'echo > {TRACE}/trace; echo 1 > {TRACE}/tracing_on; echo "$1 begin: $2" > {TRACE}/trace_marker; echo "xzii capture: $1 begin: $2" > /dev/kmsg'
+BEGIN = f'echo > {TRACE}/trace; echo 1 > {TRACE}/tracing_on; echo "$1 begin: $2" > {TRACE}/trace_marker; echo "zlktr capture: $1 begin: $2" > /dev/kmsg'
 # For a run that ends in a power-down (the switch off): only the power controller's link (SPI bus 3, chip select
 # 0, both phases) and the gpiodrv writes, so the reader keeps up; then the trace pipe itself, read over SSH as it fills.
 STREAM_ON = f'''set -eu
@@ -69,7 +69,7 @@ echo 0 > $t/events/xz_observe/xz_config/enable
 echo > $t/trace
 echo 1 > $t/tracing_on
 echo "$1 begin: $2" > $t/trace_marker
-echo "xzii capture: $1 begin: $2" > /dev/kmsg
+echo "zlktr capture: $1 begin: $2" > /dev/kmsg
 echo "# image: $(cat /etc/observe/build-id)  kernel: $(uname -r)  uptime: $(cut -d' ' -f1 /proc/uptime)"
 echo "# clock: $(cat $t/trace_clock)  (the bracketed one; seconds.microseconds)"
 '''

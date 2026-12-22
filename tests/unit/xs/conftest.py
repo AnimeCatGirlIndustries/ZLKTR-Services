@@ -10,11 +10,11 @@ import sys
 from loaderkit import CONTRACT, make_loader
 import pytest
 
-from xzii_services.image import loader, package
-from xzii_services.image import zimage as header
-from xzii_services.util.hashing import sha256
+from zlktr_services.image import loader, package
+from zlktr_services.image import zimage as header
+from zlktr_services.util.hashing import sha256
 
-XS = [sys.executable, '-m', 'xzii_services.cli']
+XS = [sys.executable, '-m', 'zlktr_services.cli']
 
 
 @pytest.fixture(autouse=True)

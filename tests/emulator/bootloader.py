@@ -12,8 +12,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from xzii_services import unit
-from xzii_services.delivery import bootloader, remote
+from zlktr_services import unit
+from zlktr_services.delivery import bootloader, remote
 
 
 def main():

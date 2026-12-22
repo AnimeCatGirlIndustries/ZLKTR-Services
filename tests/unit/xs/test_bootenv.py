@@ -5,10 +5,10 @@ import hashlib
 from conftest import mtd_answer
 import pytest
 
-from xzii_services import unit
-from xzii_services.delivery import bootenv
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
+from zlktr_services import unit
+from zlktr_services.delivery import bootenv
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
 
 FACTORY = {'bootdelay': '0', 'bootcmd': 'run bootcmd_nand', 'bootcmd_nand': 'run bootargs_base bootargs_nand; bootm',
            'bootargs_base': 'setenv bootargs console=ttymxc0,115200 fec_mac=${ethaddr}', 'loadaddr': '0x10800000',

@@ -13,16 +13,16 @@ different packages.
 """
 from pathlib import Path
 
-from xzii_services import catalog, unit
-from xzii_services.delivery import device, kexec, nand_io, remote
-from xzii_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, geometry, raw, writer_done
-from xzii_services.image import bootloader as image
-from xzii_services.image import loader
-from xzii_services.util import journal, render
-from xzii_services.util.errors import Refused, require
-from xzii_services.util.hashing import sha256
-from xzii_services.util.render import shell
-from xzii_services.util.store import relative, run_directory
+from zlktr_services import catalog, unit
+from zlktr_services.delivery import device, kexec, nand_io, remote
+from zlktr_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, geometry, raw, writer_done
+from zlktr_services.image import bootloader as image
+from zlktr_services.image import loader
+from zlktr_services.util import journal, render
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.render import shell
+from zlktr_services.util.store import relative, run_directory
 
 STAGE = '/tmp/xs-loader'
 

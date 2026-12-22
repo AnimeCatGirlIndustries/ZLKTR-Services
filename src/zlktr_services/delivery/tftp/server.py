@@ -20,9 +20,9 @@ import struct
 import threading
 import time
 
-from xzii_services import catalog
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
+from zlktr_services import catalog
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
 
 RRQ, DATA, ACK, ERROR, OACK = 1, 3, 4, 5, 6
 BLOCK = 512

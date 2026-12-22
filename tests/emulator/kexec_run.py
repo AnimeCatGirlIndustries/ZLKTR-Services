@@ -28,7 +28,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import load  # noqa: E402
 
-from xzii_services.util.store import build  # noqa: E402
+from zlktr_services.util.store import build  # noqa: E402
 
 CHECKOUT = Path(__file__).resolve().parents[2]
 ADDRESS = bytes.fromhex('020000000001')

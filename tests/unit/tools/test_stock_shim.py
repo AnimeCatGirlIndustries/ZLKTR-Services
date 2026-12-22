@@ -16,9 +16,9 @@ import pytest
 
 from stock import shim
 from stock.package import carrier_tree, package_spec
-from xzii_services.delivery import kexec
-from xzii_services.image import package, payload, zimage
-from xzii_services.util.hashing import sha256
+from zlktr_services.delivery import kexec
+from zlktr_services.image import package, payload, zimage
+from zlktr_services.util.hashing import sha256
 
 RECIPE = Path(shim.__file__).parent
 CORE, MEM, REVISION, CMDLINE, INITRD2 = 0x54410001, 0x54410002, 0x54410007, 0x54410009, 0x54420005

@@ -59,135 +59,135 @@
       "bytes": 1350,
       "sha256": "c5c5289b8502f9d9cfda9dc2bed271bf630266fc6d6599f4618a0ebeaced63fa"
     },
-    "src/xzii_services/__init__.py": {
+    "src/zlktr_services/__init__.py": {
       "bytes": 134,
       "sha256": "ed114446e513b752d968a4b9d8fd4b62dc012d22a08c80107ca2b04ae2c8c02d"
     },
-    "src/xzii_services/catalog.py": {
+    "src/zlktr_services/catalog.py": {
       "bytes": 9054,
       "sha256": "d98eddaa10d29ddab6733bd9a769f3fc25bdf047de1c7c734e2e0d59c6ca055a"
     },
-    "src/xzii_services/cli.py": {
+    "src/zlktr_services/cli.py": {
       "bytes": 22463,
       "sha256": "40d925becdcbc701dbb6f21b5b20fb8fb652df19b70924f4026e949e651515e9"
     },
-    "src/xzii_services/delivery/__init__.py": {
+    "src/zlktr_services/delivery/__init__.py": {
       "bytes": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
-    "src/xzii_services/delivery/bootenv.py": {
+    "src/zlktr_services/delivery/bootenv.py": {
       "bytes": 8109,
       "sha256": "30587d8f746367e30974c7792e6976f62f6dd272238d5ec36b001f9b2634ec62"
     },
-    "src/xzii_services/delivery/bootloader.py": {
+    "src/zlktr_services/delivery/bootloader.py": {
       "bytes": 11980,
       "sha256": "32278919e0875d7b94a1cb765a2b13ddc80e663ea7183c4e0f88ad5871dde427"
     },
-    "src/xzii_services/delivery/device.py": {
+    "src/zlktr_services/delivery/device.py": {
       "bytes": 7051,
       "sha256": "88861330f226c982743ee6cb9cbd19206c97dbc5e5dfe27af33418919c440d8b"
     },
-    "src/xzii_services/delivery/flashroot.py": {
+    "src/zlktr_services/delivery/flashroot.py": {
       "bytes": 13299,
       "sha256": "b333a376d807b7d3fdffa5ec084ec51bd4814c7eff4510b118ade54112f20f36"
     },
-    "src/xzii_services/delivery/kexec.py": {
+    "src/zlktr_services/delivery/kexec.py": {
       "bytes": 6681,
       "sha256": "37f93b74468780d16eb72d6abcfb88d3bbb6c2acfe171599ffe539110118bc86"
     },
-    "src/xzii_services/delivery/nand_io.py": {
+    "src/zlktr_services/delivery/nand_io.py": {
       "bytes": 5132,
       "sha256": "74511e30ca7c0832f82e4cded44208a80917c19f940f4ea39eba8f6246332e78"
     },
-    "src/xzii_services/delivery/program.py": {
+    "src/zlktr_services/delivery/program.py": {
       "bytes": 4522,
       "sha256": "ca8134285dfb87b673512761d16e5355478435bcf8be9cf3ed48647473af138e"
     },
-    "src/xzii_services/delivery/quiesce.py": {
+    "src/zlktr_services/delivery/quiesce.py": {
       "bytes": 4364,
       "sha256": "a90b293a446486c4db9486ab5cf981f406e33df2d9b84bf328cf5be6cf154662"
     },
-    "src/xzii_services/delivery/remote.py": {
+    "src/zlktr_services/delivery/remote.py": {
       "bytes": 2704,
       "sha256": "b7a67773e2db4b138a354773c3e9444156a99bf23efe87b717c255035589f57c"
     },
-    "src/xzii_services/delivery/slot.py": {
+    "src/zlktr_services/delivery/slot.py": {
       "bytes": 11006,
       "sha256": "5d7ce5f00763eb2e68a18a527e389ffbf92275dc77e7c8e0644b11ceec98cede"
     },
-    "src/xzii_services/delivery/tftp/__init__.py": {
+    "src/zlktr_services/delivery/tftp/__init__.py": {
       "bytes": 0,
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
-    "src/xzii_services/delivery/tftp/server.py": {
+    "src/zlktr_services/delivery/tftp/server.py": {
       "bytes": 7088,
       "sha256": "9da844011ad338d5ce0154ab6a58f4ca17f03c9c0838c3553c348a9f64971c05"
     },
-    "src/xzii_services/image/__init__.py": {
+    "src/zlktr_services/image/__init__.py": {
       "bytes": 117,
       "sha256": "e5592ec615aaf8e7e007eca4ab9d4b1dd331eb6dfcb20cbabb903e0cdbccf1c6"
     },
-    "src/xzii_services/image/bootloader.py": {
+    "src/zlktr_services/image/bootloader.py": {
       "bytes": 10701,
       "sha256": "4b8675ade91a4382e6b09c3d9faf966e47f538f559163266894d2ee59536480d"
     },
-    "src/xzii_services/image/fdt.py": {
+    "src/zlktr_services/image/fdt.py": {
       "bytes": 4230,
       "sha256": "62222c25736dd377a8080021104f07b1e1c6e3d57c681f3170cd3d57700b1be1"
     },
-    "src/xzii_services/image/loader.py": {
+    "src/zlktr_services/image/loader.py": {
       "bytes": 4779,
       "sha256": "062e6c330f28edc45ab917a8a2557394ff6c5b683ddaa976c3f09815fc4f25cf"
     },
-    "src/xzii_services/image/nand.py": {
+    "src/zlktr_services/image/nand.py": {
       "bytes": 2585,
       "sha256": "7f6b7c32064b3e6a68c60cbf23f785b883f507878855cade1efc79cfa1098a51"
     },
-    "src/xzii_services/image/package.py": {
+    "src/zlktr_services/image/package.py": {
       "bytes": 9342,
       "sha256": "ad98b70fcd26f0f0ed7ea8a4f448de646ad65f77c31a301a27ebac7590696557"
     },
-    "src/xzii_services/image/payload.py": {
+    "src/zlktr_services/image/payload.py": {
       "bytes": 5205,
       "sha256": "45cd1b91eccd2c9aa554960ccc4055c24897a9a5435c98051dc0927d195f95c7"
     },
-    "src/xzii_services/image/words.py": {
+    "src/zlktr_services/image/words.py": {
       "bytes": 4386,
       "sha256": "e363ae6d277c5cd73b27ca49fc00bb701cbc996fd8a37c0aeb476f5bf1de1c3d"
     },
-    "src/xzii_services/image/zimage.py": {
+    "src/zlktr_services/image/zimage.py": {
       "bytes": 2345,
       "sha256": "14900021c0977da2a663887a4c3e16108a18b66026a499b12125ea5eb6a95012"
     },
-    "src/xzii_services/lease.py": {
+    "src/zlktr_services/lease.py": {
       "bytes": 16573,
       "sha256": "dd95c6b63e13e15c603742e49e893521f49ff6176d079dd12d5c43780a2cc693"
     },
-    "src/xzii_services/unit.py": {
+    "src/zlktr_services/unit.py": {
       "bytes": 5008,
       "sha256": "09ebc7f7d9287b3322dacf0467c48433ad6abce3d42aec87e57cfd119dae3b99"
     },
-    "src/xzii_services/util/__init__.py": {
+    "src/zlktr_services/util/__init__.py": {
       "bytes": 118,
       "sha256": "078eedf92b1e1c7fb9a4d817a0a25a782ff6d14cdda8e12c1edcc06fd019146b"
     },
-    "src/xzii_services/util/errors.py": {
+    "src/zlktr_services/util/errors.py": {
       "bytes": 587,
       "sha256": "d986de209d82442c674266510fc96bb60e808c89867810869958be5169127829"
     },
-    "src/xzii_services/util/hashing.py": {
+    "src/zlktr_services/util/hashing.py": {
       "bytes": 552,
       "sha256": "9c2925f0e69aa42786a54677077489944a68471b7808fbe39805df7a0a31d557"
     },
-    "src/xzii_services/util/journal.py": {
+    "src/zlktr_services/util/journal.py": {
       "bytes": 990,
       "sha256": "0645eb45b1bcaba4814ba4809683f81dc1c0c2150864b5d168ba9bd40327dbf6"
     },
-    "src/xzii_services/util/redact.py": {
+    "src/zlktr_services/util/redact.py": {
       "bytes": 464,
       "sha256": "4dd7e3d69b7c3021291900050bc41e1eda993a2e34adef793c6124f7e34e42e6"
     },
-    "src/xzii_services/util/store.py": {
+    "src/zlktr_services/util/store.py": {
       "bytes": 1334,
       "sha256": "b05e681504e03b45d683fbfa9d4a91d390d3203efdbc549ef74ee4960b9ceab0"
     },
@@ -549,12 +549,12 @@
     {
       "command": "uv build --wheel --out-dir build/audit/dist",
       "exit_code": 0,
-      "result": "xzii_services-0.0.0-py3-none-any.whl"
+      "result": "zlktr_services-0.0.0-py3-none-any.whl"
     },
     {
       "check": "Isolated extracted wheel import with Python -I -S",
       "exit_code": 0,
-      "result": "37 wheel members; xzii_services package and dist-info only; import succeeds."
+      "result": "37 wheel members; zlktr_services package and dist-info only; import succeeds."
     },
     {
       "command": "uv run python build/audit/probes.py",
@@ -589,7 +589,7 @@
   },
   "older_emulator_evidence": {
     "date": "2026-11-30",
-    "run_by": "xzii-services session",
+    "run_by": "zlktr-services session",
     "route": "xs flashroot on xz-emu started directly, on a copy of stock NAND partition contents",
     "builds": {
       "kernel": "510055db",

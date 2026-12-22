@@ -21,7 +21,7 @@ An interactive SSH connection alone does not verify that Python has access.
 
 `xs serve` also answers a loader's DHCP broadcast with where this host is: a proxyDHCP answer,
 a BOOTP reply that gives no address and names the boot server
-(`src/xzii_services/delivery/bootserver/`). The lease still comes from the network's own DHCP
+(`src/zlktr_services/delivery/bootserver/`). The lease still comes from the network's own DHCP
 server, which holds nothing about this host or the controller.
 
 | | |

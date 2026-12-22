@@ -18,13 +18,13 @@ are the same operation on different packages.
 import json
 from pathlib import Path
 
-from xzii_services.delivery import device, nand_io, remote
-from xzii_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, raw, writer_done
-from xzii_services.image import loader
-from xzii_services.util import journal, render
-from xzii_services.util.errors import require
-from xzii_services.util.hashing import sha256
-from xzii_services.util.store import relative, run_directory
+from zlktr_services.delivery import device, nand_io, remote
+from zlktr_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, raw, writer_done
+from zlktr_services.image import loader
+from zlktr_services.util import journal, render
+from zlktr_services.util.errors import require
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.store import relative, run_directory
 
 SLOTS = {'a': 'kernel_a', 'b': 'kernel_b'}
 STAGE = '/tmp/xs-slot'

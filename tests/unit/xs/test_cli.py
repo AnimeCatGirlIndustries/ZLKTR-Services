@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What every verb exits with: one code per outcome, whichever module refused or failed."""
-from xzii_services import cli, lease, unit
-from xzii_services.util.errors import Refused
+from zlktr_services import cli, lease, unit
+from zlktr_services.util.errors import Refused
 
 
 def run_raising(monkeypatch, failure):

@@ -7,9 +7,9 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 
-from xzii_services.util.errors import Refused, require
-from xzii_services.util.hashing import sha256
-from xzii_services.util.store import build
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.store import build
 
 SCHEMA = 'xz-uboot.contract/1'
 # Published loader builds are in the build store's loader/, each in a directory named by its build id (xz-uboot's

@@ -11,11 +11,11 @@ from conftest import FULL_NAND, mtd_answer, tree
 from conftest import TABLE as BOARD
 import pytest
 
-from xzii_services import unit
-from xzii_services.delivery import flashroot
-from xzii_services.util import store as stores
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
+from zlktr_services import unit
+from zlktr_services.delivery import flashroot
+from zlktr_services.util import store as stores
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
 
 MiB = 1 << 20
 ERASE = 0x20000

@@ -3,9 +3,9 @@
 from conftest import TABLE, mtd_answer, tree
 import pytest
 
-from xzii_services import unit
-from xzii_services.delivery import device
-from xzii_services.util.errors import Refused
+from zlktr_services import unit
+from zlktr_services.delivery import device
+from zlktr_services.util.errors import Refused
 
 
 def answer(table=TABLE, running_tree=None, **options):

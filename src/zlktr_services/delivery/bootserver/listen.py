@@ -16,7 +16,7 @@ import socket
 import struct
 import sys
 
-from xzii_services.delivery.bootserver import answer
+from zlktr_services.delivery.bootserver import answer
 
 # how often the host's interfaces are read again, and the longest a stop waits
 PERIOD = 2.0

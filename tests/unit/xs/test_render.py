@@ -5,8 +5,8 @@ import subprocess
 
 import pytest
 
-from xzii_services.image import fdt
-from xzii_services.util import render
+from zlktr_services.image import fdt
+from zlktr_services.util import render
 
 
 def test_a_document_is_sorted_indented_and_ends_in_a_newline():

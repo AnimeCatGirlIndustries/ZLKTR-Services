@@ -19,13 +19,13 @@ import subprocess
 import tempfile
 import time
 
-from xzii_services import unit
-from xzii_services.delivery import bootenv, remote
-from xzii_services.image import fdt, payload, words
-from xzii_services.util import journal
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
-from xzii_services.util.render import shell
+from zlktr_services import unit
+from zlktr_services.delivery import bootenv, remote
+from zlktr_services.image import fdt, payload, words
+from zlktr_services.util import journal
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.render import shell
 
 STAGE = '/tmp/xs-load'
 SOURCE = f'{words.SOURCE}=kexec'

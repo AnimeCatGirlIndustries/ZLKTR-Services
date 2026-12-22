@@ -4,10 +4,10 @@ import struct
 
 import pytest
 
-from xzii_services import unit
-from xzii_services.delivery import program
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
+from zlktr_services import unit
+from zlktr_services.delivery import program
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
 
 ARM = b'\x7fELF\x01\x01\x01' + bytes(11) + struct.pack('<H', 40) + bytes(30)
 

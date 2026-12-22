@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The zImage header reader (xzii_services.image.zimage): its sizes, and what it refuses."""
+"""The zImage header reader (zlktr_services.image.zimage): its sizes, and what it refuses."""
 import struct
 
 from conftest import zimage
 import pytest
 
-from xzii_services.image import zimage as header
-from xzii_services.util.errors import Refused
+from zlktr_services.image import zimage as header
+from zlktr_services.util.errors import Refused
 
 
 def test_the_sizes_are_the_tables():

@@ -10,10 +10,10 @@ import struct
 import sys
 import tempfile
 
-from xzii_services import catalog, cli
-from xzii_services.delivery import flashroot
-from xzii_services.delivery.tftp import server
-from xzii_services.image import loader, package, payload
+from zlktr_services import catalog, cli
+from zlktr_services.delivery import flashroot
+from zlktr_services.delivery.tftp import server
+from zlktr_services.image import loader, package, payload
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tests/unit/xs'))

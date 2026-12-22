@@ -6,7 +6,7 @@ without searching for its contents or depending on image ordering.
 """
 import struct
 
-from xzii_services.util.errors import Refused, require
+from zlktr_services.util.errors import Refused, require
 
 MAGIC = 0xD00DFEED
 

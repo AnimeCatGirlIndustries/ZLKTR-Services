@@ -3,8 +3,8 @@
 from conftest import TABLE
 import pytest
 
-from xzii_services.image import loader
-from xzii_services.util.errors import Refused
+from zlktr_services.image import loader
+from zlktr_services.util.errors import Refused
 
 MiB = 1 << 20
 

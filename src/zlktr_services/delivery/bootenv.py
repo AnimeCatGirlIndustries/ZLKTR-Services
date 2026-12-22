@@ -21,14 +21,14 @@ import struct
 import time
 import zlib
 
-from xzii_services import unit
-from xzii_services.delivery import remote
-from xzii_services.delivery.device import partition
-from xzii_services.util import journal
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
-from xzii_services.util.render import shell
-from xzii_services.util.store import relative, store
+from zlktr_services import unit
+from zlktr_services.delivery import remote
+from zlktr_services.delivery.device import partition
+from zlktr_services.util import journal
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
+from zlktr_services.util.render import shell
+from zlktr_services.util.store import relative, store
 
 SIZE = 0x20000
 PARTITION = 'env'
@@ -126,7 +126,7 @@ def write(block, say=print):
     target, writable = device()
     if not writable:
         raise Refused(f'the kernel the controller is running keeps the {PARTITION} partition read-only: '
-                      'boot a utility image built from xzii, whose trees leave every partition writable')
+                      'boot a utility image, whose tree leaves every partition writable')
     eraser = unit.text('command -v flash_erase || true')
     if not eraser:
         raise Refused('the running system has no flash_erase: write the environment from the recovery image or the factory system')

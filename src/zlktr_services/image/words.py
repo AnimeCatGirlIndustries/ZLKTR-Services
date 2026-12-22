@@ -14,7 +14,7 @@ the source (delivery), and reading the words below as labels.
 """
 import re
 
-from xzii_services.util.errors import require
+from zlktr_services.util.errors import require
 
 STOCK = 'xzii.profile=stock'
 IMAGE = 'zlktr.image'

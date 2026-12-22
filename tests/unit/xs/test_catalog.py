@@ -9,10 +9,10 @@ import threading
 from conftest import XS
 import pytest
 
-from xzii_services import catalog
-from xzii_services.util import journal
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
+from zlktr_services import catalog
+from zlktr_services.util import journal
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
 
 
 def xs(*words):
@@ -31,12 +31,12 @@ def tamper(path, data=b'tampered'):
 def test_add_list_select(fits, store):
     assert xs('list').stdout.startswith('no images\nxdj/boot.itb: nothing')
     image = (fits() / 'boot.itb').read_bytes()
-    added = xs('image', 'add', 'utility-1', str(fits() / 'boot.itb'), '--origin', 'xzii e702c8b', '--check', 'the emulator check at e702c8b')
+    added = xs('image', 'add', 'utility-1', str(fits() / 'boot.itb'), '--origin', 'zlktr-xz e702c8b', '--check', 'the emulator check at e702c8b')
     assert added.returncode == 0 and f'utility-1: hardware recovery {catalog.payload.inspect(image).image_id}, {len(image)} bytes' in added.stdout
     assert (store / 'images' / 'utility-1' / 'boot.img').read_bytes() == image
     held = json.loads(xs('list', '--json').stdout)
     entry = held['images']['utility-1']
-    assert held['selected'] == {} and entry['bytes'] == len(image) and entry['sha256'] == sha256(image) and entry['origin'] == 'xzii e702c8b'
+    assert held['selected'] == {} and entry['bytes'] == len(image) and entry['sha256'] == sha256(image) and entry['origin'] == 'zlktr-xz e702c8b'
     assert (entry['target'], entry['profile'], entry['manifest_sha256']) == ('hardware', 'recovery', None)
     assert [check['what'] for check in entry['checks']] == ['the emulator check at e702c8b']
     assert xs('select', 'utility-1').returncode == 0

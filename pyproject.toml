@@ -1,8 +1,8 @@
-# xzii-services: everything between "a build" and "running on the controller": the image catalog, the TFTP
+# zlktr-services: everything between "a build" and "running on the controller": the image catalog, the TFTP
 # server, the boot environment, the kexec load, the leases of this machine's exclusive resources, and the
-# stock 3.0 builds. One command, `xs` (src/xzii_services). README.md. Nothing of xzii is imported.
+# stock 3.0 builds. One command, `xs` (src/zlktr_services). README.md. It imports no other project.
 [project]
-name = "xzii-services"
+name = "zlktr-services"
 version = "0.0.0"
 description = "Delivery of images to the XDJ-XZ: catalog, TFTP, boot environment, kexec, leases"
 requires-python = ">=3.12"
@@ -11,7 +11,7 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]
-xs = "xzii_services.cli:main"
+xs = "zlktr_services.cli:main"
 
 [dependency-groups]
 dev = [

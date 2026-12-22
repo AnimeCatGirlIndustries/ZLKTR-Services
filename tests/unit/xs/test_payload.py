@@ -5,11 +5,11 @@ import struct
 from conftest import MODERN_MAP, spec_at
 import pytest
 
-from xzii_services.delivery import kexec
-from xzii_services.image import fdt, package, payload, words
-from xzii_services.image.zimage import memory
-from xzii_services.util.errors import Refused
-from xzii_services.util.hashing import sha256
+from zlktr_services.delivery import kexec
+from zlktr_services.image import fdt, package, payload, words
+from zlktr_services.image.zimage import memory
+from zlktr_services.util.errors import Refused
+from zlktr_services.util.hashing import sha256
 
 # the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
 STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
@@ -196,7 +196,7 @@ def test_under_the_supervisor_its_restart_hands_over_whatever_is_mounted_or_runn
 
 
 def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path, monkeypatch, capsys, loader):
-    from xzii_services import catalog, cli
+    from zlktr_services import catalog, cli
     out = tmp_path / 'package'
     package.package(spec_at(tmp_path), out, build=loader)
     assert cli.main(['image', 'add', 'recovery', str(out)]) == 0

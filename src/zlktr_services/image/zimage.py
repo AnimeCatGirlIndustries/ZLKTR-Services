@@ -2,7 +2,7 @@
 """The ARM zImage's own header (arch/arm/boot/compressed/head.S and vmlinux.lds.S)."""
 import struct
 
-from xzii_services.util.errors import Refused
+from zlktr_services.util.errors import Refused
 
 MAGIC_AT = 0x24
 MAGIC = 0x016F2818

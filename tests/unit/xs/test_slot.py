@@ -7,10 +7,10 @@ from conftest import SMALL_TABLE as TABLE
 from conftest import WRITER_CONTRACT, G, fdt, mtd_answer, tree
 import pytest
 
-from xzii_services import unit
-from xzii_services.delivery import kexec, slot
-from xzii_services.util import store as stores
-from xzii_services.util.hashing import sha256
+from zlktr_services import unit
+from zlktr_services.delivery import kexec, slot
+from zlktr_services.util import store as stores
+from zlktr_services.util.hashing import sha256
 
 SIZE = G.sizes['kernel_b']
 RAW = G.raw(SIZE)

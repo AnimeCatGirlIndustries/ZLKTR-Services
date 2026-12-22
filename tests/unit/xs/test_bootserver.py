@@ -2,7 +2,7 @@
 """The boot server's answer: a loader of ours is told where this host is, and nobody else is told anything."""
 import struct
 
-from xzii_services.delivery.bootserver import answer as boot
+from zlktr_services.delivery.bootserver import answer as boot
 
 CHADDR = bytes((2, 0, 0, 0, 0, 1)) + bytes(10)
 
@@ -62,7 +62,8 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
     import socket
     import threading
     import time
-    from xzii_services.delivery.bootserver import listen
+
+    from zlktr_services.delivery.bootserver import listen
 
     name = next(n for _, n in socket.if_nameindex() if n.startswith('lo'))
     index = socket.if_nametoindex(name)
@@ -96,7 +97,8 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
     """The journal refuses one answer's record: the failure is said and recorded, and the answer goes on."""
     import socket
     import threading
-    from xzii_services.delivery.bootserver import listen
+
+    from zlktr_services.delivery.bootserver import listen
 
     monkeypatch.setattr(listen, 'FAILED_WAIT', 0.01)
     name = next(n for _, n in socket.if_nameindex() if n.startswith('lo'))
@@ -142,6 +144,6 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
 
 
 def test_the_hosts_interfaces_are_read_and_the_loopback_left_out():
-    from xzii_services.delivery.bootserver import listen
+    from zlktr_services.delivery.bootserver import listen
     found = listen.interfaces()
     assert all(not address.startswith('127.') and index > 0 for index, address in found.values())
