@@ -84,12 +84,12 @@ CMDLINE, INITRD2, at 0x10000100) and enters the zImage with `r1` = 3980.
 | REVISION | computed as stock loader A computes it: the silicon's identity words and the XZ's board revision |
 | MEM | `/memory` |
 | INITRD2 | `/chosen/linux,initrd-start` and `-end`, where the loader put the root |
-| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it at every start, `xs load` in the tree it hands over a kexec); and `xzii.watchdog=1` when the shim finds the SoC's watchdog running |
+| CMDLINE | `/chosen/bootargs`, with `fec_mac=` added from the Ethernet address: the node the `ethernet0` alias names (loader B fills it at every start, `xs load` in the tree it hands over a kexec); and `zlktr.watchdog=1` when the shim finds the SoC's watchdog running |
 
 The modern loader starts the SoC's watchdog before it jumps, and a kernel of ours that had it open leaves it
 running at a kexec; it cannot be stopped, and the 3.0 driver services it only while its device is
 open. The shim reads the watchdog's control register and says what it finds on the command line
-(`xzii.watchdog=1`). The first thing every root's `/init` runs is `watchdog.sh`: on that word it starts
+(`zlktr.watchdog=1`). The first thing every root's `/init` runs is `watchdog.sh`: on that word it starts
 BusyBox's `watchdog` on the device, and the build refuses a root without the applet; without the
 word the step does nothing and the watchdog stays off. With the watchdog running, a root that hangs,
 or the factory's own shutdown, ends in a reset within a minute, and the unit starts again from its loaders.
@@ -108,7 +108,7 @@ same bytes: loader B runs it at 0x12000000, kexec at 0x10008000.
 The tree such an image is packaged with is `carrier.dts`, compiled by the host's `dtc` into the build
 as `carrier.dtb`. It describes no board: it holds the command line (its one home: the line the stock
 kernel runs with from NAND on the unit, less `fec_mac=`, which the shim adds, and `mtdparts=`, which
-these kernels have no flash driver to read; and `xzii.profile=stock`), `/memory`, and the `ethernet0`
+these kernels have no flash driver to read; and `zlktr.profile=stock`), `/memory`, and the `ethernet0`
 alias with its node for loader B to write the address to.
 
 The build writes `package.toml`, the `xs package` spec for its files (profile `stock`, a FIT):

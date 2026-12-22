@@ -8,7 +8,7 @@ the source (delivery), and reading the words below as labels.
     dev                      the development plan: with an initramfs, a utility image; on a release from a root
                              device, the release run for development (SSH beside the deck); neither: release
     rdinit=/bin/sh           diagnostic: a utility image that starts a shell
-    xzii.profile=stock       the stock 3.0 kernel behind its shim
+    zlktr.profile=stock       the stock 3.0 kernel behind its shim
     rdinit=PATH              the image carries an initramfs and starts PATH in it
     init=PATH root=DEVICE    the image has no initramfs: it mounts DEVICE (a release from flash: ubi0:system)
 """
@@ -16,7 +16,7 @@ import re
 
 from zlktr_services.util.errors import require
 
-STOCK = 'xzii.profile=stock'
+STOCK = 'zlktr.profile=stock'
 IMAGE = 'zlktr.image'
 SOURCE = 'zlktr.source'
 PROFILES = ('recovery', 'utility', 'release', 'diagnostic', 'stock')

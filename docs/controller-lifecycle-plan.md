@@ -156,7 +156,7 @@ Audit: F9/F10/F13. Depends on P1–P5 for full lifecycle acceptance.
    not only mocked Python entry points.
 2. Compare paired-target manifests and normalized DTB differences against an explicit allowlist. Check
    identical userspace/kernel artifacts wherever required and declared driver/capability differences.
-3. Replace remaining archived-xzii qualification dependencies through the owning sibling sessions;
+3. Replace remaining qualification dependencies on the archived deck project through the owning sibling sessions;
    converge exported TFTP-tree handling on one contract while preserving deliberate fault fixtures.
 4. Define supported hosts and explicit state/toolchain/store/device configuration. Remove requirements
    for this machine's directory layout and router resolver. Keep network operations on direct LAN.

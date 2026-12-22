@@ -73,7 +73,7 @@ A spec that still names `bootargs` is refused. `xs` judges no image: the line is
 refuses it only when it is not literal words (it goes into device-tree source and shell lines) or already
 carries the words `xs` adds, the identity and the delivery source. An `initrd` is packaged when the spec gives
 one; a FIT without one needs a loader whose contract boots that. The spec's `profile` is a label `xs` records.
-`image/words.py` reads `emu` (the emulator's tree) and `xzii.profile=stock` (the stock kernel, delivered to
+`image/words.py` reads `emu` (the emulator's tree) and `zlktr.profile=stock` (the stock kernel, delivered to
 either machine) from the line; the supervisor reads its own words from `/proc/cmdline`.
 
 Identity covers the input hashes (the tree's command line with them), target, profile and release.

@@ -13,7 +13,7 @@ from zlktr_services.util.hashing import sha256
 
 # the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
 STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
-STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
+STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 zlktr.profile=stock rdinit=/init'
 
 
 def test_package_roundtrip_and_policy_identity(tmp_path, loader):

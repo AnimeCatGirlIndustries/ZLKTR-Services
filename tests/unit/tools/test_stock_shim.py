@@ -24,7 +24,7 @@ RECIPE = Path(shim.__file__).parent
 CORE, MEM, REVISION, CMDLINE, INITRD2 = 0x54410001, 0x54410002, 0x54410007, 0x54410009, 0x54420005
 NOT_A_TREE, NO_MEMORY, NO_COMMAND_LINE, BAD_ROOT_RANGE, COMMAND_LINE_TOO_LONG, NO_ROOM = range(1, 7)
 XZ = 0x63715  # what the stock kernel reports on a unit: DIGPROG 0x00630005, the XZ's board revision
-STOCK = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init'
+STOCK = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 zlktr.profile=stock rdinit=/init'
 ADDRESS = bytes.fromhex('021122334455')  # a locally administered address, no unit's
 
 
@@ -137,12 +137,12 @@ def test_leading_spaces_are_skipped_as_u_boot_skips_them(lib):
 
 def test_a_running_watchdog_is_told_on_the_command_line(lib):
     line = STOCK + ' zlktr.image=0123456789ab zlktr.source=tftp'
-    assert tags(lib, tree(loader_b(line)), watchdog=4) == expected(line + ' fec_mac=02:11:22:33:44:55 xzii.watchdog=1')
-    assert tags(lib, tree(loader_b(line, address=bytes(6))), watchdog=1) == expected(line + ' xzii.watchdog=1')
+    assert tags(lib, tree(loader_b(line)), watchdog=4) == expected(line + ' fec_mac=02:11:22:33:44:55 zlktr.watchdog=1')
+    assert tags(lib, tree(loader_b(line, address=bytes(6))), watchdog=1) == expected(line + ' zlktr.watchdog=1')
     assert tags(lib, tree(loader_b(line)), watchdog=0) == expected(line + ' fec_mac=02:11:22:33:44:55')
-    # the word counts against the kernel's limit: 16 characters
-    fits = STOCK + ' a=' + 'x' * (1023 - 16 - len(STOCK) - 3)
-    assert tags(lib, tree(loader_b(fits, address=bytes(6))), watchdog=4) == expected(fits + ' xzii.watchdog=1')
+    # the word counts against the kernel's limit: 17 characters
+    fits = STOCK + ' a=' + 'x' * (1023 - 17 - len(STOCK) - 3)
+    assert tags(lib, tree(loader_b(fits, address=bytes(6))), watchdog=4) == expected(fits + ' zlktr.watchdog=1')
     assert tags(lib, tree(loader_b(fits + 'x', address=bytes(6))), watchdog=4) == -COMMAND_LINE_TOO_LONG
 
 

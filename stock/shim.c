@@ -14,7 +14,7 @@
  * The address is the unit's and is in no package: loader B writes it to the node the ethernet0 alias
  * names, and `xs load` writes it there in the tree it hands over a kexec.
  *
- * One word more than loader A's line, when the SoC's watchdog is found running: xzii.watchdog=1.
+ * One word more than loader A's line, when the SoC's watchdog is found running: zlktr.watchdog=1.
  * Loader B starts it before its jump and a kernel that had it open leaves it running at a kexec; it
  * cannot be stopped, and the root has to service it (watchdog.sh). Loader A leaves it off, and its
  * line never has the word.
@@ -253,7 +253,7 @@ int xz_tags(const u8 *blob, u32 limit, u32 revision, u32 watchdog, u32 *out, u32
 {
 	static const char digits[] = "0123456789abcdef";
 	static const char fec_mac[] = " fec_mac=";
-	static const char running[] = " xzii.watchdog=1";
+	static const char running[] = " zlktr.watchdog=1";
 	struct tree t;
 	const u8 *reg, *args, *start, *end, *alias, *mac = 0;
 	u32 length, address_cells, size_cells, base, size, root = 0, root_end = 0;

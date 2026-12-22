@@ -197,7 +197,7 @@ Evidence: `cli.py:261,448`, `image/package.py:93`, `delivery/kexec.py:81`, `deli
 
 ### F13 Priority 2 Qualification retains archived integration code
 
-The services production package does not import xzii. The inspected xz-uboot emulator framework still snapshots/imports xzii monitor and NAND tooling and copies required built tools/fixtures. Its `tftp_put()` also constructs a TFTP manifest independently in the exported-tree format. Thus the larger system has not fully completed the archive boundary even though services itself has.
+The services production package imports nothing of the archived deck project. The inspected xz-uboot emulator framework still snapshots/imports that project's monitor and NAND tooling and copies required built tools/fixtures. Its `tftp_put()` also constructs a TFTP manifest independently in the exported-tree format. Thus the larger system has not fully completed the archive boundary even though services itself has.
 
 Move the necessary qualification interfaces to their current owners and consume one exported-tree contract. Keep deliberate fault-fixture generation distinct from the production path. This is sibling work, and the inspected xz-uboot files were actively changing; it should not be treated as an instruction to remove them from this checkout.
 
@@ -231,7 +231,7 @@ The docs are useful and unusually explicit about many NAND failure cases. The pr
 | `docs/plan.md` | Omits several current paths from its status inventory | Include deck replacement, flash-root provisioning, release without initrd and update limitations |
 | `docs/boot-settings.md` and packaging | Describe one deployed slot order | Separate the deployed unit's known state from a bundle's loader-contract order; sibling A-first work is uncommitted |
 | `stock/README.md:122` versus later sitting/cold-start references | Says neither route has booted stock on hardware | Reconcile against the exact physical records; do not infer a successful boot from a sitting plan |
-| `bootenv.write()` refusal text | Sends the user to a utility image built from archived xzii | Name the present kernel/root producers |
+| `bootenv.write()` refusal text | Sends the user to a utility image built from the archived deck project | Name the present kernel/root producers |
 | Flash-root restore description | Says it refuses changed bad blocks | State the actual count-only test until backup/map admission is improved |
 | FIT reproducibility language | Can be read as a whole-image-build guarantee | Name the layer and distinguish producer reproducibility |
 

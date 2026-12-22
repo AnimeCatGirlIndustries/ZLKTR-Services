@@ -23,7 +23,7 @@
 	#size-cells = <1>;
 
 	chosen {
-		bootargs = "console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 xzii.profile=stock rdinit=/init";
+		bootargs = "console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 zlktr.profile=stock rdinit=/init";
 	};
 
 	aliases {

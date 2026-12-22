@@ -17,7 +17,7 @@ ARM executable:
 ```sh
 docker run --rm --platform linux/amd64 --network none \
   --mount type=bind,source=$PWD/tools/mii_read,target=/src,readonly \
-  --mount type=bind,source=OUT,target=/out xzii-stock-kbuild sh /src/build.sh
+  --mount type=bind,source=OUT,target=/out zlktr-stock-kbuild sh /src/build.sh
 ```
 
 It is not in the stock root: at the sitting it is copied to the unit's `/tmp` over SSH with its SHA-256

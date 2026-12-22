@@ -24,7 +24,7 @@ def main():
             parser.error('missing input: ' + name)
     args.out.mkdir(parents=True, exist_ok=False)
     recipe = ROOT / 'stock'
-    image = 'xzii-stock-kbuild'
+    image = 'zlktr-stock-kbuild'
     with (args.out / 'container-build.log').open('wb') as log:
         subprocess.run(['docker', 'build', '--platform', 'linux/amd64', '-t', image, str(recipe)],
                        stdout=log, stderr=subprocess.STDOUT, check=True)

@@ -35,7 +35,7 @@ def emulated_ssh(port):
 
 
 MAC = re.compile(r'([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}')
-ADDRESS = re.compile(r'(xzii\.utility\.address|xzii\.utility\.mac|fec_mac)=\S+')
+ADDRESS = re.compile(r'(zlktr\.utility\.address|zlktr\.utility\.mac|fec_mac)=\S+')
 TRACE = '/sys/kernel/debug/tracing'
 # On the unit: stop recording, write the header and the buffer, start again empty. $1 label, $2 whole or window.
 DUMP = f'''set -eu

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 set -eu
 cd /work/linux
-export KBUILD_BUILD_USER=xzii KBUILD_BUILD_HOST=stock-observe
+export KBUILD_BUILD_USER=zlktr KBUILD_BUILD_HOST=stock-observe
 export KBUILD_BUILD_TIMESTAMP='Mon Nov 16 00:00:00 UTC 2026' KBUILD_BUILD_VERSION=1
 arm-linux-gnueabi-gcc --version > /out/compiler.txt
 make -j"${JOBS:-8}" zImage modules

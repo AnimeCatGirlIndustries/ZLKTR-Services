@@ -18,15 +18,15 @@ def commands(tmp_path_factory):
 
 @pytest.mark.parametrize('line, fed', [
     # the shim found the watchdog running: after the modern loader, and after a kexec from a kernel that had it open
-    ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init zlktr.image=0123456789ab zlktr.source=tftp xzii.watchdog=1', True),
-    ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init zlktr.source=kexec fec_mac=02:11:22:33:44:55 xzii.watchdog=1', True),
-    ('xzii.watchdog=1', True),
+    ('console=ttymxc0,115200 zlktr.profile=stock rdinit=/init zlktr.image=0123456789ab zlktr.source=tftp zlktr.watchdog=1', True),
+    ('console=ttymxc0,115200 zlktr.profile=stock rdinit=/init zlktr.source=kexec fec_mac=02:11:22:33:44:55 zlktr.watchdog=1', True),
+    ('zlktr.watchdog=1', True),
     # the shim found it off
-    ('console=ttymxc0,115200 xzii.profile=stock rdinit=/init zlktr.source=kexec fec_mac=02:11:22:33:44:55', False),
+    ('console=ttymxc0,115200 zlktr.profile=stock rdinit=/init zlktr.source=kexec fec_mac=02:11:22:33:44:55', False),
     # no word from the shim: the watchdog is off, and opening the device would start it
     ('console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0', False),
-    ('console=ttymxc0,115200 xzii.watchdog=10', False),
-    ('console=ttymxc0,115200 notxzii.watchdog=1', False),
+    ('console=ttymxc0,115200 zlktr.watchdog=10', False),
+    ('console=ttymxc0,115200 notzlktr.watchdog=1', False),
 ])
 def test_watchdog_is_fed_only_where_the_shim_found_it_running(tmp_path, commands, line, fed):
     log = tmp_path / 'log'
