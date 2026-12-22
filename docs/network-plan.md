@@ -108,7 +108,11 @@ On xz-uboot `topic/network-discovery`, build 3d1f265a, not written to the unit:
 | The emulator's network boot | done on xz-emu `topic/network-discovery`: a boot host on the network `--tftp` gives, `--no-boot-host` for a network without one. The loader's run file still names the emulator's last tag; it takes the next tag |
 | Console commands | done: fuse programming and twenty unused commands are out |
 | Limits | the 16 MiB bound (`CONFIG_SYS_BOOTM_LEN`) is on the kernel image inside the FIT, which is a self-unpacking zImage of 2.1 to 3.6 MB in the current kernel's three variants (store key b7f6960f): kept, with more than four times the largest. The room the kernel unpacks into is the contract's own region, checked at packaging. The watchdog's 60 s and the unit's slot order are settled with recovery's slot order |
-| Display start, the board tree, recovery's slot order, names | open |
+| The board tree | done: imported again from the kernel at the revision the slot kernel is built from. Only a comment differed; the loader's tree is the same bytes |
+| Recovery's slot order | done: one build holds both orders and picks by its entry. A plain start (the first copy, or the ROM's own fallback from a first copy it could not read) reads kernel_a, then kernel_b. A restart that named the second copy reads kernel_b, then kernel_a. The `--slot-order` build variant and its `-ab` build id are gone. On the emulator: with a kernel in both slots the named second copy booted kernel_b and did not read kernel_a (`auto-slot-recovery`); the first copy with nothing served read A, then B, and stopped (`primary-stop`); the release booted from kernel_a (`release-slot-a`) |
+| The watchdog | kept at 60 s: the release from kernel_a reached its flash root 6.0 s after power-on on the emulator (`release-slot-a`). Not measured on the unit under this build |
+| Names | done: the version is `2026.10-xdj-xz` and the board line `Pioneer DJ XDJ-XZ`; the comments that spoke of a stock loader's file are restated |
+| Display start | open: waits for what a cold start shows, white before the magenta or between the magenta and the deck's picture |
 
 The whole recovery suite, and the other images' suites, are run on the build that is written.
 
