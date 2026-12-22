@@ -59,6 +59,14 @@ set of leases; unset, `xs` refuses (`src/zlktr_services/util/store.py`). The bui
 leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
 `flashroot/`). It is never committed.
 
+Where it is set. Once a machine, as an absolute path, in the environment file that every
+shell reads, non-interactive ones included (for zsh, `~/.zshenv`), together with
+`ZLKTR_BUILD_DIR`. Not in a checkout's files, not per session, and not in a second place:
+every program started on the machine then has the same value without being told. The store
+is outside every checkout: a store inside one is another set of leases for each worktree.
+`XS_STORE` has no default for that reason, and a new host chooses its directory once, creates
+it, and sets the variable before the first `xs`.
+
 To relocate the store, stop all clients and `xs serve`, confirm every lease is free,
 and move the whole directory including lock files, saves and journal. Set `XS_STORE`
 consistently for all clients before restarting. Verify the catalog and lease status.
