@@ -42,7 +42,7 @@ What depends on the router today:
 
 | Dependency | Where |
 |---|---|
-| Boot server from the DHCP answer's next-server field | the loader's boot command (xz-uboot `board/pioneerdj/xdj_xz/boot.c`); `network.md`, which asks for a reservation and a boot entry |
+| Boot server from the DHCP answer's next-server field | the loader on the unit (build 97c90f7b-ab). The loader in source takes the proxyDHCP answer (xz-uboot `board/pioneerdj/xdj_xz/boot.c`), and `network.md` asks nothing of the router for it |
 | The controller's name asked of the default gateway's DNS | `src/zlktr_services/unit.py`: `route -n get default`, then `dig @gateway`; a VPN's default route asks the wrong machine, and a router that names no DHCP clients answers nothing |
 | The desktop's interface kept by name | zlktr-desktop's settings: a change of port is not followed |
 
@@ -100,7 +100,7 @@ unit runs). Each row is settled in the build that is written, or recorded as dec
 
 ### Where the loader build stands (2026-12-21)
 
-On xz-uboot `topic/network-discovery`, build 3d1f265a, not written to the unit:
+On xz-uboot `main` (landed from `topic/network-discovery`), not written to the unit:
 
 | Row | State |
 |---|---|
@@ -127,5 +127,8 @@ the boot stages and the kernel's log.
 
 ## Until step 1 is on the unit
 
-The router's boot entry holds the host's current address by hand. It is wrong again whenever
-the host's address changes; `dig @<router> <host>` against the address in the entry shows it.
+The router holds no boot entry and no reservation: both were removed on 2026-12-21 and are not
+put back. A unit whose loader reads only the lease (build 97c90f7b-ab) therefore finds no boot
+server, fetches nothing and starts from its flash slots; it does not take the proxyDHCP answer
+(with the option off, a reply that gives no address is dropped). Network boot returns with the
+loader write of step 1.
