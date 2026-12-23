@@ -114,3 +114,11 @@ def test_a_git_that_cannot_be_asked_is_said(machine, monkeypatch):
     monkeypatch.setenv('PATH', '')
     with pytest.raises(Refused, match='git could not be asked'):
         store.store()
+
+
+def test_a_git_that_refuses_is_said(machine, tmp_path, monkeypatch):
+    """Not taken for a machine that names nothing: the setting may be there."""
+    monkeypatch.setattr(store, 'HERE', tmp_path / 'source')
+    (tmp_path / 'source' / '.git' / 'config').write_text('[zlktr\n')
+    with pytest.raises(Refused, match='git refused'):
+        store.store()

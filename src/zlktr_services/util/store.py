@@ -31,12 +31,15 @@ HERE = Path(__file__).resolve().parent
 HOLDER_VARIABLE = 'ZLKTR_HOLDER'
 
 
-def _git(at, *args):
-    """git's answer at `at`, or None when it has none; a git that cannot be asked is said, not taken for no answer."""
+def _git(at, *args, none=None):
+    """git's answer at `at`, or None when it has none; a git that cannot be asked is said, not taken for no answer.
+    `none`: the only exit statuses that mean it has none; any other failure is git's refusal, and is said."""
     try:
         result = subprocess.run(['git', '-C', str(at), *args], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as failed:
         raise Refused(f"git could not be asked for this machine's settings: {failed}") from failed
+    if result.returncode and none is not None and result.returncode not in none:
+        raise Refused(f"git refused to read this machine's settings: {result.stderr.strip() or result.returncode}")
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -57,7 +60,7 @@ def _workspace():
 @functools.cache
 def setting(key):
     """This machine's setting `key` in git's configuration, or nothing; read once a process."""
-    return _git(_workspace(), 'config', '--get', key) or ''
+    return _git(_workspace(), 'config', '--get', key, none=(1,)) or ''
 
 
 def found(variable):
@@ -104,7 +107,7 @@ def environment():
 
 def relative(path):
     """How a record names `path`: by its place in the store (store:...) or the build store (build:...), else by its
-    name alone; never by where those directories are."""
+    name alone; never by where those directories are. Finding those directories can refuse, as `found` does."""
     path = Path(path).resolve()
     for label, variable in (('store', STORE_VARIABLE), ('build', BUILD_VARIABLE)):
         root = found(variable)[0]

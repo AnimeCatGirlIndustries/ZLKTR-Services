@@ -347,6 +347,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
             raise ValueError(f'--timed inside a lease of the {resource} that is not timed: the command that took it '
                              'takes it with --timed, or this one is started outside it')
         os.execvp(command[0], command)
+    # what the command is given, resolved before anything is taken: a refusal here leaves no lease and no record
+    resolved = environment()
     fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
     note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {}) | ({'timed': True} if timed else {})
     deadline = time.monotonic() + wait
@@ -387,7 +389,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     quiet = {'load': _quiet(resource, purpose, say, taken, note)} if timed else {}
     journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'], **({'slot': slots} if slots else {}), **quiet)
     # the command gets the store and build store this xs resolved: one that reads only its environment agrees
-    given = (os.environ | environment() | {token_variable(resource): note['token']}
+    given = (os.environ | resolved | {token_variable(resource): note['token']}
              | ({SLOT_VARIABLE: slots} if slots else {}))
     os.execvpe(command[0], command, given)
 

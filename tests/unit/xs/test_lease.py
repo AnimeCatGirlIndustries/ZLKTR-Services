@@ -455,3 +455,12 @@ def test_json_of_a_named_resource_with_a_place_free_exits_zero():
         assert shown.returncode == 0 and len(json.loads(shown.stdout)['emulator']['holders']) == 1
     finally:
         stop(first)
+
+
+def test_a_command_that_cannot_be_given_its_directories_takes_no_lease(monkeypatch):
+    """The refusal comes before the lease: no record says it was taken."""
+    monkeypatch.setenv('ZLKTR_BUILD_DIR', 'relative')
+    refused = xs('lease', 'run', 'kernel-build', '--for', 'a test', '--', *PRINT_PID)
+    assert refused.returncode != 0 and 'absolute' in refused.stderr + refused.stdout
+    written = os.path.join(os.environ['XS_STORE'], 'journal.jsonl')
+    assert not os.path.exists(written) or 'lease taken' not in open(written).read()
