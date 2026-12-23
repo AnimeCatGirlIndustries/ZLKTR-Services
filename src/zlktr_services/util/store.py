@@ -38,7 +38,8 @@ def _git(at, *args, none=None):
         result = subprocess.run(['git', '-C', str(at), *args], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as failed:
         raise Refused(f"git could not be asked for this machine's settings: {failed}") from failed
-    if result.returncode and none is not None and result.returncode not in none:
+    # a repository git will not read for its owner looks, to every later question, like no repository
+    if result.returncode and ('dubious ownership' in result.stderr or none is not None and result.returncode not in none):
         raise Refused(f"git refused to read this machine's settings: {result.stderr.strip() or result.returncode}")
     return result.stdout.strip() if result.returncode == 0 else None
 

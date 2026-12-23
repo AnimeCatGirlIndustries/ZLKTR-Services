@@ -122,3 +122,11 @@ def test_a_git_that_refuses_is_said(machine, tmp_path, monkeypatch):
     (tmp_path / 'source' / '.git' / 'config').write_text('[zlktr\n')
     with pytest.raises(Refused, match='git refused'):
         store.store()
+
+
+def test_a_repository_git_will_not_read_is_said(machine, tmp_path, monkeypatch):
+    """git refuses a repository another user owns, and then answers as if there were none."""
+    named(machine, 'zlktr.store', tmp_path / 'shared')
+    monkeypatch.setenv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
+    with pytest.raises(Refused, match='git refused.*dubious ownership'):
+        store.store()
