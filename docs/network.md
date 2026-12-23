@@ -6,14 +6,14 @@ synthetic devices or loopback and require no controller network.
 ## Reaching the controller
 
 The network's DHCP server gives the controller and the Services host ordinary leases.
-Nothing on the router is set for either: no reservation, no boot entry, no host entry.
+Neither needs anything set on the router: no reservation, no boot entry, no host entry.
 The loader requests `xdj/boot.itb` from the boot server that answers it
 ([below](#the-boot-servers-answer)). The running image requests its own DHCP lease and
 sends the host name `xdj-xz`.
 
-`xs unit ssh` and the other controller verbs ask the router's DNS for that name
-(`src/zlktr_services/unit.py`): the default gateway, with `dig`. This is the one thing still
-asked of the router, and it needs a router that names its DHCP clients;
+`xs unit ssh` and the other controller verbs find the controller by that name, asked of the
+router ([reaching the controller](architecture.md#reaching-the-controller)). This is the one
+thing still asked of the router, and it needs a router that names its DHCP clients;
 [the plan](network-plan.md#steps), step 2, replaces it with mDNS.
 
 ## macOS Local Network permission
@@ -38,9 +38,8 @@ server, which holds nothing about this host or the controller.
 | Record | each answer in the journal as `boot server answer` (interface, the address given, to what); the asking machine's address never |
 
 A loader takes this answer only once it is built to (xz-uboot, the proxyDHCP option): until that
-build is on a unit, the unit's loader reads only the lease's next-server field, which the
-router does not give: [the plan](network-plan.md#until-step-1-is-on-the-unit) says what
-that means.
+build is on a unit, the unit's loader reads only the lease's next-server field:
+[the plan](network-plan.md#until-step-1-is-on-the-unit) says what that means.
 
 The answer never stops in silence. A turn in which anything fails (an answer's journal record,
 reading the host's interfaces) is said on the server's console, recorded as `boot server answer`

@@ -66,9 +66,9 @@ In order; each is whole when its "done when" holds and the contract page says so
 | 3 | kexec in the release kernel | xz-linux | `xs load --plan` reports ready from the flash image. One kernel-slot write |
 | 4 | The desktop follows the active interface | zlktr-desktop | pairing survives the host changing port |
 | 5 | `xs serve` cannot refuse in silence. Built: no start without the store. Open: `xs select` asks the running server for the image and reports what it got | Services | `xs select` against a stopped server, or one serving another store, says the image will not be fetched |
-| 6 | The router and relay hold no entry for any device of ours | the networks | the boot entry, the controller's tag and the relay's reservation and names are gone; step 9 passes |
+| 6 | The router and relay hold no entry for any device of ours | the networks | nothing of ours is found on either: no boot entry, reservation, tag or name; step 9 passes |
 | 7 | The host's network services take their name servers from DHCP | the host | `scutil --dns` shows the router's, on every service |
-| 8 | `network.md`, `boot-settings.md`, `packaging.md` and the loader's delivery page restated: no router configuration | Services, xz-uboot | the pages say what steps 1 to 3 built |
+| 8 | `boot-settings.md`, `packaging.md`, `architecture.md` and the loader's delivery page restated: no router configuration (`network.md` asks none already) | Services, xz-uboot | the pages say what steps 1 to 3 built |
 | 9 | Restart the router, the relay, the host's lease and the unit; then: the selected image fetched, the controller found by mDNS, deck and desktop paired across the relay | all | each observed once and recorded in the owning status page |
 
 ## Flash writes this plan makes
@@ -98,21 +98,21 @@ unit runs). Each row is settled in the build that is written, or recorded as dec
 | Limits and constants | a 16 MiB bound on the kernel image; a fixed 60 s watchdog at the jump; a 1 s countdown; the unit's slot order is a build variant, not the default | the bound raised; the watchdog's margin checked against a flash root's attach; the unit's order the default |
 | Names and comments | "development" in the version and banner; comments and docs that speak of the stock loader, `xdj/boot.img`, and timeouts the code no longer has | restated in the same change |
 
-### Where the loader build stands (2026-12-21)
+### Where the loader build stands
 
-On xz-uboot `main` (landed from `topic/network-discovery`), not written to the unit:
+On xz-uboot `main`, not written to the unit:
 
 | Row | State |
 |---|---|
 | proxyDHCP, the vendor class, the contract | done. The loader bound its lease and fetched from the boot host's answer (`auto-tftp-first`); with a lease, a bootable FIT on the network's own file server and no boot host it said `serverip not set` 0.1 s after the lease and read the slots (`auto-server-missing`) |
-| The emulator's network boot | done on xz-emu `topic/network-discovery`: a boot host on the network `--tftp` gives, `--no-boot-host` for a network without one. The loader's run file still names the emulator's last tag; it takes the next tag |
+| The emulator's network boot | done on xz-emu `main`: a boot host on the network `--tftp` gives, `--no-boot-host` for a network without one |
 | Console commands | done: fuse programming and twenty unused commands are out |
 | Limits | the 16 MiB bound (`CONFIG_SYS_BOOTM_LEN`) is on the kernel image inside the FIT, which is a self-unpacking zImage of 2.1 to 3.6 MB in the current kernel's three variants (store key b7f6960f): kept, with more than four times the largest. The room the kernel unpacks into is the contract's own region, checked at packaging. The watchdog's 60 s and the unit's slot order are settled with recovery's slot order |
 | The board tree | done: imported again from the kernel at the revision the slot kernel is built from. Only a comment differed; the loader's tree is the same bytes |
 | Recovery's slot order | done: one build holds both orders and picks by its entry. A plain start (the first copy, or the ROM's own fallback from a first copy it could not read) reads kernel_a, then kernel_b. A restart that named the second copy reads kernel_b, then kernel_a. The `--slot-order` build variant and its `-ab` build id are gone. On the emulator: with a kernel in both slots the named second copy booted kernel_b and did not read kernel_a (`auto-slot-recovery`); the first copy with nothing served read A, then B, and stopped (`primary-stop`); the release booted from kernel_a (`release-slot-a`) |
 | The watchdog | kept at 60 s: the release from kernel_a reached its flash root 6.0 s after power-on on the emulator (`release-slot-a`). Not measured on the unit under this build |
 | Names | done: the version is `2026.10-xdj-xz` and the board line `Pioneer DJ XDJ-XZ`; the comments that spoke of a stock loader's file are restated |
-| Full suites | done on loader build fa124c35 (xz-uboot `topic/network-discovery`, published to the loader store): diagnostic, utility, recovery and release passed in full on the emulator. The rollout rehearsal starts from the published build the unit holds, installs this one into copy 2 and then copy 1, writes recovery, the system volume and the release, boots the release from kernel_a warm and from power-on, and restores every write. Not run on the unit |
+| Full suites | done on loader build fa124c35 (xz-uboot `main`, published to the loader store): diagnostic, utility, recovery and release passed in full on the emulator. The rollout rehearsal starts from the published build the unit holds, installs this one into copy 2 and then copy 1, writes recovery, the system volume and the release, boots the release from kernel_a warm and from power-on, and restores every write. Not run on the unit |
 | Display start | open: waits for what a cold start shows, white before the magenta or between the magenta and the deck's picture |
 
 The whole recovery suite, and the other images' suites, are run on the build that is written.
@@ -127,8 +127,8 @@ the boot stages and the kernel's log.
 
 ## Until step 1 is on the unit
 
-The router holds no boot entry and no reservation: both were removed on 2026-12-21 and are not
-put back. A unit whose loader reads only the lease (build 97c90f7b-ab) therefore finds no boot
-server, fetches nothing and starts from its flash slots; it does not take the proxyDHCP answer
-(with the option off, a reply that gives no address is dropped). Network boot returns with the
+The router holds no boot entry and no reservation, and none is put back. A unit whose loader
+reads only the lease (build 97c90f7b-ab) therefore finds no boot server, fetches nothing and
+starts from its flash slots. `xs serve` does not answer it, since it sends no class of ours, and
+it would drop the answer: with the option off, a reply that gives no address is not read. Network boot returns with the
 loader write of step 1.
