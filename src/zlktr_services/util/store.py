@@ -68,8 +68,10 @@ def found(variable):
     """What names `variable`'s directory, and its words for a message: the environment, else this machine's
     setting; (None, None) when neither does. A name that is not absolute is refused: it would be a directory for
     each place a command is run from."""
-    for value, source in ((os.environ.get(variable), f'{variable} in the environment'),
-                          (setting(SETTINGS[variable]), SETTINGS[variable])):
+    # the setting is asked only when the environment names nothing: a job that names both needs no git
+    for value, source in ((lambda: os.environ.get(variable), f'{variable} in the environment'),
+                          (lambda: setting(SETTINGS[variable]), SETTINGS[variable])):
+        value = value()
         if value:
             if not Path(value).is_absolute():
                 raise Refused(f'{source} must name an absolute directory: {value}')

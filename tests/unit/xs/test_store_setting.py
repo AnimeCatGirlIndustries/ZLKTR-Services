@@ -130,3 +130,18 @@ def test_a_repository_git_will_not_read_is_said(machine, tmp_path, monkeypatch):
     monkeypatch.setenv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1')
     with pytest.raises(Refused, match='git refused.*dubious ownership'):
         store.store()
+
+
+def test_the_environment_alone_needs_no_git(machine, tmp_path, monkeypatch):
+    """A job that names both directories is never refused for a git that is missing or will not read the checkout."""
+    for variable, name in ((store.STORE_VARIABLE, 'chosen'), (store.BUILD_VARIABLE, 'built')):
+        (tmp_path / name).mkdir()
+        monkeypatch.setenv(variable, str(tmp_path / name))
+    for broken in ({'PATH': ''}, {'GIT_TEST_ASSUME_DIFFERENT_OWNER': '1'}):
+        with monkeypatch.context() as now:
+            for key, value in broken.items():
+                now.setenv(key, value)
+            store.setting.cache_clear()
+            assert store.store() == tmp_path / 'chosen'
+            assert store.environment() == {'XS_STORE': str(tmp_path / 'chosen'), 'ZLKTR_BUILD_DIR': str(tmp_path / 'built')}
+            assert store.relative(tmp_path / 'built' / 'loader') == 'build:loader'
