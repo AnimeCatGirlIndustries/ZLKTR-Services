@@ -13,11 +13,16 @@ WRITER = 'mtd-block-write'
 # Where the bounded writer is: in the recovery image, and where it is staged on a release, which has none
 WRITER_PATH = f'/sbin/{WRITER}'
 STAGED_WRITER = f'/tmp/xs-writer/{WRITER}'
-# What a release's command line says of its root: the system volume, on the partition named ubi
-RELEASE_WORDS = {'ubi.mtd=ubi', 'root=ubi0:system'}
+# What the command line of a release that can take a loader write says: its root the system volume on the partition
+# named ubi, and `dev`, the word by which its supervisor is the development one, which honours DECK_HOLD
+RELEASE_WORDS = {'ubi.mtd=ubi', 'root=ubi0:system', 'dev'}
 # While this exists the supervisor of a development release does not start the deck, and still kicks the watchdog
 DECK_HOLD = '/run/deck.hold'
-NETWORK_FILESYSTEMS = {'nfs', 'nfs4', 'cifs', 'smb3'}
+# Every filesystem type a development release has mounted with its deck held and nothing plugged in or shared, as
+# read from the installed image on the unit (2026-12-22). Anything else mounted is a stick, a share, or unknown.
+RELEASE_FILESYSTEMS = {'ubifs', 'tmpfs', 'proc', 'sysfs', 'devtmpfs', 'devpts', 'cgroup2', 'pstore', 'debugfs'}
+# The block devices the kernel makes of the NAND itself; any other entry under /sys/block is storage plugged in
+NAND_BLOCK_DEVICES = ('mtdblock', 'ubiblock')
 WRITER_SECONDS = 120
 # What a loader write touches, and what a capture reads besides
 INSTALLED = ('boot', 'env')
@@ -106,8 +111,8 @@ def write_block(g, label, offset, staged, after_sha256, writer=WRITER_PATH):
 
 
 def image():
-    """What the controller runs, as a NAND write sees it: `recovery`, `release` (the supervisor as PID 1, its root
-    the system volume), or None for anything else."""
+    """What the controller runs, as a NAND write sees it: `recovery`, `release` (a development release: the
+    supervisor as PID 1, its root the system volume, `dev` on its command line), or None for anything else."""
     words = set(remote.words())
     if 'recovery' in words:
         return 'recovery'
@@ -116,7 +121,8 @@ def image():
 
 def release_runtime():
     """Why a running release may not take a write to its boot partition now: the deck must be held stopped by the
-    supervisor, nothing may be mounted from a device but UBI volumes, no share, and UBI must not be on boot."""
+    supervisor, nothing may be mounted but the image's own filesystems (no stick, no share of any kind), no storage
+    may be plugged in, mounted or not, and UBI must not be on boot."""
     problems = []
     if unit.text(shell('test', '-e', DECK_HOLD) + ' && echo held || true') != 'held':
         problems.append(f'the supervisor is not holding the deck: {DECK_HOLD} is absent')
@@ -125,12 +131,12 @@ def release_runtime():
     rows = [line.split() for line in unit.text('cat /proc/mounts').splitlines()]
     if not rows or any(len(row) != 6 for row in rows):
         raise Refused('cannot read the mounted filesystems')
-    plugged = [row[1] for row in rows if row[0].startswith('/dev/')]
+    foreign = [f'{row[1]} ({row[2]})' for row in rows if row[2] not in RELEASE_FILESYSTEMS or (row[2] == 'ubifs' and not row[0].startswith('ubi'))]
+    if foreign:
+        problems.append(f'mounted, and not the image\'s own: {", ".join(foreign)}')
+    plugged = [name for name in unit.text('ls /sys/block').split() if not name.startswith(NAND_BLOCK_DEVICES)]
     if plugged:
-        problems.append(f'storage is mounted: {", ".join(plugged)}')
-    shares = [row[1] for row in rows if row[2] in NETWORK_FILESYSTEMS]
-    if shares:
-        problems.append(f'a share is mounted: {", ".join(shares)}')
+        problems.append(f'storage is plugged in: {", ".join(plugged)}')
     attached = unit.text('cat /sys/class/ubi/ubi*/mtd_num 2>/dev/null || true').split()
     if str(number('boot')) in attached:
         problems.append('the boot partition is attached to UBI')

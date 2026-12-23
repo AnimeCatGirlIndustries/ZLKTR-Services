@@ -176,14 +176,21 @@ is decided by what the controller runs, not by an option. From a release:
 
 | Required | Refused otherwise |
 |---|---|
-| the release: the supervisor as process 1, its root the system volume | any image that is neither that nor recovery |
+| a development release: the supervisor as process 1, its root the system volume, `dev` on its command line (the word by which its supervisor honours the hold file below) | any image that is neither that nor recovery, a release without `dev` included |
 | a package for copy 1 | copy 2: a release cannot name a restart of the second copy, and `arm` and `restart` are refused |
 | `--writer`: the recovery build's block writer on this host, its hash the package's; it is staged in `/tmp`, which must not be `noexec`, and run from there | no writer named, or another one |
 | the deck held stopped by the supervisor: `/run/deck.hold` present and no `deck` process (a development image's supervisor then still kicks the watchdog) | a deck program running |
-| nothing mounted from a device but UBI volumes, no share, UBI not on the boot partition | a stick, a share |
+| nothing mounted but the image's own filesystems, by type (ubifs from a UBI volume, tmpfs, proc, sysfs, devtmpfs, devpts, cgroup2, pstore, debugfs); no storage plugged in, mounted or not (`/sys/block` holds only the NAND's own devices); UBI not on the boot partition | a stick, plugged or mounted; a share of any type |
 
 The steps, the read-backs and the resume are the same. The release's conditions are checked at admission and
-again before each step, the first erase included. A plan stages nothing.
+again before each step, the first erase included; a write stopped by one says which and at which step, and the
+same package resumes it once the condition holds again. A plan stages nothing.
+
+All of this is asked of the running controller (its `/proc/cmdline`, `/proc/mounts`, `/sys/block`), so of the
+image that is installed, whatever is built now. The list of filesystem types is what the installed development
+release had mounted on the unit on 2026-12-22 with nothing plugged in. That a supervisor honours the hold file
+is taken from `dev` on the command line, which is how the supervisor itself decides; it is not otherwise
+probed, and the first step of a sitting waits three minutes with the deck held before anything is written.
 
 A nand-boot package (schema 3, xz-uboot's) holds the boot partition's raw bytes before and after, the
 environment as snapshotted, the bytes the copy must read back through ECC afterwards, and the steps

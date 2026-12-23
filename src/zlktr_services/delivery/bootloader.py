@@ -159,7 +159,8 @@ def write(path, operation, say=print, writer=None):
             require(done == number and (not partial or (number == first and review['partial'])), f'the boot partition is not at step {number}')
             require(partial or sha256(g.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
             require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during the write')
-            require(not nand_io.runtime(admission), 'storage/application state changed')
+            changed = nand_io.runtime(admission)
+            require(not changed, 'stopped before step ' + str(number) + ', the controller is no longer as the write needs it: ' + '; '.join(changed))
             if kind == 'fcb-redirect' and not other_checked:
                 # From the first redirect until the FCBs return, the ROM starts the other copy: it has to read now.
                 other = manifest['other_copy']
