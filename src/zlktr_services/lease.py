@@ -31,7 +31,7 @@ import sys
 import time
 
 from zlktr_services.util import journal
-from zlktr_services.util.store import HOLDER_VARIABLE, store
+from zlktr_services.util.store import HOLDER_VARIABLE, environment, store
 
 # sysexits' EX_TEMPFAIL: nothing was started, because another holds the resource or, for a timed run, the host is
 # not quiet
@@ -386,8 +386,10 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     slots = ' '.join(str(slot) for slot, _ in taken if slot is not None)
     quiet = {'load': _quiet(resource, purpose, say, taken, note)} if timed else {}
     journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'], **({'slot': slots} if slots else {}), **quiet)
-    environment = os.environ | {token_variable(resource): note['token']} | ({SLOT_VARIABLE: slots} if slots else {})
-    os.execvpe(command[0], command, environment)
+    # the command gets the store and build store this xs resolved: one that reads only its environment agrees
+    given = (os.environ | environment() | {token_variable(resource): note['token']}
+             | ({SLOT_VARIABLE: slots} if slots else {}))
+    os.execvpe(command[0], command, given)
 
 
 class Held(Exception):

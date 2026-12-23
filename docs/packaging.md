@@ -7,6 +7,9 @@ to the build store's `root/`); xz-uboot adds its memory checks around this comma
 the loader and kernel-slot packages `xs` writes to NAND ([loader copies](#loader-copies),
 [kernel slots](#kernel-slots)). Neither consumer constructs its own image envelope.
 
+In the examples `$ZLKTR_BUILD_DIR` stands for the machine's build store (`git config zlktr.build`); a shell
+has the variable only where a caller set it.
+
 ```sh
 xs package spec.toml --loader "$ZLKTR_BUILD_DIR"/loader/ID --plan
 xs package spec.toml --loader "$ZLKTR_BUILD_DIR"/loader/ID --out build/recovery

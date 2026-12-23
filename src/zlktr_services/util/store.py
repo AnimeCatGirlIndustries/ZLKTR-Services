@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: MIT
 """Where the store and the build store are, and who is asking.
 
-The store is this machine's state: images, the catalog, leases, the journal, the saves of every NAND write. It is the
-directory `XS_STORE` names, one a machine: every xs on it must name the same one, or its leases are another set.
-The build store is where the projects publish what they build, by kind (`loader/`, `kernel/`, `root/`, `emulator/`):
-the directory `ZLKTR_BUILD_DIR` names. Neither depends on where a checkout is. Records a run writes name a path
+The store is this machine's state: images, the catalog, leases, the journal, the saves of every NAND write. There is
+one a machine: every xs on it must use the same one, or its leases are another set. The build store is where the
+projects publish what they build, by kind (`loader/`, `kernel/`, `root/`, `emulator/`). Neither depends on where a
+checkout is. Records a run writes name a path
 inside either by its place there (`relative`), not by where the directory is.
 
 A machine names each once, in git's configuration (`zlktr.store`, `zlktr.build`, absolute directories), and xs reads
-it there when the environment names none: in the workspace that holds this checkout as a submodule, else in the
-checkout itself. So a shell needs nothing but xs. The environment, where it names one, is the caller's choice for
-that command. Named by neither, each is refused.
+it there when the environment names none (`XS_STORE`, `ZLKTR_BUILD_DIR`): in the workspace that holds this checkout
+as a submodule, else in the checkout itself. So a shell needs nothing but xs. The environment, where it names one,
+is the caller's choice for that command. Named by neither, each is refused, and so is a store that is not there.
 """
 import functools
 import getpass
@@ -32,47 +32,74 @@ HOLDER_VARIABLE = 'ZLKTR_HOLDER'
 
 
 def _git(at, *args):
+    """git's answer at `at`, or None when it has none; a git that cannot be asked is said, not taken for no answer."""
     try:
-        return subprocess.run(['git', '-C', str(at), *args], capture_output=True, text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return ''
+        result = subprocess.run(['git', '-C', str(at), *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as failed:
+        raise Refused(f"git could not be asked for this machine's settings: {failed}") from failed
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _workspace():
+    """Where the settings are read: the workspace that holds this checkout as a submodule; for a linked worktree of
+    that submodule, the same workspace, through the submodule's main worktree; else the checkout itself."""
+    # a submodule's repository records its main worktree against its own directory (core.worktree)
+    common = _git(HERE, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    main = common and _git(HERE, 'config', '--file', str(Path(common) / 'config'), '--get', 'core.worktree')
+    main = main and (Path(common) / main).resolve()
+    for at in filter(None, (HERE, main)):
+        above = _git(at, 'rev-parse', '--show-superproject-working-tree')
+        if above:
+            return above
+    return HERE
 
 
 @functools.cache
 def setting(key):
     """This machine's setting `key` in git's configuration, or nothing; read once a process."""
-    return _git(_git(HERE, 'rev-parse', '--show-superproject-working-tree') or HERE, 'config', '--get', key)
+    return _git(_workspace(), 'config', '--get', key) or ''
 
 
 def found(variable):
-    """What names `variable`'s directory: the environment, else this machine's setting; None when neither does."""
-    value = os.environ.get(variable)
-    if value:
-        return Path(value)
-    value = setting(SETTINGS[variable])
-    if value and not Path(value).is_absolute():
-        raise Refused(f'{SETTINGS[variable]} must be an absolute directory: {value}')
-    return Path(value) if value else None
+    """What names `variable`'s directory, and its words for a message: the environment, else this machine's
+    setting; (None, None) when neither does. A name that is not absolute is refused: it would be a directory for
+    each place a command is run from."""
+    for value, source in ((os.environ.get(variable), f'{variable} in the environment'),
+                          (setting(SETTINGS[variable]), SETTINGS[variable])):
+        if value:
+            if not Path(value).is_absolute():
+                raise Refused(f'{source} must name an absolute directory: {value}')
+            return Path(value), source
+    return None, None
 
 
 def named(variable, what):
-    path = found(variable)
+    path, source = found(variable)
     if path is None:
         raise Refused(f'{variable} is not set and this machine names none: it names {what}; '
-                      f'git config {SETTINGS[variable]} /absolute/directory in the workspace')
-    return path
+                      f"git config {SETTINGS[variable]} /absolute/directory in the workspace's checkout")
+    return path, source
 
 
 def store():
-    """The store's directory, made if it is not there."""
-    path = named(STORE_VARIABLE, "this machine's xs store (leases, catalog, journal, saves)")
-    path.mkdir(parents=True, exist_ok=True)
+    """The store's directory. It is never made here: a name that is not a directory is a stale or mistyped one, and
+    making it would start a second set of leases in silence."""
+    path, source = named(STORE_VARIABLE, "this machine's xs store (leases, catalog, journal, saves)")
+    if not path.is_dir():
+        raise Refused(f'{source} names {path}, which is not a directory: correct or unset it, '
+                      'or make the directory on a new host')
     return path
 
 
 def build():
     """The build store's directory."""
-    return named(BUILD_VARIABLE, 'the build store the projects publish to')
+    return named(BUILD_VARIABLE, 'the build store the projects publish to')[0]
+
+
+def environment():
+    """The two variables as this process resolved them, for a command it starts: a program that reads only its
+    environment then has the same directories."""
+    return {variable: str(path) for variable in SETTINGS for path, _ in (found(variable),) if path}
 
 
 def relative(path):
@@ -80,7 +107,7 @@ def relative(path):
     name alone; never by where those directories are."""
     path = Path(path).resolve()
     for label, variable in (('store', STORE_VARIABLE), ('build', BUILD_VARIABLE)):
-        root = found(variable)
+        root = found(variable)[0]
         if root and path.is_relative_to(root.resolve()):
             return f'{label}:{path.relative_to(root.resolve())}'
     return path.name

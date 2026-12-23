@@ -53,27 +53,30 @@ held by another.
 
 ### The store and the journal
 
-The store is this computer's state: the directory `XS_STORE` names, one a machine, so every `xs` on it shares one
-set of leases; unset, `xs` refuses (`src/zlktr_services/util/store.py`). The build store is the directory
-`ZLKTR_BUILD_DIR` names. Records written by a run name a path inside either by its place there (`store:...`,
+The store is this computer's state, one a machine, so every `xs` on it shares one set of leases. The build store
+is where the projects publish what they build. Records written by a run name a path inside either by its place there (`store:...`,
 `build:...`), never by where the directory is. It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
 leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
 `flashroot/`). It is never committed.
 
-Where it is set. Services has no default: a store inside a checkout is another set of leases
-for each worktree, so the store is outside every checkout and absolute. A machine names it
-once, with the build store, in git's configuration (`zlktr.store`, `zlktr.build`), and `xs`
-reads it there itself (`src/zlktr_services/util/store.py`): in the umbrella that holds this
-checkout as a submodule, else in the checkout. So a shell needs only `xs`, from the
-environment's own activation or by its path, and no shell profile or source step names a
-store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the environment override the setting for that
-command; a job with no settings (CI) sets them. Named by neither, a command is refused. The
-umbrella's [development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
+Where it is set (`src/zlktr_services/util/store.py`). Services has no default: a store inside a
+checkout is another set of leases for each worktree, so the store is outside every checkout
+and absolute. A machine names it once, with the build store, in git's configuration
+(`zlktr.store`, `zlktr.build`), and `xs` reads it there itself: in the umbrella that holds
+this checkout as a submodule (a linked worktree of the submodule reads the same umbrella), else
+in the checkout. So a shell needs only `xs`, from the environment's own activation or by its
+path; no shell profile or source step names a store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the
+environment override the setting for that command, and a job with no settings (CI) sets them.
+A command `xs lease run` starts is given both as `xs` resolved them. Refused: a directory named
+by neither, a name that is not absolute, and a store that is not an existing directory, which
+`xs` never makes; on a new host make it first. The umbrella's
+[development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
 says where a machine sets them.
 
 To relocate the store, stop all clients and `xs serve`, confirm every lease is free,
-and move the whole directory including lock files, saves and journal. Set `XS_STORE`
-consistently for all clients before restarting. Verify the catalog and lease status.
+and move the whole directory including lock files, saves and journal. Name the new place
+in the machine's setting (`zlktr.store`) before restarting; a client whose environment still
+names the old one is refused. Verify the catalog and lease status.
 Keep published builds separate from these records.
 
 The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,

@@ -68,8 +68,8 @@ A run that asserts a time takes the emulator with `xs lease run emulator --timed
 quiet host. The load limit, the wait, the wide builds' `build` lease and what exit 75 means are in
 [the lease section](docs/architecture.md#leases).
 
-Call `.venv/bin/xs` directly from other programs. `XS_STORE` and `ZLKTR_BUILD_DIR` are named
-once for the machine, not per checkout. See
+Call `.venv/bin/xs` directly from other programs. The store and the build store are named
+once for the machine, not per checkout, and `xs` finds them itself. See
 [the store and the journal](docs/architecture.md#the-store-and-the-journal).
 Keep these directories out of cache cleanup.
 

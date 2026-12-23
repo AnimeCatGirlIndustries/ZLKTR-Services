@@ -12,6 +12,7 @@ import pytest
 
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
+from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
 XS = [sys.executable, '-m', 'zlktr_services.cli']
@@ -20,6 +21,7 @@ XS = [sys.executable, '-m', 'zlktr_services.cli']
 @pytest.fixture(autouse=True)
 def store(tmp_path, monkeypatch):
     path = tmp_path / 'store'
+    path.mkdir()
     monkeypatch.setenv('XS_STORE', str(path))
     monkeypatch.setenv('ZLKTR_BUILD_DIR', str(tmp_path / 'build'))
     # nor this machine's settings, in this process or one it starts, when a test takes a variable away:
@@ -28,6 +30,7 @@ def store(tmp_path, monkeypatch):
     for n, key in enumerate(('zlktr.store', 'zlktr.build')):
         monkeypatch.setenv(f'GIT_CONFIG_KEY_{n}', key)
         monkeypatch.setenv(f'GIT_CONFIG_VALUE_{n}', '')
+    settings.setting.cache_clear()
     for key in tuple(os.environ):
         if key.startswith('XS_LEASE_'):
             monkeypatch.delenv(key)
