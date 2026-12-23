@@ -437,6 +437,25 @@ def test_a_block_with_a_bad_block_marker_is_refused(tmp_path):
         bootloader.read(package(tmp_path / 'p', STOCK, bytes(marked), 2))
 
 
+def test_a_capture_whose_two_reads_of_the_boot_partition_differ_is_refused_and_keeps_nothing(tmp_path, controller, monkeypatch):
+    from zlktr_services import unit as unit_module
+    unit = controller(STOCK)
+    answer, reads = unit.run, []
+
+    def run(command, *rest, **options):
+        data = answer(command, *rest, **options)
+        if command.startswith('busybox nanddump -n -o') and command.split()[-1] == '/dev/mtd0ro':
+            reads.append(command)
+            if len(reads) == 2:
+                return bytes([data[0] ^ 1]) + data[1:]
+        return data
+
+    monkeypatch.setattr(unit_module, 'run', run)
+    with pytest.raises(ValueError, match='repeated reads of boot differ'):
+        delivery.capture(tmp_path / 'capture')
+    assert not (tmp_path / 'capture').exists()
+
+
 def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
     controller(STOCK)
     record = delivery.capture(tmp_path / 'capture')
