@@ -22,6 +22,12 @@ def store(tmp_path, monkeypatch):
     path = tmp_path / 'store'
     monkeypatch.setenv('XS_STORE', str(path))
     monkeypatch.setenv('ZLKTR_BUILD_DIR', str(tmp_path / 'build'))
+    # nor this machine's settings, in this process or one it starts, when a test takes a variable away:
+    # git reads these last, and an empty setting names nothing
+    monkeypatch.setenv('GIT_CONFIG_COUNT', '2')
+    for n, key in enumerate(('zlktr.store', 'zlktr.build')):
+        monkeypatch.setenv(f'GIT_CONFIG_KEY_{n}', key)
+        monkeypatch.setenv(f'GIT_CONFIG_VALUE_{n}', '')
     for key in tuple(os.environ):
         if key.startswith('XS_LEASE_'):
             monkeypatch.delenv(key)

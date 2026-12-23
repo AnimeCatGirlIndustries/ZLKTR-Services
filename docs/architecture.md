@@ -60,12 +60,16 @@ set of leases; unset, `xs` refuses (`src/zlktr_services/util/store.py`). The bui
 leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
 `flashroot/`). It is never committed.
 
-Where it is set. Services reads `XS_STORE` from its environment and has no default: a store
-inside a checkout is another set of leases for each worktree, so the store is outside every
-checkout and absolute. A machine names it once, with `ZLKTR_BUILD_DIR`, in the umbrella's
-settings, and a shell gets both from the umbrella's source step, not from a shell profile. The
+Where it is set. Services has no default: a store inside a checkout is another set of leases
+for each worktree, so the store is outside every checkout and absolute. A machine names it
+once, with the build store, in git's configuration (`zlktr.store`, `zlktr.build`), and `xs`
+reads it there itself (`src/zlktr_services/util/store.py`): in the umbrella that holds this
+checkout as a submodule, else in the checkout. So a shell needs only `xs`, from the
+environment's own activation or by its path, and no shell profile or source step names a
+store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the environment override the setting for that
+command; a job with no settings (CI) sets them. Named by neither, a command is refused. The
 umbrella's [development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
-is the one statement of that. A job with no umbrella settings (CI) sets the variables itself.
+says where a machine sets them.
 
 To relocate the store, stop all clients and `xs serve`, confirm every lease is free,
 and move the whole directory including lock files, saves and journal. Set `XS_STORE`

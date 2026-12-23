@@ -20,7 +20,8 @@ continue independent work.
 
 ## Leases and live installations
 
-Use the same absolute `XS_STORE` for every live checkout on the host. Set
+Every live checkout on the host uses the one store the machine names (`zlktr.store`;
+[where it is set](docs/architecture.md#the-store-and-the-journal)). Set
 `ZLKTR_HOLDER` to a short session name. Run `.venv/bin/xs lease status` first.
 Use the executable directly for process ownership because uv stays as a parent.
 
