@@ -455,3 +455,146 @@ def test_a_loader_that_fetches_another_boot_file_is_refused(tmp_path, controller
     controller(STOCK)
     with pytest.raises(ValueError, match='this loader fetches xdj/other.itb; xs serves xdj/boot.itb'):
         delivery.plan(path)
+
+
+RELEASE_LINE = 'console=ttymxc0 dev ubi.mtd=ubi root=ubi0:system rootfstype=ubifs ro init=/sbin/supervisor'
+RELEASE_MOUNTS = ['ubi0:system / ubifs ro,relatime 0 0', 'tmpfs /tmp tmpfs rw,relatime 0 0',
+                  'ubi0:config /var/lib/config ubifs rw,noexec 0 0']
+STAGED_WRITER = '/tmp/xs-writer/mtd-block-write'
+
+
+class Release(Unit):
+    """Stands for a controller running a release: no writer or restart tool of its own, no reboot modes, the
+    supervisor as PID 1. `line`: its command line. `held`, `deck`: the hold file, a deck process. `mounts`:
+    rows added to what is mounted. `ubi_on`: the MTD number UBI is attached to. `tmp`: /tmp's options."""
+
+    def __init__(self, before, line=RELEASE_LINE, held=True, deck=False, mounts=(), ubi_on=5, tmp='rw,relatime', **options):
+        super().__init__(before, **options)
+        self.line, self.held, self.deck, self.mounts, self.ubi_on, self.tmp = line, held, deck, list(mounts), ubi_on, tmp
+
+    def run(self, command, data=None, timeout=30, check=True, named=False, fresh=False):
+        def say(text):
+            return (text + '\n').encode()
+        if command == 'cat /proc/cmdline':
+            return say(self.line)
+        if command == 'readlink /proc/1/exe':
+            return say('/sbin/supervisor')
+        if command.startswith('test -e /run/deck.hold'):
+            return say('held') if self.held else b''
+        if command == 'pidof deck || true':
+            return say('1128') if self.deck else b''
+        if command == 'cat /proc/mounts':
+            return say('\n'.join(RELEASE_MOUNTS + self.mounts))
+        if command.startswith('cat /sys/class/ubi/'):
+            return say(str(self.ubi_on))
+        if command.startswith('awk') and '$4' in command:
+            return say(self.tmp)
+        if command == STAGED_WRITER + ' --version':
+            assert self.files[STAGED_WRITER] == WRITER, 'only the qualified writer is ever run'
+            return say('mtd-block-write v1')
+        if command.startswith(STAGED_WRITER + ' '):
+            return super().run('/sbin/mtd-block-write' + command[len(STAGED_WRITER):], data)
+        assert '/sbin/' not in command and 'reboot-mode' not in command, f'a release has none of recovery\'s tools: {command}'
+        return super().run(command, data)
+
+
+@pytest.fixture
+def release(monkeypatch, store, tmp_path):
+    from zlktr_services import unit as unit_module
+
+    def make(before, **options):
+        made = Release(before, **options)
+        monkeypatch.setattr(unit_module, 'run', made.run)
+        return made
+    writer = tmp_path / 'mtd-block-write'
+    writer.write_bytes(WRITER)
+    return make, writer
+
+
+def test_copy_1_is_written_from_a_release_by_the_staged_writer_with_the_same_steps(tmp_path, release):
+    make, writer = release
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = make(STOCK)
+    review = delivery.plan(path, writer=writer)
+    assert review['admission'] == 'release' and not review['installed'] and STAGED_WRITER not in unit.files      # a plan stages nothing
+    result = delivery.write(path, 'install', say=quiet, writer=writer)
+    assert unit.writes == [*FCBS, A, A + ERASE, A + 3 * ERASE, *FCBS]
+    assert all(startable(state, STOCK, NEW_A) for state in unit.states)
+    assert bytes(unit.boot) == NEW_A and result['complete'] and result['protected_unchanged'] and result['env_unchanged']
+    assert delivery.plan(path, writer=writer)['installed']
+    with pytest.raises(ValueError, match='a named restart is recovery\'s'):
+        delivery.arm(path)
+
+
+def test_a_release_write_cut_at_a_step_is_finished_by_the_same_package(tmp_path, release):
+    make, writer = release
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = make(STOCK, fail_at='/tmp/xs-loader/step-5.raw', cut='first-page')
+    with pytest.raises(ValueError, match='program failed'):
+        delivery.write(path, 'install', say=quiet, writer=writer)
+    unit.fail_at = None
+    review = delivery.plan(path, writer=writer)
+    assert (review['done'], review['partial'], review['resumed']) == (5, True, True)
+    assert delivery.write(path, 'install', say=quiet, writer=writer)['complete'] and bytes(unit.boot) == NEW_A
+
+
+@pytest.mark.parametrize('options, why', [
+    (dict(line='console=ttymxc0 rdinit=/init'), 'requires the recovery image, or the release with its deck held'),
+    (dict(line=RELEASE_LINE.replace('root=ubi0:system', 'root=/dev/sda1')), 'requires the recovery image'),
+    (dict(held=False), 'the supervisor is not holding the deck'),
+    (dict(deck=True), 'the deck program is running'),
+    (dict(mounts=['/dev/sda1 /run/stick/1 exfat rw 0 0']), 'storage is mounted: /run/stick/1'),
+    (dict(mounts=['//host/music /run/share cifs rw 0 0']), 'a share is mounted: /run/share'),
+    (dict(ubi_on=0), 'the boot partition is attached to UBI'),
+    (dict(tmp='rw,noexec'), '/tmp on the controller is noexec'),
+])
+def test_a_release_that_is_not_as_the_write_needs_it_is_refused_with_nothing_written(tmp_path, release, options, why):
+    make, writer = release
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = make(STOCK, **options)
+    with pytest.raises(ValueError, match=why):
+        delivery.write(path, 'install', say=quiet, writer=writer)
+    assert unit.writes == [] and bytes(unit.boot) == STOCK and STAGED_WRITER not in unit.files
+
+
+def test_copy_2_is_refused_from_a_release(tmp_path, release):
+    make, writer = release
+    unit = make(STOCK)
+    with pytest.raises(ValueError, match='only copy 1 is written from it'):
+        delivery.write(package(tmp_path / 'b', STOCK, NEW_B, 2), 'install', say=quiet, writer=writer)
+    assert unit.writes == [] and unit.files == {}
+
+
+def test_a_release_takes_only_the_qualified_writer(tmp_path, release):
+    make, writer = release
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = make(STOCK)
+    with pytest.raises(ValueError, match='name the recovery build\'s with --writer'):
+        delivery.write(path, 'install', say=quiet)
+    other = tmp_path / 'other'
+    other.write_bytes(b'another writer')
+    with pytest.raises(ValueError, match='the writer named differs from qualified input'):
+        delivery.write(path, 'install', say=quiet, writer=other)
+    assert unit.writes == [] and unit.files == {}
+
+
+def test_a_deck_that_starts_during_a_release_write_stops_it_at_a_step_boundary(tmp_path, release):
+    make, writer = release
+    path = package(tmp_path / 'a', STOCK, NEW_A, 1)
+    unit = make(STOCK)
+    run = unit.run
+
+    def started(command, *rest, **named):
+        if command.startswith(STAGED_WRITER + ' /dev/mtd0') and len(unit.writes) == 4:
+            unit.held = False      # the hold is lifted while the fifth block is written
+        return run(command, *rest, **named)
+    unit.run = started
+    from zlktr_services import unit as unit_module
+    unit_module.run = started
+    try:
+        with pytest.raises(ValueError, match='storage/application state changed'):
+            delivery.write(path, 'install', say=quiet, writer=writer)
+    finally:
+        unit_module.run = run
+    assert unit.writes == [*FCBS, A]      # the block under way was finished; no further one was started
+    assert all(startable(state, STOCK, NEW_A) for state in unit.states)

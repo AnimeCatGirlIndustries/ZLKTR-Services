@@ -284,10 +284,10 @@ def loader_action(args):
     if args.verb == 'capture':
         result = bootloader.capture(args.out)
     elif args.verb == 'plan':
-        result = bootloader.plan(args.package)
+        result = bootloader.plan(args.package, writer=args.writer)
     elif args.verb in ('install', 'restore'):
         with lease.taken('unit', f'bootloader {args.verb} {args.package}'):
-            result = bootloader.write(args.package, args.verb)
+            result = bootloader.write(args.package, args.verb, writer=args.writer)
     else:
         with lease.taken('unit', f'bootloader {args.verb}'):
             result = getattr(bootloader, args.verb)(args.package, mode=args.mode)
@@ -400,7 +400,7 @@ def parser():
     captured = loaders.add_parser('capture', help='read boot, environment and both kernel slots twice into a new private directory')
     captured.add_argument('--out', required=True)
     captured.set_defaults(action=loader_action)
-    for name, description in (('plan', 'read-only: where the boot partition is in the package\'s steps, from the recovery image'),
+    for name, description in (('plan', 'read-only: where the boot partition is in the package\'s steps, from the recovery image, or for copy 1 a release'),
                               ('install', 'write the package\'s loader copy and FCBs: one erase block per step, raw and ECC read-back'),
                               ('restore', 'the same writer on a package that puts a captured copy back'),
                               ('arm', 'verify the package is written and stage its restart script in RAM'),
@@ -409,6 +409,8 @@ def parser():
         sub.add_argument('package')
         if name in ('arm', 'restart'):
             sub.add_argument('--mode', choices=('normal', 'secondary'), default='secondary')
+        else:
+            sub.add_argument('--writer', help='the recovery build\'s block writer on this host: for copy 1 from a running release, which has none')
         sub.set_defaults(action=loader_action)
 
     flash = groups.add_parser('flashroot', help="the root on the controller's own flash, from the recovery image").add_subparsers(dest='verb', required=True)

@@ -170,6 +170,21 @@ xs bootloader restart build/loader-update
 kernel_b) twice each, requires equality, and keeps each as a raw file with its SHA-256. Raw capture
 explicitly invokes BusyBox `nanddump`: its `-o` includes OOB, whereas mtd-utils uses that flag to omit OOB.
 
+Copy 1, and only copy 1, may also be written from a running release, for a unit whose installed loader
+cannot reach recovery: `xs bootloader plan|install|restore PACKAGE --writer FILE`. Which admission applies
+is decided by what the controller runs, not by an option. From a release:
+
+| Required | Refused otherwise |
+|---|---|
+| the release: the supervisor as process 1, its root the system volume | any image that is neither that nor recovery |
+| a package for copy 1 | copy 2: a release cannot name a restart of the second copy, and `arm` and `restart` are refused |
+| `--writer`: the recovery build's block writer on this host, its hash the package's; it is staged in `/tmp`, which must not be `noexec`, and run from there | no writer named, or another one |
+| the deck held stopped by the supervisor: `/run/deck.hold` present and no `deck` process (a development image's supervisor then still kicks the watchdog) | a deck program running |
+| nothing mounted from a device but UBI volumes, no share, UBI not on the boot partition | a stick, a share |
+
+The steps, the read-backs and the resume are the same. The release's conditions are checked at admission and
+again before each step, the first erase included. A plan stages nothing.
+
 A nand-boot package (schema 3, xz-uboot's) holds the boot partition's raw bytes before and after, the
 environment as snapshotted, the bytes the copy must read back through ECC afterwards, and the steps
 from before to after in the order they are written. xz-uboot validates the loader build and decides

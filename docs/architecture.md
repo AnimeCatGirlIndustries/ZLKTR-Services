@@ -24,7 +24,8 @@ From there to the controller is this project's work. There are three ways an ima
 2. **Kexec.** `xs load` puts the image in the running controller's memory and starts it now. Nothing is
    written to flash; a power cycle returns the controller to its boot settings.
 3. **NAND.** From a recovery image, `xs bootloader`, `xs kernel` and `xs flashroot` write a loader copy, a
-   kernel slot or the flash root, and `xs bootenv write` writes the environment partition.
+   kernel slot or the flash root, and `xs bootenv write` writes the environment partition. Loader copy 1
+   alone can also be written from a running release ([packaging](packaging.md)).
 
 ## The command
 

@@ -10,11 +10,17 @@ the partition is at one of its steps, with at most the next step's block partial
 environment as snapshotted; a resumed one only needs it unchanged while it runs. The environment and both
 kernel slots are read before and after and must not change. Install and restore are the same operation on
 different packages.
+
+Copy 1 may also be written from a running release, the one write a unit needs when its installed loader
+cannot reach recovery: the same steps and checks, with the release's own conditions in place of recovery's
+(nand_io.release_runtime: the deck held stopped by the supervisor, nothing mounted from a device but UBI
+volumes, no share), the bounded writer staged in RAM from the file the caller names, which must be the
+package's qualified one, and no named restart: the release has none, so copy 2 is refused there.
 """
 from pathlib import Path
 
 from zlktr_services import catalog, unit
-from zlktr_services.delivery import device, kexec, nand_io, remote
+from zlktr_services.delivery import device, nand_io, remote
 from zlktr_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, geometry, raw, writer_done
 from zlktr_services.image import bootloader as image
 from zlktr_services.image import loader
@@ -75,19 +81,33 @@ def protected(g):
     return {name: ecc_digest(name, g.sizes[name]) for name in CAPTURED if name != 'boot'}
 
 
-def plan(path, operation=None):
-    """Read-only admission on the controller: where the partition is in the package's steps, what is left."""
+def qualified_writer(manifest, writer):
+    """The bounded writer's bytes from the file `writer` on this host, refused unless they are the package's."""
+    require(writer is not None, 'a release has no block writer of its own: name the recovery build\'s with --writer')
+    data = Path(writer).read_bytes()
+    require(sha256(data) == manifest['tools_sha256']['writer'], 'the writer named differs from qualified input')
+    return data
+
+
+def plan(path, operation=None, writer=None):
+    """Read-only admission on the controller: where the partition is in the package's steps, what is left.
+    `writer`: the bounded writer's file on this host, for a write from a release."""
     files, manifest, g = image.read(path, operation)
     copy, steps = manifest['copy'], manifest['steps']
     fetched = loader.of(manifest['contract'])['boot']['file']
     require(fetched == catalog.BOOT, f'this loader fetches {fetched}; xs serves {catalog.BOOT}')
-    info = nand_io.preflight(manifest['target'], 'a loader', g)
+    info, admission = nand_io.preflight(manifest['target'], 'a loader', g, release=True)
     device.placed(manifest['partition'])
     short = remote.scratch(2048)
     require(not short, short)
-    for name, command in (('writer', 'mtd-block-write'), ('reboot', 'recovery-reboot')):
-        require(unit.text(shell('sha256sum', f'/sbin/{command}')).split()[0] == manifest['tools_sha256'][name], f'{command} differs from qualified input')
-    require('secondary' in unit.text('cat /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes').split(), 'secondary reboot mode unavailable')
+    if admission == 'release':
+        require(copy == 1, 'a release cannot name a restart of the second copy: only copy 1 is written from it')
+        qualified_writer(manifest, writer)
+        require('noexec' not in unit.text("awk '$2 == \"/tmp\" {print $4}' /proc/mounts").split(','), '/tmp on the controller is noexec: the writer cannot run from it')
+    else:
+        for name, command in (('writer', 'mtd-block-write'), ('reboot', 'recovery-reboot')):
+            require(unit.text(shell('sha256sum', f'/sbin/{command}')).split()[0] == manifest['tools_sha256'][name], f'{command} differs from qualified input')
+        require('secondary' in unit.text('cat /sys/class/reboot-mode/syscon-reboot-mode/reboot_modes').split(), 'secondary reboot mode unavailable')
     current, env = raw(g, 'boot', g.sizes['boot']), raw(g, 'env', g.sizes['env'])
     done, partial = position(g, current, files, steps)
     remaining = steps[done:]
@@ -96,17 +116,17 @@ def plan(path, operation=None):
     if not remaining:
         require(reads(*g.copies[copy - 1], files['ecc']),
                 f'loader copy {copy} matches raw but does not read back through ECC as the package says: its parity is wrong')
-    return dict(ready=True, copy=copy, operation=manifest['operation'], installed=not remaining, resumed=bool(remaining) and (done > 0 or partial),
+    return dict(ready=True, admission=admission, copy=copy, operation=manifest['operation'], installed=not remaining, resumed=bool(remaining) and (done > 0 or partial),
                 done=done, partial=partial, steps=remaining, geometry=info, before_sha256=sha256(current), after_sha256=sha256(files['after']),
                 protected=protected(g), boot_before=unit.text('cat /proc/sys/kernel/random/boot_id'), selector_changed=False)
 
 
-def write(path, operation, say=print):
+def write(path, operation, say=print, writer=None):
     """Write a nand-boot package's remaining steps. Returns the result, as saved in the store."""
     files, manifest, g = image.read(path, operation)
     copy, steps = manifest['copy'], manifest['steps']
     start, copy_size = g.copies[copy - 1]
-    review = plan(path, operation)
+    review = plan(path, operation, writer)
     if review['installed']:
         say(f'Loader copy {copy} and all FCB copies already match; nothing written.')
         return review
@@ -121,6 +141,11 @@ def write(path, operation, say=print):
     # repeat (copy 1's FCBs: redirected, then returned), so a staged block is named by its step.
     first = review['done']
     staged = remote.stage(STAGE, {f'step-{number}.raw': image.content(g, step, files) for number, step in enumerate(steps[first:], first)})
+    admission, tool = review['admission'], nand_io.WRITER_PATH
+    if admission == 'release':
+        directory, name = nand_io.STAGED_WRITER.rsplit('/', 1)
+        tool = remote.stage(directory, {name: qualified_writer(manifest, writer)}, executable=(name,))[name]
+        require(unit.text(shell(tool, '--version')) == f'{nand_io.WRITER} v1', 'the staged writer does not run on this release')
     journal.record(f'loader {operation}', copy=copy, before=review['before_sha256'], after=review['after_sha256'], saved=relative(saved))
     images = image.states(g, files, steps)
     completed, copy_checked, other_checked, failure, result = [], False, False, None, {}
@@ -134,7 +159,7 @@ def write(path, operation, say=print):
             require(done == number and (not partial or (number == first and review['partial'])), f'the boot partition is not at step {number}')
             require(partial or sha256(g.block(current, offset)) == step['before_sha256'], f'the block at {offset:#x} is not what step {number} starts from')
             require(unit.text('cat /proc/sys/kernel/random/boot_id') == review['boot_before'], 'controller restarted during the write')
-            require(not kexec.clean_runtime(), 'storage/application state changed')
+            require(not nand_io.runtime(admission), 'storage/application state changed')
             if kind == 'fcb-redirect' and not other_checked:
                 # From the first redirect until the FCBs return, the ROM starts the other copy: it has to read now.
                 other = manifest['other_copy']
@@ -147,7 +172,7 @@ def write(path, operation, say=print):
                 require(current[span] == files['after'][span], f'loader copy {copy} must be complete before the FCBs change')
                 require(reads(start, copy_size, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says; no FCB is changed')
                 copy_checked = True
-            nand_io.write_block(g, 'boot', offset, staged[f'step-{number}.raw'], step['after_sha256'])
+            nand_io.write_block(g, 'boot', offset, staged[f'step-{number}.raw'], step['after_sha256'], tool)
             completed.append(number)
             say(f'Verified step {number}: {kind} at {offset:#08x}.')
         require(reads(start, copy_size, files['ecc']), f'loader copy {copy} does not read back through ECC as the package says')
@@ -177,6 +202,7 @@ def write(path, operation, say=print):
 
 def arm(path, *, mode='secondary'):
     """Stage a named restart in RAM. Linux applies its selector inside RESTART2."""
+    require(nand_io.image() != 'release', 'a named restart is recovery\'s: a release restarts the ordinary way')
     review = plan(path)
     require(mode in ('normal', 'secondary'), 'unknown restart mode')
     require(review['installed'], 'the package\'s loader copy must be written and fully verified before arming')
