@@ -329,7 +329,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
 
     Held by others (every slot, or for `sole` any slot): after `wait` seconds of asking, one line about the
     holders on standard error and exit status HELD. Carrying a live holder's token: the command is
-    started without taking anything. The command finds its slot in XS_LEASE_SLOT ("1 2" for `sole`).
+    started without taking anything, in the environment it has. The command finds its slot in XS_LEASE_SLOT
+    ("1 2" for `sole`), and the store and build store as `xs` resolved them before taking the lease.
 
     `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
     host's load to be under its limit and for no uncapped build to hold `build`; at that bound it exits HELD too.

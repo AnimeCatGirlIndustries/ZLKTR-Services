@@ -67,9 +67,12 @@ this checkout as a submodule (a linked worktree of the submodule reads the same 
 in the checkout. So a shell needs only `xs`, from the environment's own activation or by its
 path; no shell profile or source step names a store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the
 environment override the setting for that command, and a job with no settings (CI) sets them.
-A command `xs lease run` starts is given both as `xs` resolved them. Refused: a directory named
-by neither, a name that is not absolute, and a store or build store that is not an existing
-directory. `xs` makes neither: on a new host make the store first, and the umbrella's
+A command `xs lease run` starts is given both as `xs` resolved them when it takes the lease; a
+command started under a lease already held, by its token, keeps the environment it has. Without
+both in the environment `xs` needs a git that will read the checkout. Refused: a directory named
+by neither, a name that is not absolute, and a store that is not an existing directory. A build
+store that is not one is refused by the verb that uses it, not by `lease run`, which only passes
+its name on. `xs` makes neither: on a new host make the store first, and the umbrella's
 `tools/prepare-machine` makes the build store. The umbrella's
 [development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
 says where a machine sets them.
