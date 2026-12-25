@@ -128,7 +128,7 @@ def _note(lock):
             # held: the note is being written just after the lock is taken, so read it again for a moment
             for _ in range(ATTEMPTS * 5):
                 try:
-                    note = json.loads(os.pread(fd, 65536, 0).decode() or '{}')
+                    note = json.loads(os.pread(fd, NOTE_BYTES, 0).decode() or '{}')
                 except ValueError:
                     note = {}
                 if 'pid' in note:
@@ -183,7 +183,7 @@ def waiters(resource):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 try:
-                    note = json.loads(os.pread(fd, 65536, 0).decode() or '{}')
+                    note = json.loads(os.pread(fd, NOTE_BYTES, 0).decode() or '{}')
                 except ValueError:
                     note = {}
                 found.append(note | {'ticket': int(ticket.name)})
@@ -278,11 +278,36 @@ def _new_note(resource, purpose, notes=None, until=None):
     return note
 
 
-def _write(fd, note):
-    """Write a holder's note: the new bytes first, then the length, so a reader never finds the file empty."""
+# the most a note is read as, so the most one is written as
+NOTE_BYTES = 65536
+
+
+@contextmanager
+def _writing():
+    """One writer of notes at a time: a lock on the leases' directory. A holder writes its own note under it, and
+    so does a command changing its holder's notes, which reads, compares and writes under it; a change that
+    straddles the end of a lease is then written before the next holder's own note, never over it."""
+    fd = os.open(path('any').parent, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _put(fd, note):
+    """A note's bytes, under `_writing`: the new bytes first, then the length, so a reader never finds the file empty."""
     data = json.dumps(note).encode()
+    if len(data) > NOTE_BYTES:
+        raise ValueError(f'a note of {len(data)} bytes: {NOTE_BYTES} is the most a lease\'s note holds')
     os.pwrite(fd, data, 0)
     os.ftruncate(fd, len(data))
+
+
+def _write(fd, note):
+    """Write a holder's note."""
+    with _writing():
+        _put(fd, note)
 
 
 def _unquiet():
@@ -464,18 +489,18 @@ def annotate(resource, changes):
     stays as it is. Returns the notes as they are now; ValueError when this process works under no such lease."""
     token = os.environ.get(token_variable(resource))
     notes = None
-    for _slot, lock in places(resource):
-        held = _note(lock)
-        if not token or held is None or held.get('token') != token:
-            continue
-        notes = {key: value for key, value in (held.get('notes') or {}).items() if key not in changes}
-        notes |= {key: value for key, value in changes.items() if value is not None}
-        fd = os.open(lock, os.O_RDWR)
-        try:
-            _write(fd, held | {'notes': notes})
-        finally:
-            os.close(fd)
-        pid = held.get('pid')
+    with _writing():
+        mine = [(lock, held) for _slot, lock in places(resource) for held in [_note(lock)]
+                if token and held is not None and held.get('token') == token]
+        for lock, held in mine:
+            notes = {key: value for key, value in (held.get('notes') or {}).items() if key not in changes}
+            notes |= {key: value for key, value in changes.items() if value is not None}
+            fd = os.open(lock, os.O_RDWR)
+            try:
+                _put(fd, held | {'notes': notes})
+            finally:
+                os.close(fd)
+            pid = held.get('pid')
     if notes is None:
         raise ValueError(f'this command works under no lease of {resource}: only a command started by '
                          f'`xs lease run {resource}` changes that lease\'s notes')

@@ -130,7 +130,8 @@ in this project takes it.
   wide builds' lease that the umbrella's `tools/wide` takes. A timed case failed beside a build capped at two
   jobs and passed alone (2026-12-25), so a job cap is not asked about: the build's holder watches the
   emulator's lease, stops its command while any holder there has `timed`, and then says so with
-  `xs lease note build paused=1`; it takes the key out with `paused=` before it resumes. Any value means
+  `xs lease note build paused=1`. Before it resumes it takes the key out with `paused=` and then looks at the
+  emulator's lease once more: a timed run that started on the note it has just removed is still there. Any value means
   paused. Services cannot see whether the command really stopped; and a `paused` whose process is gone is not
   believed, since nothing is left to keep the build stopped. Every holder of `build` has to do this, or each
   timed run beside it is refused. Second, the host's 1-minute load is under the limit: a figure for each
@@ -151,7 +152,8 @@ in this project takes it.
   further commands under the same lease.
 - `xs lease note RESOURCE KEY=VALUE...` changes the notes of the lease the command runs under, the ones
   `status` shows with the holder; `KEY=` takes a key out. Only a command carrying that lease's token does
-  it (exit 2 otherwise), so a hold's notes are not changed this way. The journal has a `lease note` entry.
+  it (exit 2 otherwise), and a hold gives its caller none. Note changes are made one at a time, and a note
+  holds 65536 bytes at most. The journal has a `lease note` entry.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
   its holder or `free`, then who waits. With a resource named its exit status is 0 when a run now would be
   given a place and 75 when it would be refused: every place held, or anyone waiting, since a waiter is ahead

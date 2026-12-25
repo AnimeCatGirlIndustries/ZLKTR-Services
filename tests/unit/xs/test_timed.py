@@ -365,3 +365,61 @@ def test_a_sole_holder_s_note_changes_in_every_place():
         until(lambda: [note['notes'] for note in lease.holders('emulator')] == [{'area': 'deck'}] * 2)
     finally:
         stop(holder)
+
+
+def test_note_changes_made_at_once_are_all_kept():
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'pad=' + 'x' * 400, '--'] + SLEEP)
+    try:
+        until(lambda: lease.holder('build') is not None)
+        token = lease.holder('build')['token']
+        environment = os.environ | {'XS_LEASE_BUILD': token}
+        for _ in range(3):
+            calls = [subprocess.Popen(XS + ['lease', 'note', 'build', f'k{n}=1', *(['pad='] if n % 2 else ['pad=' + 'y' * 900])],
+                                      env=environment, stdout=subprocess.DEVNULL) for n in range(8)]
+            assert [call.wait() for call in calls] == [0] * 8
+            note = lease.holder('build')
+            assert note['token'] == token and {f'k{n}' for n in range(8)} <= set(note['notes'])
+            assert noted(*[f'k{n}=' for n in range(8)], token=token).returncode == 0
+    finally:
+        stop(build)
+
+
+def test_a_note_too_long_to_be_read_back_is_refused_and_the_note_stays():
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    try:
+        until(lambda: lease.holder('build') is not None)
+        before = lease.holder('build')
+        refused = noted('big=' + 'x' * 70000, token=before['token'])
+        assert refused.returncode == 2 and '65536' in refused.stderr
+        assert lease.holder('build') == before
+    finally:
+        stop(build)
+
+
+def test_a_change_that_meets_the_end_of_its_lease_does_not_replace_the_next_holder_s_note(monkeypatch):
+    # the first holder ends and a second takes the lease while the change has the note read: the second's own
+    # note is written after the change, because both write under the one lock
+    first = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'first', '--'] + SLEEP)
+    until(lambda: lease.holder('build') is not None)
+    token = lease.holder('build')['token']
+    monkeypatch.setenv('XS_LEASE_BUILD', token)
+    read, started = lease._note, []
+
+    def handed_over(lock):
+        held = read(lock)
+        if not started:
+            stop(first)
+            started.append(subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'second', '--wait', '10', '--'] + SLEEP))
+            time.sleep(1.0)
+        return held
+
+    monkeypatch.setattr(lease, '_note', handed_over)
+    try:
+        lease.annotate('build', {'paused': '1'})
+        monkeypatch.setattr(lease, '_note', read)
+        until(lambda: (lease.holder('build') or {}).get('purpose') == 'second')
+        note = lease.holder('build')
+        assert note['pid'] == started[0].pid and note['notes'] == {} and note['token'] != token
+    finally:
+        for process in started:
+            stop(process)
