@@ -383,9 +383,64 @@ def state(resource):
     return notes_now[0] if notes_now else None
 
 
-def status():
-    """{resource: state(resource)} for every resource ever asked for, and every resource with slots."""
+def resources():
+    """Every resource ever asked for, and every resource with slots."""
     directory = store() / 'leases'
     files = sorted(Path(directory).glob('*.lock')) if directory.is_dir() else []
-    names = {file.name.split('.')[0] for file in files} | set(SLOTS)
-    return {name: state(name) for name in sorted(names)}
+    return sorted({file.name.split('.')[0] for file in files} | set(SLOTS))
+
+
+def status():
+    """{resource: state(resource)} for every resource."""
+    return {name: state(name) for name in resources()}
+
+
+def _gone(pid):
+    """Whether no process has this pid. A lease is the lock, so a holder whose process is gone is still a
+    holder: something it started has the lock's descriptor."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except (OSError, TypeError, ValueError, OverflowError):
+        return False
+    return False
+
+
+def _left(resource):
+    """The lock files in a resource's name that are none of its places: a slot from when it had more, the one
+    lock from before it had slots."""
+    mine = {lock for _, lock in places(resource)}
+    pattern = re.compile(re.escape(resource) + r'(\.\d+)?\.lock')
+    return sorted(file for file in path(resource).parent.iterdir() if pattern.fullmatch(file.name) and file not in mine)
+
+
+def report(resource):
+    """(lines, free): what `status` prints for one resource, a line for each place saying its holder or "free",
+    and whether a run now would be given a place. Nothing is cleared here: a lock nobody holds is free whatever
+    its file says, and a file that is no place of the resource is only named."""
+    lines, free = [], False
+    for slot, lock in places(resource):
+        note = _note(lock)
+        place = f'{resource}: ' + (f'slot {slot}: ' if slot is not None else '')
+        if note is None:
+            free = True
+            lines.append(place + 'free')
+            continue
+        line = place + describe(public(note))
+        if 'pid' in note and _gone(note['pid']):
+            line += f'; that process is gone and one it started still holds the lease: lsof {lock} names it'
+        lines.append(line)
+    count = f'{resource} has {SLOTS[resource]} slots' if resource in SLOTS else f'{resource} has one place, {resource}.lock'
+    for file in _left(resource):
+        note = _note(file)
+        if note is None:
+            try:
+                last = json.loads(file.read_text() or '{}').get('holder') or 'an unnamed holder'
+            except (OSError, ValueError):
+                last = 'an unnamed holder'
+            lines.append(f'{resource}: {file.name} is no lease: {count}; it is a file left by {last}, and rm {file} clears it')
+        else:
+            lines.append(f'{resource}: {file.name} is no lease: {count}; a process still has it locked ({describe(public(note))}): lsof {file} names it')
+    lines += [f'  waiting: {describe(public(waiter))}' for waiter in waiters(resource)]
+    return lines, free

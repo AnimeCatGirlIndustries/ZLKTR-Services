@@ -36,7 +36,8 @@ xs lease release RESOURCE
   require explicit direction. Leases only coordinate access.
 - `kernel-build` is exclusive. `emulator` grants two slots via `XS_LEASE_SLOT`.
   Use `zlktr-emu` for launches and reserve both slots with `--sole` for timing.
-- Exit 75 means busy. Queue with `--wait SECONDS` or continue other work.
+- Exit 75 means busy, from a run and from `xs lease status RESOURCE` alike. Queue with `--wait SECONDS`
+  or continue other work.
   Never bypass a lease. Release holds before going idle.
 
 The editable install reloads `xs serve` on source changes. Loader suites hash

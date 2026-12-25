@@ -26,7 +26,7 @@
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
     xs lease release RESOURCE
-    xs lease status [RESOURCE] [--json]
+    xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
 
 Another program calls the installed script, `.venv/bin/xs` of this checkout, with no `uv run` in front:
 `uv run` stays as a parent of what it starts, and `lease run` must be the command it becomes.
@@ -79,16 +79,20 @@ def lease_release(args):
 
 
 def lease_status(args):
-    held = {args.resource: lease.state(args.resource)} if args.resource else lease.status()
+    """Each place of each resource on a line of its own. With one resource named, the status says whether a
+    run now would be given a place: 0, or the status a refused run has."""
+    names = [args.resource] if args.resource else lease.resources()
+    free = True
     if args.json:
+        held = {name: lease.state(name) for name in names}
         print(render.document(held), end='')
+        if args.resource:
+            free = len(lease.holders(args.resource)) < len(lease.places(args.resource))
     else:
-        for name, value in held.items():
-            notes = value['holders'] if isinstance(value, dict) and 'holders' in value else [value] if value else []
-            print(f'{name}: ' + (lease.described(notes) if notes else 'free'))
-            for waiter in (value.get('waiting', []) if isinstance(value, dict) and 'holders' in value else lease.waiters(name)):
-                print(f'  waiting: {lease.describe(waiter)}')
-    return 0
+        for name in names:
+            lines, free = lease.report(name)
+            print('\n'.join(lines))
+    return 0 if free or not args.resource else lease.HELD
 
 
 def image_add(args):

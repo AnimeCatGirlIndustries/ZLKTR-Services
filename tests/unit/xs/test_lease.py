@@ -115,7 +115,7 @@ def test_status_shows_holders_and_never_the_token():
         assert 'kernel-build: unnamed, for a test, since ' in xs('lease', 'status').stdout
     finally:
         stop(first)
-    assert xs('lease', 'status').stdout == 'emulator: free\nkernel-build: free\n'
+    assert xs('lease', 'status').stdout == 'emulator: slot 1: free\nemulator: slot 2: free\nkernel-build: free\n'
 
 
 def test_hold_and_release(monkeypatch):
@@ -285,3 +285,78 @@ def test_a_dead_waiters_ticket_blocks_nobody(store):
     (queue / '00000001').write_text('{"pid": 1, "holder": "gone"}')
     assert lease.waiters('emulator') == [] and not (queue / '00000001').exists()
     assert xs('lease', 'run', 'emulator', '--for', 'after a dead waiter', '--', *PRINT_PID).returncode == 0
+
+
+def test_status_gives_each_slot_a_line_of_its_own_held_or_free():
+    assert xs('lease', 'status', 'emulator').stdout == 'emulator: slot 1: free\nemulator: slot 2: free\n'
+    first = holding(1)
+    try:
+        one, two = xs('lease', 'status', 'emulator').stdout.splitlines()
+        assert one.startswith('emulator: slot 1: unnamed, for a test, since ') and f'pid {first.pid}' in one
+        assert two == 'emulator: slot 2: free'
+        second = holding(2)
+        try:
+            lines = xs('lease', 'status').stdout.splitlines()
+            assert [line[:len('emulator: slot N: unnamed')] for line in lines[:2]] == ['emulator: slot 1: unnamed', 'emulator: slot 2: unnamed']
+            assert f'pid {first.pid}' in lines[0] and f'pid {second.pid}' in lines[1] and 'slot 2' not in lines[0]
+        finally:
+            stop(second)
+    finally:
+        stop(first)
+
+
+def test_status_of_a_named_resource_exits_held_only_when_no_place_is_free():
+    assert xs('lease', 'status', 'emulator').returncode == 0 and xs('lease', 'status', 'unit').returncode == 0
+    first = holding(1)
+    try:
+        # one slot is still free: a run now would be given it
+        assert xs('lease', 'status', 'emulator').returncode == 0
+        second = holding(2)
+        try:
+            assert xs('lease', 'status', 'emulator').returncode == lease.HELD
+            assert xs('lease', 'status', 'emulator', '--json').returncode == lease.HELD
+            # every resource at once is a listing: its status says nothing about any one of them
+            assert xs('lease', 'status').returncode == 0
+        finally:
+            stop(second)
+    finally:
+        stop(first)
+    unit = held('unit')
+    try:
+        assert xs('lease', 'status', 'unit').returncode == lease.HELD
+    finally:
+        stop(unit)
+    assert xs('lease', 'status', 'unit').returncode == 0
+
+
+def test_a_lease_kept_by_what_its_command_started_says_the_command_is_gone(store):
+    # the command ends at once and leaves a child with the lock's descriptor: held, by a process the note does not name
+    left = [sys.executable, '-c', 'import subprocess, sys; print(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], close_fds=False, '
+            'stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid, flush=True)']
+    ran = subprocess.run(XS + ['lease', 'run', 'unit', '--for', 'a test', '--'] + left, capture_output=True, text=True, check=True)
+    child = int(ran.stdout)
+    try:
+        shown = xs('lease', 'status', 'unit')
+        lock = store / 'leases' / 'unit.lock'
+        assert shown.returncode == lease.HELD
+        assert shown.stdout.startswith('unit: unnamed, for a test, since ')
+        assert f'that process is gone and one it started still holds the lease: lsof {lock} names it' in shown.stdout
+    finally:
+        os.kill(child, signal.SIGKILL)
+    until(lambda: lease.holder('unit') is None)
+    # the note stays in the file and means nothing: nothing was cleared, and nothing needs to be
+    assert json.loads(lock.read_text())['purpose'] == 'a test'
+    assert xs('lease', 'status', 'unit').stdout == 'unit: free\n'
+
+
+def test_a_lock_file_of_a_slot_that_no_longer_exists_is_named_and_left(store):
+    (store / 'leases').mkdir(parents=True)
+    old = store / 'leases' / f'emulator.{SLOTS + 1}.lock'
+    old.write_text(json.dumps({'resource': 'emulator', 'holder': 'long-ago', 'purpose': 'an old run', 'pid': 1, 'started': 0}))
+    shown = xs('lease', 'status', 'emulator')
+    assert shown.returncode == 0
+    assert shown.stdout.splitlines() == [
+        'emulator: slot 1: free', 'emulator: slot 2: free',
+        f'emulator: {old.name} is no lease: emulator has {SLOTS} slots; it is a file left by long-ago, and rm {old} clears it']
+    assert old.exists()
+    assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout) == {'emulator': {'holders': [], 'waiting': []}}

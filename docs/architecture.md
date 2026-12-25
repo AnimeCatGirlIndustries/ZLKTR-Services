@@ -114,6 +114,14 @@ the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-b
   and `--sole` takes both.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
   further commands under the same lease.
+- `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
+  its holder or `free`, then who waits. With a resource named its exit status is 0 when a run now would be
+  given a place and 75 when every place is held; listing every resource always exits 0, and `--json` keeps
+  its shape.
+- A lock nobody holds is free whatever its file still says, so status never calls a lease stale and never
+  clears one. Two things it does say: a holder whose process is gone while something it started keeps the
+  lock, with the `lsof` line that names the process; and a lock file that is no place of the resource (a slot
+  from when it had more), which is no lease and is left for a person to remove.
 
 The commands that change or run something on the controller take the `unit` lease themselves: `xs load`,
 `xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`, `xs flashroot
