@@ -64,6 +64,9 @@ published builds or emulator. Use full NAND geometry for writer and layout quali
 **Writing an incorrect image can brick the controller.** Preserve the stock flash and
 verify a restore path before deployment. Most NAND writes require a recovery image.
 See [network setup](docs/network.md) and [leases](AGENTS.md#leases-and-live-installations).
+A run that asserts a time takes the emulator with `xs lease run emulator --timed`: alone, and only on a
+quiet host. The load limit, the wait, the wide builds' `build` lease and what exit 75 means are in
+[the lease section](docs/architecture.md#leases).
 
 Call `.venv/bin/xs` directly from other programs. `XS_STORE` and `ZLKTR_BUILD_DIR` are named
 once for the machine, not per checkout. See

@@ -112,6 +112,19 @@ the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-b
   while anyone waits.
 - The emulator has two places, so two emulated controllers can run at once; each run takes a free place,
   and `--sole` takes both.
+- A timed run, one whose cases assert a time, takes the emulator with `--timed`. That is `--sole`, and then,
+  holding both places, it reads the host's 1-minute load and starts only under the limit: a figure for each
+  processor (`LOAD_PER_PROCESSOR` in `lease.py`, 1.0, a first figure from one workstation and not a measured
+  threshold) times the host's processors. It also waits while an uncapped build holds `build`, the wide
+  builds' lease that the umbrella's tools take: a build that runs with a job cap says so with `--note jobs=N`.
+  It waits `TIMED_WAIT_SECONDS` (120) at most, shown by `status` as waiting for a quiet host, then gives the
+  emulator back and exits 75 with nothing run. The cost is the emulator held idle for up to that wait;
+  waiting before taking it would let another machine start in between. Without `--timed` the load is never
+  read. A command that carries the holder's token is already inside a lease and is not asked again.
+- Exit 75 from a run always means not run. Its one line on standard error and the journal's `lease refused`
+  entry say why: `reason` is `held` (with `held_by` and `waiting`), `load` (with `load` and `limit`) or
+  `build` (with `held_by`). A timed run that starts has its reading as `load` in its `lease taken` entry.
+  The gate cannot see load that arrives after the start.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
   further commands under the same lease.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying

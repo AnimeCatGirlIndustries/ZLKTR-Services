@@ -23,7 +23,7 @@
     xs kernel plan|install|restore a|b PACKAGE                   one kernel slot, from the recovery image
     xs flashroot plan|install|update VOLUME | restore SAVED [--plan]   the root on the controller's own flash
 
-    xs lease run RESOURCE --for WHAT [--wait SECONDS] [--note KEY=VALUE]... -- COMMAND...
+    xs lease run RESOURCE --for WHAT [--wait SECONDS] [--sole|--timed] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
     xs lease release RESOURCE
     xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
@@ -59,11 +59,12 @@ def lease_run(args):
         notes[key] = value
     if not args.command:
         raise SystemExit('lease run: a command follows --')
-    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole)
+    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole,
+              timed=args.timed)
 
 
 def lease_hold(args):
-    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole)
+    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole, timed=args.timed)
     print(f'{args.resource} held: {lease.describe(note)}')
     return 0
 
@@ -469,6 +470,7 @@ def parser():
     run.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='shown with the holder, e.g. its run directory')
     run.add_argument('--until', type=float, help=argparse.SUPPRESS)
     run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none (the emulator for a timing case)')
+    run.add_argument('--timed', action='store_true', help='the emulator for a run that asserts a time: alone, and only once the host is quiet')
     run.set_defaults(action=lease_run)
 
     hold = verbs.add_parser('hold', help='hold the lease across commands, for at most N minutes')
@@ -477,6 +479,7 @@ def parser():
     hold.add_argument('--minutes', type=float, required=True)
     hold.add_argument('--wait', type=float, default=0, metavar='SECONDS')
     hold.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
+    hold.add_argument('--timed', action='store_true', help='as for run')
     hold.set_defaults(action=lease_hold)
 
     release = verbs.add_parser('release', help='end a hold')

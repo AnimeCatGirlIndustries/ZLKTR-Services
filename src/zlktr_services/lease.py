@@ -50,6 +50,35 @@ SLOTS = {'emulator': 2}
 SLOT_VARIABLE = 'XS_LEASE_SLOT'
 
 
+# A timed run is one whose cases assert a time. It takes the emulator alone and starts only on a host quiet enough
+# for a time to mean something: the 1-minute load under a figure for each processor. 1.0 a processor is a first
+# figure, not a measured threshold: on the owner's workstation (eight processors, four of them fast) a timing case
+# was voided at a load of 27 and an area started at 12 on 2026-12-25. A run waits this long for the host to quieten,
+# holding the emulator, which is long enough for its own compile to leave the 1-minute figure.
+LOAD_PER_PROCESSOR = 1.0
+TIMED_WAIT_SECONDS = 120
+TIMED = 'emulator'
+# how `hold` starts the run that holds: this command
+LAUNCH = [sys.executable, '-m', 'zlktr_services.cli']
+# the wide builds' lease, taken by the umbrella's tools; a build that runs capped says so in its note
+BUILD, CAPPED = 'build', 'jobs'
+
+
+def load():
+    """The host's 1-minute load average."""
+    return os.getloadavg()[0]
+
+
+def limit():
+    """The load a timed run starts under on this host."""
+    return LOAD_PER_PROCESSOR * (os.cpu_count() or 1)
+
+
+def uncapped(note):
+    """Whether a holder's note is a build that runs without a job cap."""
+    return note is not None and CAPPED not in (note.get('notes') or {})
+
+
 def path(resource, slot=None):
     """The lock file of a resource (or of one of its slots); a name is lower-case letters, digits and hyphens."""
     if not NAME.fullmatch(resource):
@@ -194,6 +223,8 @@ def describe(note):
     parts = [note.get('holder') or 'unnamed', f'for {note.get("purpose") or "?"}', f'since {since}', f'pid {note.get("pid", "?")}']
     if note.get('until'):
         parts.append('until ' + time.strftime('%H:%M:%S', time.localtime(note['until'])))
+    if note.get('starting'):
+        parts.append(note['starting'])
     parts += [f'{key} {value}' for key, value in sorted(note.get('notes', {}).items())]
     return (f'slot {note["slot"]}: ' if 'slot' in note else '') + ', '.join(parts)
 
@@ -251,18 +282,60 @@ def _write(fd, note):
     os.ftruncate(fd, len(data))
 
 
-def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, sole=False):
+def _unquiet():
+    """Why a timed run does not start now: (reason, the line's start, fields for the journal), or None on a quiet
+    host. Each condition is one entry here; a further figure beside the load is one more."""
+    reading, most = load(), limit()
+    if reading >= most:
+        return 'load', f"the host's load is {reading:.1f}, over the limit {most:.1f}", {'load': reading, 'limit': most}
+    build = holder(BUILD)
+    if uncapped(build):
+        return 'build', f'an uncapped build holds {BUILD}: {describe(build)}', {'held_by': [public(build)]}
+    return None
+
+
+def _quiet(resource, purpose, say, taken, note):
+    """Wait, holding the lease, for the host to be quiet enough for a timed run; the load it starts at. While it
+    waits the holder's note says so (`starting`), for `status` and for `hold`. At the bound the process ends with
+    HELD, which releases the lease: nothing was run."""
+    deadline = time.monotonic() + TIMED_WAIT_SECONDS
+    told = False
+    while (reason := _unquiet()) is not None:
+        why, line, fields = reason
+        if time.monotonic() >= deadline:
+            journal.record('lease refused', resource=resource, purpose=purpose, reason=why, **fields)
+            say(f'{line}: {resource} is released and nothing was run')
+            sys.exit(HELD)
+        if not told:
+            say(f'{line}: holding {resource} for up to {TIMED_WAIT_SECONDS:g} s until it is not')
+            for _slot, fd in taken:
+                _write(fd, note | {'starting': f'waiting for a quiet host ({why})'})
+            told = True
+        time.sleep(POLL_SECONDS)
+    if told:
+        for _slot, fd in taken:
+            _write(fd, note)
+    return load()
+
+
+def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, sole=False, timed=False):
     """Take the lease and become `command`. Does not return: the command's status is this process's.
 
     Held by others (every slot, or for `sole` any slot): after `wait` seconds of asking, one line about the
     holders on standard error and exit status HELD. Carrying a live holder's token: the command is
     started without taking anything. The command finds its slot in XS_LEASE_SLOT ("1 2" for `sole`).
+
+    `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
+    host's load to be under its limit and for no uncapped build to hold `build`; at that bound it exits HELD too.
     """
     say = say or (lambda text: sys.stderr.write(text + '\n'))
+    if timed and resource != TIMED:
+        raise ValueError(f'--timed is for the {TIMED}: its runs are the ones that assert a time on this host')
+    sole = sole or timed
     if _mine(resource, holders(resource)):
         os.execvp(command[0], command)
     fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
-    note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {})
+    note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {}) | ({'timed': True} if timed else {})
     deadline = time.monotonic() + wait
     ticket, told = None, False
     while True:
@@ -277,8 +350,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         if time.monotonic() >= deadline:
             if ticket:
                 ticket.leave()
-            journal.record('lease refused', resource=resource, purpose=purpose, held_by=[public(n) for n in notes_now],
-                           waiting=[public(n) for n in queue])
+            journal.record('lease refused', resource=resource, purpose=purpose, reason='held',
+                           held_by=[public(n) for n in notes_now], waiting=[public(n) for n in queue])
             say(f'{resource} is held: {line}')
             sys.exit(HELD)
         if ticket is None:
@@ -297,7 +370,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         if (slot, fd) not in taken:
             os.close(fd)
     slots = ' '.join(str(slot) for slot, _ in taken if slot is not None)
-    journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'], **({'slot': slots} if slots else {}))
+    quiet = {'load': _quiet(resource, purpose, say, taken, note)} if timed else {}
+    journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'], **({'slot': slots} if slots else {}), **quiet)
     environment = os.environ | {token_variable(resource): note['token']} | ({SLOT_VARIABLE: slots} if slots else {})
     os.execvpe(command[0], command, environment)
 
@@ -338,16 +412,17 @@ def taken(resource, purpose):
             os.close(fd)
 
 
-def hold(resource, purpose, minutes, wait=0, sole=False):
+def hold(resource, purpose, minutes, wait=0, sole=False, timed=False):
     """Hold the lease across commands: a detached `run` of a sleep. Returns its note, or exits HELD."""
     seconds = int(minutes * 60)
-    argv = [sys.executable, '-m', 'zlktr_services.cli', 'lease', 'run', resource, '--for', purpose, '--wait', str(wait),
-            '--until', str(time.time() + seconds)] + (['--sole'] if sole else []) + ['--', 'sleep', str(seconds)]
+    argv = LAUNCH + ['lease', 'run', resource, '--for', purpose, '--wait', str(wait),
+            '--until', str(time.time() + seconds)] + (['--sole'] if sole else []) + (['--timed'] if timed else []) + ['--', 'sleep', str(seconds)]
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True)
     while True:
         for note in holders(resource):
-            if note.get('pid') == child.pid:
+            # a timed hold is not held until the host is quiet: its run may still give the lease back
+            if note.get('pid') == child.pid and 'starting' not in note:
                 return note
         if child.poll() is not None:
             sys.stderr.write(child.stderr.read().decode())
