@@ -423,3 +423,23 @@ def test_a_change_that_meets_the_end_of_its_lease_does_not_replace_the_next_hold
     finally:
         for process in started:
             stop(process)
+
+
+def test_lease_load_prints_the_reading_and_the_limit_and_needs_no_store(tmp_path):
+    nowhere = tmp_path / 'no store'
+    environment = {key: value for key, value in os.environ.items() if key != 'ZLKTR_BUILD_DIR'} | {'XS_STORE': str(nowhere)}
+    said = subprocess.run(XS + ['lease', 'load', '--json'], capture_output=True, text=True, env=environment, cwd=tmp_path)
+    assert said.returncode == 0, said.stderr
+    reading = json.loads(said.stdout)
+    assert set(reading) == {'load', 'limit', 'processors'}
+    assert reading['processors'] == os.cpu_count() and reading['limit'] == lease.LOAD_PER_PROCESSOR * os.cpu_count() == lease.limit()
+    assert isinstance(reading['load'], float) and reading['load'] >= 0
+    assert not nowhere.exists()
+    line = subprocess.run(XS + ['lease', 'load'], capture_output=True, text=True, env=environment, cwd=tmp_path)
+    assert line.returncode == 0 and line.stdout.startswith('load ') and line.stdout.count('\n') == 1 and not nowhere.exists()
+
+
+def test_lease_load_is_the_figure_the_gate_compares():
+    program = 'import sys\nfrom zlktr_services import cli, lease\nlease.load = lambda: 3.25\nsys.exit(cli.main(sys.argv[1:]))'
+    said = subprocess.run([sys.executable, '-c', program, 'lease', 'load', '--json'], capture_output=True, text=True)
+    assert said.returncode == 0 and json.loads(said.stdout)['load'] == 3.25

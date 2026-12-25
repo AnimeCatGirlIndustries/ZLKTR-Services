@@ -28,6 +28,7 @@
     xs lease release RESOURCE
     xs lease note RESOURCE KEY=VALUE...      under `lease run`: change the holder's notes; KEY= takes one out
     xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
+    xs lease load [--json]                   the host's 1-minute load and the limit a timed run starts under
 
 Another program calls the installed script, `.venv/bin/xs` of this checkout, with no `uv run` in front:
 `uv run` stays as a parent of what it starts, and `lease run` must be the command it becomes.
@@ -112,6 +113,17 @@ def lease_status(args):
             lines, free = lease.report(name)
             print('\n'.join(lines))
     return 0 if free or not args.resource else lease.HELD
+
+
+def lease_load(args):
+    """The host's load as a timed run reads it, and the limit it starts under: for a runner's result, so no
+    runner restates the limit. Takes no lease and reads no store."""
+    reading = {'load': lease.load(), 'limit': lease.limit(), 'processors': os.cpu_count() or 1}
+    if args.json:
+        print(render.document(reading), end='')
+    else:
+        print(f"load {reading['load']:.2f}, a timed run starts under {reading['limit']:.2f} ({reading['processors']} processors)")
+    return 0
 
 
 def image_add(args):
@@ -508,6 +520,10 @@ def parser():
     status.add_argument('resource', nargs='?')
     status.add_argument('--json', action='store_true')
     status.set_defaults(action=lease_status)
+
+    loaded = verbs.add_parser('load', help="the host's 1-minute load and the limit a timed run starts under")
+    loaded.add_argument('--json', action='store_true')
+    loaded.set_defaults(action=lease_load)
     return top
 
 
