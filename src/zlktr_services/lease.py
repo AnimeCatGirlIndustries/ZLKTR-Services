@@ -59,8 +59,9 @@ SLOT_VARIABLE = 'XS_LEASE_SLOT'
 LOAD_PER_PROCESSOR = 1.0
 TIMED_WAIT_SECONDS = 120
 TIMED = 'emulator'
-# the wide builds' lease, taken by the umbrella's tools; a build that runs capped says so in its note
-BUILD, CAPPED = 'build', 'jobs'
+# the wide builds' lease, taken by the umbrella's tools; a build that has stopped its command for a timed run says so
+# in its notes, with `xs lease note`
+BUILD, PAUSED = 'build', 'paused'
 # what a timed holder's note says, as `starting`, until its host is quiet: `hold` and `status` read it
 STARTING = 'waiting for a quiet host'
 
@@ -75,9 +76,10 @@ def limit():
     return LOAD_PER_PROCESSOR * (os.cpu_count() or 1)
 
 
-def uncapped(note):
-    """Whether a holder's note is a build that runs without a job cap."""
-    return note is not None and CAPPED not in (note.get('notes') or {})
+def unpaused(note):
+    """Whether a holder's note is a build that may be running: it does not say `paused`, whatever the value, or the
+    process that said so is gone and nothing is left to keep it stopped or to answer for it."""
+    return note is not None and (PAUSED not in (note.get('notes') or {}) or _gone(note.get('pid')))
 
 
 def path(resource, slot=None):
@@ -286,13 +288,16 @@ def _write(fd, note):
 def _unquiet():
     """(the load read, why a timed run does not start on it): the second is None on a quiet host, else (reason, the
     line's start, fields for the journal). Each condition is one entry here; a further figure beside the load is
-    one more reason."""
+    one more reason. The build is asked first: while it runs the load is its doing, and the build is what a
+    holder of `build` watches for."""
     reading, most = load(), limit()
+    build = holder(BUILD)
+    if unpaused(build):
+        said = PAUSED in (build.get('notes') or {})
+        line = f'a build that said {PAUSED} and that process is gone holds {BUILD}' if said else f'a build that is not {PAUSED} holds {BUILD}'
+        return reading, ('build', f'{line}: {describe(build)}', {'held_by': [public(build)]})
     if not reading < most:
         return reading, ('load', f"the host's load is {reading:.1f}, not under the limit {most:.1f}", {'load': reading, 'limit': most})
-    build = holder(BUILD)
-    if uncapped(build):
-        return reading, ('build', f'an uncapped build holds {BUILD}: {describe(build)}', {'held_by': [public(build)]})
     return reading, None
 
 
@@ -333,7 +338,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     ("1 2" for `sole`), and the store and build store as `xs` resolved them before taking the lease.
 
     `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
-    host's load to be under its limit and for no uncapped build to hold `build`; at that bound it exits HELD too.
+    host's load to be under its limit and for no build that is not paused to hold `build`; at that bound it exits HELD too.
     Under a holder's token a timed command goes through only when that holder is itself timed: inside any other
     lease it would be neither alone nor asked the load, so it is refused.
     """
@@ -451,6 +456,32 @@ def hold(resource, purpose, minutes, wait=0, sole=False, timed=False):
             sys.stderr.write(child.stderr.read().decode())
             sys.exit(child.returncode or 1)
         time.sleep(0.05)
+
+
+def annotate(resource, changes):
+    """Change the notes of the lease this process works under: `changes` maps a key to its new value, or to None to
+    take it out. Only the holder's own command does this: it carries the token `run` gave it. The rest of the note
+    stays as it is. Returns the notes as they are now; ValueError when this process works under no such lease."""
+    token = os.environ.get(token_variable(resource))
+    notes = None
+    for _slot, lock in places(resource):
+        held = _note(lock)
+        if not token or held is None or held.get('token') != token:
+            continue
+        notes = {key: value for key, value in (held.get('notes') or {}).items() if key not in changes}
+        notes |= {key: value for key, value in changes.items() if value is not None}
+        fd = os.open(lock, os.O_RDWR)
+        try:
+            _write(fd, held | {'notes': notes})
+        finally:
+            os.close(fd)
+        pid = held.get('pid')
+    if notes is None:
+        raise ValueError(f'this command works under no lease of {resource}: only a command started by '
+                         f'`xs lease run {resource}` changes that lease\'s notes')
+    journal.record('lease note', resource=resource, pid=pid, set={key: value for key, value in changes.items() if value is not None},
+                   removed=sorted(key for key, value in changes.items() if value is None))
+    return notes
 
 
 def release(resource):

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """A timed run: the emulator alone, and only on a host quiet enough for a time to mean something."""
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -97,26 +99,69 @@ def test_a_held_place_refuses_a_timed_run_naming_the_holder_and_that_is_its_reas
         stop(first)
 
 
-def test_an_uncapped_build_makes_it_wait_and_a_capped_one_does_not():
-    uncapped = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+def building(*words, then='import time; time.sleep(30)'):
+    """A build under the `build` lease that runs `xs lease note build WORDS` and then the Python `then`."""
+    program = f'import subprocess, sys\nsubprocess.run({XS!r} + ["lease", "note", "build", *sys.argv[1:]], check=True)\n{then}'
+    return subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=4', '--', sys.executable, '-c', program, *words])
+
+
+def test_a_build_that_is_not_paused_makes_it_wait_whatever_its_job_cap():
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
     try:
         until(lambda: lease.holder('build') is not None)
         refused = timed(0.1, wait=1.0)
         assert refused.returncode == lease.HELD and refused.stdout == ''
-        assert 'an uncapped build holds build: unnamed, for a wide build' in refused.stderr
+        assert 'a build that is not paused holds build: unnamed, for a wide build' in refused.stderr
         assert refused.stderr.strip().endswith('emulator is released and nothing was run')
         entry = journal.tail(1)[0]
         assert entry['reason'] == 'build' and entry['held_by'][0]['purpose'] == 'a wide build' and 'token' not in entry['held_by'][0]
         assert lease.holders('emulator') == []
     finally:
-        stop(uncapped)
-    until(lambda: lease.holder('build') is None)
-    capped = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a capped build', '--note', 'jobs=4', '--'] + SLEEP)
+        stop(build)
+
+
+def test_a_paused_build_lets_it_start_and_one_resumed_does_not():
+    build = building('paused=1')
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: 'paused' in (lease.holder('build') or {}).get('notes', {}))
         assert timed(0.1).returncode == 0
     finally:
-        stop(capped)
+        stop(build)
+    until(lambda: lease.holder('build') is None)
+    resumed = building('step=1', then=f'subprocess.run({XS!r} + ["lease", "note", "build", "paused=1"], check=True)\n'
+                       f'subprocess.run({XS!r} + ["lease", "note", "build", "paused="], check=True)\nimport time; time.sleep(30)')
+    try:
+        until(lambda: [entry['verb'] for entry in journal.tail(1)] == ['lease note'] and journal.tail(1)[0]['removed'] == ['paused'])
+        assert timed(0.1, wait=1.0).returncode == lease.HELD
+    finally:
+        stop(resumed)
+
+
+def test_the_build_is_asked_before_the_load():
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    try:
+        until(lambda: lease.holder('build') is not None)
+        refused = timed(99.0, wait=1.0)
+        assert refused.returncode == lease.HELD and journal.tail(1)[0]['reason'] == 'build'
+    finally:
+        stop(build)
+
+
+def test_a_paused_note_whose_process_is_gone_is_not_believed(tmp_path):
+    # the build's command says paused, leaves a child holding the lease and ends: nothing is left to resume or answer for it
+    child = ('left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], close_fds=False)\n'
+             f'open({str(tmp_path / "left")!r}, "w").write(str(left.pid))')
+    build = building('paused=1', then=child)
+    assert build.wait(timeout=20) == 0
+    try:
+        note = lease.holder('build')
+        assert note['notes']['paused'] == '1' and note['pid'] == build.pid
+        refused = timed(0.1, wait=1.0)
+        assert refused.returncode == lease.HELD and journal.tail(1)[0]['reason'] == 'build'
+        assert 'said paused and that process is gone' in refused.stderr
+    finally:
+        os.kill(int((tmp_path / 'left').read_text()), signal.SIGKILL)
+        until(lambda: lease.holder('build') is None)
 
 
 def test_a_build_that_ends_within_the_bound_lets_it_start():
@@ -129,25 +174,28 @@ def test_a_build_that_ends_within_the_bound_lets_it_start():
     finally:
         stop(build)
     assert run.wait(timeout=20) == 0
-    assert 'an uncapped build holds build' in run.stderr.read()
+    assert 'a build that is not paused holds build' in run.stderr.read()
     assert [entry['verb'] for entry in journal.tail(1)] == ['lease taken']
 
 
 def test_the_note_follows_the_reason_when_it_changes(tmp_path):
-    # the load is over the limit until a file appears; an uncapped build holds on after that
+    # a build holds on until it is stopped; the load is over the limit until a file appears after that
     flag = tmp_path / 'quiet'
     program = ('import os, sys\nfrom zlktr_services import cli, lease\n'
                f'lease.load = lambda: 0.1 if os.path.exists({str(flag)!r}) else 99.0\nlease.TIMED_WAIT_SECONDS = 600\n'
                'sys.exit(cli.main(sys.argv[1:]))')
     build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a build', '--'] + SLEEP)
+    until(lambda: lease.holder('build') is not None)
     run = subprocess.Popen([sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', '--', *PRINT_PID],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        until(lambda: any(note.get('starting') == 'waiting for a quiet host (load)' for note in lease.holders('emulator')))
-        flag.write_text('')
         until(lambda: any(note.get('starting') == 'waiting for a quiet host (build)' for note in lease.holders('emulator')))
     finally:
         stop(build)
+    try:
+        until(lambda: any(note.get('starting') == 'waiting for a quiet host (load)' for note in lease.holders('emulator')))
+    finally:
+        flag.write_text('')
     assert run.wait(timeout=20) == 0
     assert journal.tail(1)[0]['load'] == 0.1
 
@@ -258,7 +306,62 @@ def test_every_refusal_in_the_journal_says_its_reason():
     assert [(entry['verb'], entry.get('reason')) for entry in journal.tail(2)] == [('lease taken', None), ('lease refused', 'held')]
 
 
-@pytest.mark.parametrize('notes', [{}, {'run': '/tmp/x'}])
-def test_uncapped_is_a_build_note_without_jobs(notes):
-    assert lease.uncapped({'holder': 'a', 'notes': notes}) and not lease.uncapped({'holder': 'a', 'notes': notes | {'jobs': '4'}})
-    assert not lease.uncapped(None)
+@pytest.mark.parametrize('notes', [{}, {'run': '/tmp/x'}, {'jobs': '2'}])
+def test_a_build_runs_unless_its_note_says_paused(notes):
+    mine = {'holder': 'a', 'pid': os.getpid()}
+    assert lease.unpaused(mine | {'notes': notes}) and not lease.unpaused(mine | {'notes': notes | {'paused': '1'}})
+    assert not lease.unpaused(None)
+
+
+def noted(*words, token=None):
+    environment = {key: value for key, value in os.environ.items() if key != 'XS_LEASE_BUILD'} | ({'XS_LEASE_BUILD': token} if token else {})
+    return subprocess.run(XS + ['lease', 'note', 'build', *words], capture_output=True, text=True, env=environment)
+
+
+def test_a_holder_changes_its_own_notes_and_nothing_else_of_its_note():
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
+    try:
+        until(lambda: lease.holder('build') is not None)
+        before = lease.holder('build')
+        done = noted('paused=1', 'tree=/tmp/a=b', token=before['token'])
+        assert done.returncode == 0, done.stderr
+        after = lease.holder('build')
+        assert after['notes'] == {'jobs': '2', 'paused': '1', 'tree': '/tmp/a=b'}
+        assert {key: value for key, value in after.items() if key != 'notes'} == {key: value for key, value in before.items() if key != 'notes'}
+        entry = journal.tail(1)[0]
+        assert entry['verb'] == 'lease note' and entry['resource'] == 'build' and entry['set'] == {'paused': '1', 'tree': '/tmp/a=b'}
+        assert entry['removed'] == [] and entry['pid'] == before['pid'] and 'token' not in json.dumps(entry)
+        assert 'paused 1' in xs('lease', 'status', 'build').stdout
+        # KEY= takes a key out; one that is not there is no error
+        assert noted('paused=', 'never=', token=before['token']).returncode == 0
+        assert lease.holder('build')['notes'] == {'jobs': '2', 'tree': '/tmp/a=b'}
+        assert journal.tail(1)[0]['removed'] == ['never', 'paused']
+    finally:
+        stop(build)
+
+
+def test_only_the_holder_s_own_command_changes_a_note():
+    assert noted('paused=1').returncode == 2
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    try:
+        until(lambda: lease.holder('build') is not None)
+        before = lease.holder('build')
+        for refused in (noted('paused=1'), noted('paused=1', token='0' * 32)):
+            assert refused.returncode == 2 and 'works under no lease of build' in refused.stderr
+        for malformed in (noted('paused', token=before['token']), noted('=1', token=before['token'])):
+            assert malformed.returncode == 2 and 'KEY=VALUE' in malformed.stderr
+        assert noted(token=before['token']).returncode == 2
+        assert lease.holder('build') == before
+    finally:
+        stop(build)
+    until(lambda: lease.holder('build') is None)
+    assert noted('paused=1', token=before['token']).returncode == 2
+
+
+def test_a_sole_holder_s_note_changes_in_every_place():
+    program = f'import subprocess, time\nsubprocess.run({XS!r} + ["lease", "note", "emulator", "area=deck"], check=True)\ntime.sleep(30)'
+    holder = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--sole', '--for', 'both', '--', sys.executable, '-c', program])
+    try:
+        until(lambda: [note['notes'] for note in lease.holders('emulator')] == [{'area': 'deck'}] * 2)
+    finally:
+        stop(holder)

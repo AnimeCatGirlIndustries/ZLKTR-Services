@@ -126,10 +126,17 @@ in this project takes it.
 - The emulator has two places, so two emulated controllers can run at once; each run takes a free place,
   and `--sole` takes both.
 - A timed run, one whose cases assert a time, takes the emulator with `--timed`. That is `--sole`, and then,
-  holding both places, it reads the host's 1-minute load and starts only under the limit: a figure for each
+  holding both places, it starts only on a quiet host. First, no build that is not paused holds `build`, the
+  wide builds' lease that the umbrella's `tools/wide` takes. A timed case failed beside a build capped at two
+  jobs and passed alone (2026-12-25), so a job cap is not asked about: the build's holder watches the
+  emulator's lease, stops its command while any holder there has `timed`, and then says so with
+  `xs lease note build paused=1`; it takes the key out with `paused=` before it resumes. Any value means
+  paused. Services cannot see whether the command really stopped; and a `paused` whose process is gone is not
+  believed, since nothing is left to keep the build stopped. Every holder of `build` has to do this, or each
+  timed run beside it is refused. Second, the host's 1-minute load is under the limit: a figure for each
   processor (`LOAD_PER_PROCESSOR` in `lease.py`, 1.0, a first figure from one workstation and not a measured
-  threshold) times the host's processors. It also waits while an uncapped build holds `build`, the wide
-  builds' lease that the umbrella's tools take: a build that runs with a job cap says so with `--note jobs=N`.
+  threshold) times the host's processors. No disk figure is read: none is both cheap and the same on macOS
+  and Linux, and a further figure would be one more reason (`disk`).
   It waits `TIMED_WAIT_SECONDS` (120) at most, shown by `status` as waiting for a quiet host, then gives the
   emulator back and exits 75 with nothing run. The cost is the emulator held idle for up to that wait;
   waiting before taking it would let another machine start in between. Without `--timed` the load is never
@@ -142,6 +149,9 @@ in this project takes it.
   The gate cannot see load that arrives after the start.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
   further commands under the same lease.
+- `xs lease note RESOURCE KEY=VALUE...` changes the notes of the lease the command runs under, the ones
+  `status` shows with the holder; `KEY=` takes a key out. Only a command carrying that lease's token does
+  it (exit 2 otherwise), so a hold's notes are not changed this way. The journal has a `lease note` entry.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
   its holder or `free`, then who waits. With a resource named its exit status is 0 when a run now would be
   given a place and 75 when it would be refused: every place held, or anyone waiting, since a waiter is ahead

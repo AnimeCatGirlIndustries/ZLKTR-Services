@@ -30,6 +30,7 @@ xs lease run RESOURCE --for 'purpose' -- COMMAND
 # For a bounded sequence instead
 xs lease hold RESOURCE --for 'purpose' --minutes N
 xs lease release RESOURCE
+xs lease note RESOURCE KEY=VALUE   # under `lease run`: change the holder's notes
 ```
 
 - `unit` covers changes and commands on the controller. `xs load` and `xs bootenv write`
@@ -37,7 +38,7 @@ xs lease release RESOURCE
   require explicit direction. Leases only coordinate access.
 - `kernel-build` is exclusive. `emulator` grants two slots via `XS_LEASE_SLOT`.
   Use `zlktr-emu` for launches. A run that asserts a time takes `--timed`: both slots, and only
-  once the host's load is under the limit and no uncapped build holds `build`.
+  once no build that is not paused holds `build` and the host's load is under the limit.
 - Exit 75 means busy or, for a timed run, a host that is not quiet: not run, never a failure. It
   comes from a run and from `xs lease status RESOURCE` alike. Queue with
   `--wait SECONDS` or continue other work. Never bypass a lease. Release holds before going idle.

@@ -26,6 +26,7 @@
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--sole|--timed] [--note KEY=VALUE]... -- COMMAND...
     xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS] [--sole|--timed]
     xs lease release RESOURCE
+    xs lease note RESOURCE KEY=VALUE...      under `lease run`: change the holder's notes; KEY= takes one out
     xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
 
 Another program calls the installed script, `.venv/bin/xs` of this checkout, with no `uv run` in front:
@@ -66,6 +67,18 @@ def lease_run(args):
 def lease_hold(args):
     note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole, timed=args.timed)
     print(f'{args.resource} held: {lease.describe(note)}')
+    return 0
+
+
+def lease_note(args):
+    changes = {}
+    for item in args.change:
+        key, separator, value = item.partition('=')
+        if not separator or not key:
+            raise ValueError('lease note takes KEY=VALUE, or KEY= to take a key out')
+        changes[key] = value or None
+    notes = lease.annotate(args.resource, changes)
+    print(f'{args.resource}: ' + (', '.join(f'{key} {value}' for key, value in sorted(notes.items())) or 'no notes'))
     return 0
 
 
@@ -481,6 +494,11 @@ def parser():
     hold.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
     hold.add_argument('--timed', action='store_true', help='as for run')
     hold.set_defaults(action=lease_hold)
+
+    note = verbs.add_parser('note', help="change the notes of the lease this command runs under: what status shows with its holder")
+    note.add_argument('resource')
+    note.add_argument('change', nargs='+', metavar='KEY=VALUE', help='KEY= takes the key out')
+    note.set_defaults(action=lease_note)
 
     release = verbs.add_parser('release', help='end a hold')
     release.add_argument('resource')
