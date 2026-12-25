@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Leases, through the command as another program uses it."""
+import fcntl
 import json
 import os
 import signal
@@ -391,6 +392,7 @@ def test_a_left_file_that_holds_no_note_is_still_only_named(store, content):
     assert old.read_bytes() == content.encode('latin-1')
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason='root reads a file of mode 0')
 def test_a_left_file_that_cannot_be_read_does_not_hide_the_places(store):
     (store / 'leases').mkdir(parents=True)
     old = store / 'leases' / f'emulator.{SLOTS + 1}.lock'
@@ -408,10 +410,9 @@ def test_a_left_file_that_cannot_be_read_does_not_hide_the_places(store):
 def test_left_files_of_a_resource_with_one_place_and_of_one_still_locked(store):
     (store / 'leases').mkdir(parents=True)
     second = store / 'leases' / 'kernel-build.2.lock'
-    second.write_text('{}')
+    second.write_text(json.dumps({'holder': 'someone', 'pid': os.getpid()}))
     other = store / 'leases' / 'kernel-build-x.lock'       # another resource's lock, not this one's
     other.write_text('{}')
-    import fcntl
     with open(second) as kept:
         fcntl.flock(kept, fcntl.LOCK_EX)
         shown = xs('lease', 'status', 'kernel-build')
@@ -429,7 +430,12 @@ def test_a_free_lock_that_others_are_reading_is_not_called_held(store):
     # readers test a lock by taking it for an instant; a free lock with an old note must stay free under them
     (store / 'leases').mkdir(parents=True)
     (store / 'leases' / 'unit.lock').write_text(json.dumps({'holder': 'old', 'purpose': 'a finished run', 'pid': 999999, 'started': 0}))
-    loop = [sys.executable, '-c', 'import time\nfrom zlktr_services import lease\nend = time.monotonic() + 4\nwhile time.monotonic() < end: lease.holders("unit")']
+    # the readers are an earlier revision's: each takes the lock whole for an instant, as a holder would
+    probe = ('import fcntl, os, sys, time\nend = time.monotonic() + 4\nwhile time.monotonic() < end:\n'
+             '    fd = os.open(sys.argv[1], os.O_RDONLY)\n'
+             '    try:\n        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n    except BlockingIOError:\n        pass\n'
+             '    os.close(fd)\n')
+    loop = [sys.executable, '-c', probe, str(store / 'leases' / 'unit.lock')]
     readers = [subprocess.Popen(loop) for _ in range(4)]
     try:
         end = time.monotonic() + 3

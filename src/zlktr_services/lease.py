@@ -419,18 +419,32 @@ def _left(resource):
     return sorted(file for file in path(resource).parent.iterdir() if pattern.fullmatch(file.name) and file not in mine)
 
 
+def _shared(lock):
+    """Whether one lock file can be shared this instant: nobody holds it. A file that is not there is free."""
+    try:
+        fd = os.open(lock, os.O_RDONLY)
+    except FileNotFoundError:
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+    return True
+
+
 def _settled(lock):
-    """The note of whoever holds one lock file, or None when any of several readings finds it free. One reading
-    is not enough for a line a person acts on: a checkout of an earlier revision reads a lock by taking it
-    whole for an instant, which looks like a holder, and a lock just taken still has the last holder's note."""
-    note = None
+    """The note of whoever holds one lock file, or None when any of several looks finds it free. One look is
+    not enough for a line a person acts on: a checkout of an earlier revision reads a lock by taking it whole
+    for an instant, which looks like a holder. The note is read once, after the looks, so a lock just taken is
+    not described by the last holder's."""
     for attempt in range(ATTEMPTS):
         if attempt:
             time.sleep(ATTEMPT_SECONDS)
-        note = _note(lock)
-        if note is None:
+        if _shared(lock):
             return None
-    return note
+    return _note(lock)
 
 
 def _last(file):
