@@ -145,3 +145,18 @@ def test_the_environment_alone_needs_no_git(machine, tmp_path, monkeypatch):
             assert store.store() == tmp_path / 'chosen'
             assert store.environment() == {'XS_STORE': str(tmp_path / 'chosen'), 'ZLKTR_BUILD_DIR': str(tmp_path / 'built')}
             assert store.relative(tmp_path / 'built' / 'loader') == 'build:loader'
+
+
+def test_a_build_directory_that_is_not_there_is_refused_and_not_made(machine, tmp_path, monkeypatch):
+    """The same rule as the store's and the umbrella's tools': only tools/prepare-machine makes one, on a new host."""
+    named(machine, 'zlktr.build', tmp_path / 'built')
+    (tmp_path / 'built').rmdir()
+    with pytest.raises(Refused, match=r'zlktr\.build names .*built, which is not a directory.*tools/prepare-machine'):
+        store.build()
+    monkeypatch.setenv(store.BUILD_VARIABLE, str(tmp_path / 'chosen'))
+    with pytest.raises(Refused, match=r'ZLKTR_BUILD_DIR in the environment names .*chosen, which is not a directory'):
+        store.build()
+    assert not (tmp_path / 'built').exists() and not (tmp_path / 'chosen').exists()
+    # naming it for a message, or passing it to a command, asks nothing of the directory
+    assert store.relative(tmp_path / 'chosen' / 'loader') == 'build:loader'
+    assert store.environment()['ZLKTR_BUILD_DIR'] == str(tmp_path / 'chosen')

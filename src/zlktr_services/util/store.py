@@ -98,8 +98,13 @@ def store():
 
 
 def build():
-    """The build store's directory."""
-    return named(BUILD_VARIABLE, 'the build store the projects publish to')[0]
+    """The build store's directory. It is never made here either: the umbrella's tools refuse a name that is not
+    a directory, and the one rule reads the same in each place. tools/prepare-machine makes it, on a new host."""
+    path, source = named(BUILD_VARIABLE, 'the build store the projects publish to')
+    if not path.is_dir():
+        raise Refused(f'{source} names {path}, which is not a directory: name the machine\'s build directory, '
+                      'or run tools/prepare-machine on a new host to make it')
+    return path
 
 
 def environment():

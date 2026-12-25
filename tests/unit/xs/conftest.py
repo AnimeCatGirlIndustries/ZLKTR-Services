@@ -23,6 +23,7 @@ def store(tmp_path, monkeypatch):
     path = tmp_path / 'store'
     path.mkdir()
     monkeypatch.setenv('XS_STORE', str(path))
+    (tmp_path / 'build').mkdir()
     monkeypatch.setenv('ZLKTR_BUILD_DIR', str(tmp_path / 'build'))
     # nor this machine's settings, in this process or one it starts, when a test takes a variable away:
     # git reads these last, and an empty setting names nothing
