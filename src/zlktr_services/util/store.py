@@ -10,7 +10,7 @@ inside either by its place there (`relative`), not by where the directory is.
 A machine names each once, in git's configuration (`zlktr.store`, `zlktr.build`, absolute directories), and xs reads
 it there when the environment names none (`XS_STORE`, `ZLKTR_BUILD_DIR`): in the workspace that holds this checkout
 as a submodule, else in the checkout itself. So a shell needs nothing but xs. The environment, where it names one,
-is the caller's choice for that command. Named by neither, each is refused, and so is a store that is not there.
+is the caller's choice for that command. Named by neither, each is refused, and so is one that is not there.
 """
 import functools
 import getpass
@@ -99,11 +99,12 @@ def store():
 
 def build():
     """The build store's directory. It is never made here either: the umbrella's tools refuse a name that is not
-    a directory, and the one rule reads the same in each place. tools/prepare-machine makes it, on a new host."""
+    a directory, and the one rule reads the same in each place. The umbrella's tools/prepare-machine makes it, on a
+    new host."""
     path, source = named(BUILD_VARIABLE, 'the build store the projects publish to')
     if not path.is_dir():
         raise Refused(f'{source} names {path}, which is not a directory: name the machine\'s build directory, '
-                      'or run tools/prepare-machine on a new host to make it')
+                      'or run the umbrella\'s tools/prepare-machine on a new host to make it')
     return path
 
 

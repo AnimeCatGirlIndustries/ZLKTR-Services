@@ -68,8 +68,9 @@ in the checkout. So a shell needs only `xs`, from the environment's own activati
 path; no shell profile or source step names a store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the
 environment override the setting for that command, and a job with no settings (CI) sets them.
 A command `xs lease run` starts is given both as `xs` resolved them. Refused: a directory named
-by neither, a name that is not absolute, and a store that is not an existing directory, which
-`xs` never makes; on a new host make it first. The umbrella's
+by neither, a name that is not absolute, and a store or build store that is not an existing
+directory. `xs` makes neither: on a new host make the store first, and the umbrella's
+`tools/prepare-machine` makes the build store. The umbrella's
 [development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
 says where a machine sets them.
 
