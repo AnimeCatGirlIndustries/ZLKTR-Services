@@ -74,12 +74,12 @@ once for the machine, not per checkout, and `xs` finds them itself. See
 Keep these directories out of cache cleanup.
 
 Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. So a
-change to the store's format, a lease note or a journal entry stays readable by older checkouts, or it
-lands in every checkout at once. Services agrees to the umbrella's
+change to the format of the store, of a lease note or of a journal entry stays readable by older
+checkouts, or it lands in every checkout at once. Services agrees to the umbrella's
 [Kernel work in a worktree](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#kernel-work-in-a-worktree):
-a checkout whose environment is not synced is refused by the umbrella's tools, which name
-`uv sync --locked`, and its rows on timed runs, the `build` lease and the emulator taken alone are the
-[lease section](docs/architecture.md#leases).
+a checkout whose environment is not synced is refused by the tools that use it, which name
+`uv sync --locked`, and Services' part of its rows on timed runs, the `build` lease and the emulator
+taken alone is in the [lease section](docs/architecture.md#leases).
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or
 settings (`build/`, `unit/`), nor any address, serial number or Ethernet address of a controller or a network.
