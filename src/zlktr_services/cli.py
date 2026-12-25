@@ -87,7 +87,12 @@ def lease_status(args):
         held = {name: lease.state(name) for name in names}
         print(render.document(held), end='')
         if args.resource:
-            free = len(lease.holders(args.resource)) < len(lease.places(args.resource))
+            # from the document just printed, so the two cannot disagree
+            value = held[args.resource]
+            slotted = isinstance(value, dict) and 'holders' in value
+            taken = len(value['holders']) if slotted else int(value is not None)
+            queue = value['waiting'] if slotted else lease.waiters(args.resource)
+            free = taken < len(lease.places(args.resource)) and not queue
     else:
         for name in names:
             lines, free = lease.report(name)

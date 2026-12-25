@@ -360,3 +360,92 @@ def test_a_lock_file_of_a_slot_that_no_longer_exists_is_named_and_left(store):
         f'emulator: {old.name} is no lease: emulator has {SLOTS} slots; it is a file left by long-ago, and rm {old} clears it']
     assert old.exists()
     assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout) == {'emulator': {'holders': [], 'waiting': []}}
+
+
+def test_status_exits_held_while_anyone_waits_since_a_run_now_would_be_refused():
+    first = holding(1)
+    try:
+        waiter = waiting(1, '--sole')
+        try:
+            # a slot is free, and a newcomer is still refused: the waiter is ahead of it
+            for words in (('emulator',), ('emulator', '--json')):
+                assert xs('lease', 'status', *words).returncode == lease.HELD
+            assert xs('lease', 'run', 'emulator', '--for', 'a newcomer', '--', *PRINT_PID).returncode == lease.HELD
+            lines = xs('lease', 'status', 'emulator').stdout.splitlines()
+            assert lines[1] == 'emulator: slot 2: free' and lines[2].startswith('  waiting: unnamed, for a waiter')
+        finally:
+            stop(waiter)
+    finally:
+        stop(first)
+    until(lambda: xs('lease', 'status', 'emulator', '--json').returncode == 0)
+
+
+@pytest.mark.parametrize('content', ['null', '[]', '"text"', '', '\xff\xfe{', '{"holder": 7}'])
+def test_a_left_file_that_holds_no_note_is_still_only_named(store, content):
+    (store / 'leases').mkdir(parents=True)
+    old = store / 'leases' / f'emulator.{SLOTS + 1}.lock'
+    old.write_bytes(content.encode('latin-1'))
+    shown = xs('lease', 'status')
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout.splitlines()[2].startswith(f'emulator: {old.name} is no lease: emulator has {SLOTS} slots; it is a file left by ')
+    assert old.read_bytes() == content.encode('latin-1')
+
+
+def test_a_left_file_that_cannot_be_read_does_not_hide_the_places(store):
+    (store / 'leases').mkdir(parents=True)
+    old = store / 'leases' / f'emulator.{SLOTS + 1}.lock'
+    old.write_text('{}')
+    old.chmod(0)
+    try:
+        shown = xs('lease', 'status', 'emulator')
+    finally:
+        old.chmod(0o644)
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout.splitlines()[:2] == ['emulator: slot 1: free', 'emulator: slot 2: free']
+    assert shown.stdout.splitlines()[2].startswith(f'emulator: {old.name} is no lease: emulator has {SLOTS} slots; it cannot be read (')
+
+
+def test_left_files_of_a_resource_with_one_place_and_of_one_still_locked(store):
+    (store / 'leases').mkdir(parents=True)
+    second = store / 'leases' / 'kernel-build.2.lock'
+    second.write_text('{}')
+    other = store / 'leases' / 'kernel-build-x.lock'       # another resource's lock, not this one's
+    other.write_text('{}')
+    import fcntl
+    with open(second) as kept:
+        fcntl.flock(kept, fcntl.LOCK_EX)
+        shown = xs('lease', 'status', 'kernel-build')
+    assert shown.returncode == 0
+    assert shown.stdout.splitlines() == [
+        'kernel-build: free',
+        f'kernel-build: {second.name} is no lease: kernel-build has one place, kernel-build.lock; a process still has it locked: lsof {second} names it']
+    plain = store / 'leases' / 'emulator.lock'
+    plain.write_text('{"holder": "before slots"}')
+    assert xs('lease', 'status', 'emulator').stdout.splitlines()[2] == \
+        f'emulator: emulator.lock is no lease: emulator has {SLOTS} slots; it is a file left by before slots, and rm {plain} clears it'
+
+
+def test_a_free_lock_that_others_are_reading_is_not_called_held(store):
+    # readers test a lock by taking it for an instant; a free lock with an old note must stay free under them
+    (store / 'leases').mkdir(parents=True)
+    (store / 'leases' / 'unit.lock').write_text(json.dumps({'holder': 'old', 'purpose': 'a finished run', 'pid': 999999, 'started': 0}))
+    loop = [sys.executable, '-c', 'import time\nfrom zlktr_services import lease\nend = time.monotonic() + 4\nwhile time.monotonic() < end: lease.holders("unit")']
+    readers = [subprocess.Popen(loop) for _ in range(4)]
+    try:
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            lines, free = lease.report('unit')
+            assert (lines, free) == (['unit: free'], True)
+    finally:
+        for reader in readers:
+            reader.kill()
+            reader.wait()
+
+
+def test_json_of_a_named_resource_with_a_place_free_exits_zero():
+    first = holding(1)
+    try:
+        shown = xs('lease', 'status', 'emulator', '--json')
+        assert shown.returncode == 0 and len(json.loads(shown.stdout)['emulator']['holders']) == 1
+    finally:
+        stop(first)

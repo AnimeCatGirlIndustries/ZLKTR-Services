@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import signal
 import subprocess
 import sys
@@ -35,7 +36,8 @@ from zlktr_services.util.store import HOLDER_VARIABLE, store
 # sysexits' EX_TEMPFAIL: nothing was started because another holds the resource
 HELD = 75
 NAME = re.compile(r'[a-z][a-z0-9-]*')
-# A reader tests a lock by taking it for an instant (`holder`), so one refused attempt is not yet a holder.
+# A reader tests a lock by sharing it for an instant (`holder`), which refuses a taker for that instant, so one
+# refused attempt is not yet a holder.
 ATTEMPTS, ATTEMPT_SECONDS = 5, 0.02
 POLL_SECONDS = 0.5
 
@@ -87,7 +89,9 @@ def _note(lock):
         return None
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # shared: a holder's lock refuses it, another reader's does not, so readers never look like holders
+            # to each other
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             # held: the note is being written just after the lock is taken, so read it again for a moment
             for _ in range(ATTEMPTS * 5):
@@ -415,13 +419,38 @@ def _left(resource):
     return sorted(file for file in path(resource).parent.iterdir() if pattern.fullmatch(file.name) and file not in mine)
 
 
+def _settled(lock):
+    """The note of whoever holds one lock file, or None when any of several readings finds it free. One reading
+    is not enough for a line a person acts on: a checkout of an earlier revision reads a lock by taking it
+    whole for an instant, which looks like a holder, and a lock just taken still has the last holder's note."""
+    note = None
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(ATTEMPT_SECONDS)
+        note = _note(lock)
+        if note is None:
+            return None
+    return note
+
+
+def _last(file):
+    """Who a lock file nobody holds was last written by, for a message."""
+    try:
+        note = json.loads(file.read_bytes() or b'{}')
+    except ValueError:
+        note = None
+    holder = note.get('holder') if isinstance(note, dict) else None
+    return holder if isinstance(holder, str) and holder else 'an unnamed holder'
+
+
 def report(resource):
     """(lines, free): what `status` prints for one resource, a line for each place saying its holder or "free",
-    and whether a run now would be given a place. Nothing is cleared here: a lock nobody holds is free whatever
-    its file says, and a file that is no place of the resource is only named."""
+    then who waits; and whether a run now would be given a place, which needs one free and nobody waiting.
+    No lock file is changed or removed here: a lock nobody holds is free whatever its file says, and a file
+    that is no place of the resource is only named."""
     lines, free = [], False
     for slot, lock in places(resource):
-        note = _note(lock)
+        note = _settled(lock)
         place = f'{resource}: ' + (f'slot {slot}: ' if slot is not None else '')
         if note is None:
             free = True
@@ -429,18 +458,18 @@ def report(resource):
             continue
         line = place + describe(public(note))
         if 'pid' in note and _gone(note['pid']):
-            line += f'; that process is gone and one it started still holds the lease: lsof {lock} names it'
+            line += f'; that process is gone and one it started still holds the lease: lsof {shlex.quote(str(lock))} names it'
         lines.append(line)
     count = f'{resource} has {SLOTS[resource]} slots' if resource in SLOTS else f'{resource} has one place, {resource}.lock'
     for file in _left(resource):
-        note = _note(file)
-        if note is None:
-            try:
-                last = json.loads(file.read_text() or '{}').get('holder') or 'an unnamed holder'
-            except (OSError, ValueError):
-                last = 'an unnamed holder'
-            lines.append(f'{resource}: {file.name} is no lease: {count}; it is a file left by {last}, and rm {file} clears it')
-        else:
-            lines.append(f'{resource}: {file.name} is no lease: {count}; a process still has it locked ({describe(public(note))}): lsof {file} names it')
-    lines += [f'  waiting: {describe(public(waiter))}' for waiter in waiters(resource)]
-    return lines, free
+        name, start = shlex.quote(str(file)), f'{resource}: {file.name} is no lease: {count}; '
+        try:
+            if _settled(file) is None:
+                lines.append(start + f'it is a file left by {_last(file)}, and rm {name} clears it')
+            else:
+                lines.append(start + f'a process still has it locked: lsof {name} names it')
+        except OSError as failure:
+            lines.append(start + f'it cannot be read ({failure.strerror})')
+    queue = waiters(resource)
+    lines += [f'  waiting: {describe(public(waiter))}' for waiter in queue]
+    return lines, free and not queue
