@@ -24,7 +24,7 @@
     xs flashroot plan|install|update VOLUME | restore SAVED [--plan]   the root on the controller's own flash
 
     xs lease run RESOURCE --for WHAT [--wait SECONDS] [--sole|--timed] [--note KEY=VALUE]... -- COMMAND...
-    xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS]
+    xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS] [--sole|--timed]
     xs lease release RESOURCE
     xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
 
@@ -463,13 +463,13 @@ def parser():
 
     verbs = groups.add_parser('lease', help='one holder at a time for an exclusive resource').add_subparsers(dest='verb', required=True)
 
-    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when it is held')
+    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when nothing was run: it is held, or for --timed the host is not quiet')
     run.add_argument('resource')
     run.add_argument('--for', dest='purpose', required=True, help='what the resource is wanted for')
     run.add_argument('--wait', type=float, default=0, metavar='SECONDS', help='ask for this long before giving up')
     run.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='shown with the holder, e.g. its run directory')
     run.add_argument('--until', type=float, help=argparse.SUPPRESS)
-    run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none (the emulator for a timing case)')
+    run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
     run.add_argument('--timed', action='store_true', help='the emulator for a run that asserts a time: alone, and only once the host is quiet')
     run.set_defaults(action=lease_run)
 
@@ -494,8 +494,8 @@ def parser():
 
 
 # What every verb exits with: 0 done; 1 refused (nothing changed, or stopped before changing anything, its text says
-# why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 a lease another holds (as
-# `lease run` does).
+# why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 nothing was run: a lease
+# another holds, or for a timed run a host that is not quiet (as `lease run` does).
 EXIT = {'refused': 1, 'failed': 2, 'unreachable': 3, 'held': lease.HELD}
 
 

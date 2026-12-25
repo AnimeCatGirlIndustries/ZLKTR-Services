@@ -33,7 +33,8 @@ import time
 from zlktr_services.util import journal
 from zlktr_services.util.store import HOLDER_VARIABLE, store
 
-# sysexits' EX_TEMPFAIL: nothing was started because another holds the resource
+# sysexits' EX_TEMPFAIL: nothing was started, because another holds the resource or, for a timed run, the host is
+# not quiet
 HELD = 75
 NAME = re.compile(r'[a-z][a-z0-9-]*')
 # A reader tests a lock by sharing it for an instant (`holder`), which refuses a taker for that instant, so one
@@ -58,10 +59,10 @@ SLOT_VARIABLE = 'XS_LEASE_SLOT'
 LOAD_PER_PROCESSOR = 1.0
 TIMED_WAIT_SECONDS = 120
 TIMED = 'emulator'
-# how `hold` starts the run that holds: this command
-LAUNCH = [sys.executable, '-m', 'zlktr_services.cli']
 # the wide builds' lease, taken by the umbrella's tools; a build that runs capped says so in its note
 BUILD, CAPPED = 'build', 'jobs'
+# what a timed holder's note says, as `starting`, until its host is quiet: `hold` and `status` read it
+STARTING = 'waiting for a quiet host'
 
 
 def load():
@@ -283,39 +284,44 @@ def _write(fd, note):
 
 
 def _unquiet():
-    """Why a timed run does not start now: (reason, the line's start, fields for the journal), or None on a quiet
-    host. Each condition is one entry here; a further figure beside the load is one more."""
+    """(the load read, why a timed run does not start on it): the second is None on a quiet host, else (reason, the
+    line's start, fields for the journal). Each condition is one entry here; a further figure beside the load is
+    one more reason."""
     reading, most = load(), limit()
-    if reading >= most:
-        return 'load', f"the host's load is {reading:.1f}, over the limit {most:.1f}", {'load': reading, 'limit': most}
+    if not reading < most:
+        return reading, ('load', f"the host's load is {reading:.1f}, not under the limit {most:.1f}", {'load': reading, 'limit': most})
     build = holder(BUILD)
     if uncapped(build):
-        return 'build', f'an uncapped build holds {BUILD}: {describe(build)}', {'held_by': [public(build)]}
-    return None
+        return reading, ('build', f'an uncapped build holds {BUILD}: {describe(build)}', {'held_by': [public(build)]})
+    return reading, None
 
 
 def _quiet(resource, purpose, say, taken, note):
-    """Wait, holding the lease, for the host to be quiet enough for a timed run; the load it starts at. While it
-    waits the holder's note says so (`starting`), for `status` and for `hold`. At the bound the process ends with
-    HELD, which releases the lease: nothing was run."""
+    """Wait, holding the lease, for the host to be quiet enough for a timed run; the load reading it started on.
+    Until then the holder's note says so (`starting`, written with the note itself), for `status` and for `hold`.
+    At the bound the lease is given back and the process ends with HELD: nothing was run."""
     deadline = time.monotonic() + TIMED_WAIT_SECONDS
-    told = False
-    while (reason := _unquiet()) is not None:
-        why, line, fields = reason
+    said = None
+    while True:
+        reading, refusal = _unquiet()
+        if refusal is None:
+            break
+        why, line, fields = refusal
         if time.monotonic() >= deadline:
+            for _slot, fd in taken:
+                os.close(fd)
             journal.record('lease refused', resource=resource, purpose=purpose, reason=why, **fields)
             say(f'{line}: {resource} is released and nothing was run')
             sys.exit(HELD)
-        if not told:
+        if why != said:
             say(f'{line}: holding {resource} for up to {TIMED_WAIT_SECONDS:g} s until it is not')
             for _slot, fd in taken:
-                _write(fd, note | {'starting': f'waiting for a quiet host ({why})'})
-            told = True
+                _write(fd, note | {'starting': f'{STARTING} ({why})'})
+            said = why
         time.sleep(POLL_SECONDS)
-    if told:
-        for _slot, fd in taken:
-            _write(fd, note)
-    return load()
+    for _slot, fd in taken:
+        _write(fd, note)
+    return reading
 
 
 def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, sole=False, timed=False):
@@ -327,12 +333,19 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
 
     `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
     host's load to be under its limit and for no uncapped build to hold `build`; at that bound it exits HELD too.
+    Under a holder's token a timed command goes through only when that holder is itself timed: inside any other
+    lease it would be neither alone nor asked the load, so it is refused.
     """
     say = say or (lambda text: sys.stderr.write(text + '\n'))
     if timed and resource != TIMED:
         raise ValueError(f'--timed is for the {TIMED}: its runs are the ones that assert a time on this host')
     sole = sole or timed
-    if _mine(resource, holders(resource)):
+    notes_now = holders(resource)
+    if _mine(resource, notes_now):
+        token = os.environ.get(token_variable(resource))
+        if timed and not any(n.get('token') == token and n.get('timed') for n in notes_now):
+            raise ValueError(f'--timed inside a lease of the {resource} that is not timed: the command that took it '
+                             'takes it with --timed, or this one is started outside it')
         os.execvp(command[0], command)
     fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
     note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {}) | ({'timed': True} if timed else {})
@@ -363,7 +376,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     if ticket:
         ticket.leave()
     for _slot, fd in taken:
-        _write(fd, note)
+        # a timed holder is not yet started: its note says so from its first byte, until the host is quiet
+        _write(fd, note | ({'starting': STARTING} if timed else {}))
         # the descriptor, and with it the lock, goes with this process into the command
         os.set_inheritable(fd, True)
     for slot, fd in fds:
@@ -392,14 +406,14 @@ def taken(resource, purpose):
         queue = waiters(resource)
         got = [] if queue and not _mine(resource, holders(resource)) else _take(fds, sole=False)
         if not got and queue and not _mine(resource, holders(resource)):
-            journal.record('lease refused', resource=resource, purpose=purpose, waiting=[public(n) for n in queue])
+            journal.record('lease refused', resource=resource, purpose=purpose, reason='held', waiting=[public(n) for n in queue])
             raise Held(f'{resource} has waiters: first {describe(queue[0])}')
         if not got:
             notes_now = holders(resource)
             name = os.environ.get(HOLDER_VARIABLE)
             mine = _mine(resource, notes_now) or any('until' in n and n.get('holder') and n['holder'] == name for n in notes_now)
             if not mine:
-                journal.record('lease refused', resource=resource, purpose=purpose, held_by=[public(n) for n in notes_now])
+                journal.record('lease refused', resource=resource, purpose=purpose, reason='held', held_by=[public(n) for n in notes_now])
                 raise Held(f'{resource} is held: {described(notes_now)}')
             yield
             return
@@ -410,6 +424,10 @@ def taken(resource, purpose):
     finally:
         for _, fd in fds:
             os.close(fd)
+
+
+# how `hold` starts the run that holds: this command
+LAUNCH = [sys.executable, '-m', 'zlktr_services.cli']
 
 
 def hold(resource, purpose, minutes, wait=0, sole=False, timed=False):

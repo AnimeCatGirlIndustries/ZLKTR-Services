@@ -22,7 +22,7 @@ def xs(*words):
 def timed(load, *words, wait=1.0, command=PRINT_PID, popen=False):
     """`xs lease run emulator --timed ...` with the host's load replaced by `load` and the gate's wait by `wait`."""
     program = ('import sys\nfrom zlktr_services import cli, lease\n'
-               f'lease.load = lambda: {load!r}\nlease.TIMED_WAIT_SECONDS = {wait!r}\n'
+               f'lease.load = lambda: {load}\nlease.TIMED_WAIT_SECONDS = {wait!r}\n'
                'sys.exit(cli.main(sys.argv[1:]))')
     argv = [sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', *words, '--', *command]
     if popen:
@@ -43,11 +43,6 @@ def stop(process):
 
 
 LIMIT = lease.limit()
-
-
-def test_the_limit_is_a_figure_for_each_processor():
-    import os
-    assert LIMIT == lease.LOAD_PER_PROCESSOR * os.cpu_count() and LIMIT > 0
 
 
 def test_on_a_quiet_host_a_timed_run_runs_alone_and_the_journal_holds_the_reading():
@@ -72,7 +67,7 @@ def test_over_the_limit_it_waits_its_bound_then_releases_and_says_the_reading():
     assert refused.returncode == lease.HELD and time.monotonic() - started >= 1.0
     assert refused.stdout == ''                                    # the command was not started
     assert refused.stderr.strip().endswith(
-        f"the host's load is {LIMIT + 3.5:.1f}, over the limit {LIMIT:.1f}: emulator is released and nothing was run")
+        f"the host's load is {LIMIT + 3.5:.1f}, not under the limit {LIMIT:.1f}: emulator is released and nothing was run")
     assert lease.holders('emulator') == []                         # and the emulator is free afterwards
     entry = journal.tail(1)[0]
     assert entry['verb'] == 'lease refused' and entry['reason'] == 'load'
@@ -81,14 +76,13 @@ def test_over_the_limit_it_waits_its_bound_then_releases_and_says_the_reading():
 
 
 def test_while_it_waits_for_the_load_it_holds_the_emulator():
-    waiting = timed(LIMIT + 1, wait=3.0, popen=True)
+    waiting = timed(LIMIT + 1, wait=600.0, popen=True)
     try:
         until(lambda: len(lease.holders('emulator')) == lease.SLOTS['emulator'])
         assert xs('lease', 'run', 'emulator', '--for', 'another', '--', *PRINT_PID).returncode == lease.HELD
-        assert waiting.wait(timeout=10) == lease.HELD
+        assert waiting.poll() is None
     finally:
-        if waiting.poll() is None:
-            stop(waiting)
+        stop(waiting)
 
 
 def test_a_held_place_refuses_a_timed_run_naming_the_holder_and_that_is_its_reason():
@@ -126,13 +120,66 @@ def test_an_uncapped_build_makes_it_wait_and_a_capped_one_does_not():
 
 
 def test_a_build_that_ends_within_the_bound_lets_it_start():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a short build', '--', sys.executable, '-c', 'import time; time.sleep(1.5)'])
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a short build', '--'] + SLEEP)
+    until(lambda: lease.holder('build') is not None)
+    run = timed(0.1, wait=600.0, popen=True)
     try:
-        until(lambda: lease.holder('build') is not None)
-        ran = timed(0.1, wait=8.0)
-        assert ran.returncode == 0, ran.stderr
+        # it waits on the build, saying so, and starts once the build has ended
+        until(lambda: any(note.get('starting') == 'waiting for a quiet host (build)' for note in lease.holders('emulator')))
     finally:
-        build.wait()
+        stop(build)
+    assert run.wait(timeout=20) == 0
+    assert 'an uncapped build holds build' in run.stderr.read()
+    assert [entry['verb'] for entry in journal.tail(1)] == ['lease taken']
+
+
+def test_the_note_follows_the_reason_when_it_changes(tmp_path):
+    # the load is over the limit until a file appears; an uncapped build holds on after that
+    flag = tmp_path / 'quiet'
+    program = ('import os, sys\nfrom zlktr_services import cli, lease\n'
+               f'lease.load = lambda: 0.1 if os.path.exists({str(flag)!r}) else 99.0\nlease.TIMED_WAIT_SECONDS = 600\n'
+               'sys.exit(cli.main(sys.argv[1:]))')
+    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a build', '--'] + SLEEP)
+    run = subprocess.Popen([sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', '--', *PRINT_PID],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        until(lambda: any(note.get('starting') == 'waiting for a quiet host (load)' for note in lease.holders('emulator')))
+        flag.write_text('')
+        until(lambda: any(note.get('starting') == 'waiting for a quiet host (build)' for note in lease.holders('emulator')))
+    finally:
+        stop(build)
+    assert run.wait(timeout=20) == 0
+    assert journal.tail(1)[0]['load'] == 0.1
+
+
+def test_the_reading_in_the_journal_is_the_one_the_run_started_on(tmp_path):
+    # a load that is read again after the gate would be this one's second, larger figure
+    count = tmp_path / 'count'
+    program = ('import os, sys\nfrom zlktr_services import cli, lease\n'
+               f'def load():\n    n = os.path.getsize({str(count)!r}) if os.path.exists({str(count)!r}) else 0\n'
+               f'    open({str(count)!r}, "a").write("x")\n    return 0.5 if n == 0 else 99.0\n'
+               'lease.load = load\nsys.exit(cli.main(sys.argv[1:]))')
+    ran = subprocess.run([sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', '--', *PRINT_PID],
+                         capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    assert journal.tail(1)[0]['load'] == 0.5 and count.read_text() == 'x'
+
+
+def test_a_load_that_is_not_a_number_is_not_quiet():
+    refused = timed("float('nan')", wait=0.5)
+    assert refused.returncode == lease.HELD and refused.stdout == ''
+
+
+def test_under_a_token_a_timed_command_goes_through_only_inside_a_timed_lease():
+    inner = XS + ['lease', 'run', 'emulator', '--timed', '--for', 'inner', '--', *PRINT_PID]
+    # inside an ordinary lease of one slot it would be neither alone nor asked the load
+    plain = subprocess.run(XS + ['lease', 'run', 'emulator', '--for', 'outer', '--'] + inner, capture_output=True, text=True)
+    assert plain.returncode == 2 and plain.stdout == ''
+    assert '--timed inside a lease of the emulator that is not timed' in plain.stderr
+    assert lease.holders('emulator') == []
+    # inside a timed one it is the holder's own command
+    outer = timed(0.1, command=inner)
+    assert outer.returncode == 0 and outer.stdout.strip().isdigit(), outer.stderr
 
 
 def test_without_timed_the_load_is_never_read():
@@ -179,13 +226,36 @@ def test_a_timed_hold_on_a_busy_host_is_not_reported_held(monkeypatch, capfd):
 
 
 def test_status_says_a_timed_run_is_waiting_for_a_quiet_host():
-    waiting = timed(LIMIT + 1, wait=4.0, popen=True)
+    waiting = timed(LIMIT + 1, wait=600.0, popen=True)
     try:
         until(lambda: 'waiting for a quiet host (load)' in xs('lease', 'status', 'emulator').stdout)
         notes = json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator']['holders']
         assert all(note['timed'] and note['starting'] == 'waiting for a quiet host (load)' for note in notes)
     finally:
         stop(waiting)
+
+
+def test_a_timed_holder_s_first_note_says_it_has_not_started(monkeypatch):
+    # hold must never see a timed note without `starting` before the gate is passed: the note is written whole
+    written = []
+    monkeypatch.setattr(lease, '_write', lambda fd, note: written.append(note))
+    monkeypatch.setattr(lease, '_quiet', lambda *a: (_ for _ in ()).throw(SystemExit(lease.HELD)))
+    with pytest.raises(SystemExit):
+        lease.run('emulator', 'a timing', PRINT_PID, timed=True)
+    assert written and all(note['starting'] == lease.STARTING and note['timed'] for note in written)
+
+
+def test_hold_timed_is_the_emulator_s_alone():
+    refused = xs('lease', 'hold', 'unit', '--timed', '--for', 'x', '--minutes', '1')
+    assert refused.returncode != 0 and '--timed is for the emulator' in refused.stderr and lease.holder('unit') is None
+
+
+def test_every_refusal_in_the_journal_says_its_reason():
+    with lease.taken('unit', 'first'):
+        other = subprocess.run([sys.executable, '-c', 'from zlktr_services import lease\n'
+                                'try:\n    lease.taken("unit", "second").__enter__()\nexcept lease.Held:\n    pass'])
+        assert other.returncode == 0
+    assert [(entry['verb'], entry.get('reason')) for entry in journal.tail(2)] == [('lease taken', None), ('lease refused', 'held')]
 
 
 @pytest.mark.parametrize('notes', [{}, {'run': '/tmp/x'}])

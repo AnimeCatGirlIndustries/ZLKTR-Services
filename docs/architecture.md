@@ -100,6 +100,8 @@ with room enough. It also puts files in the controller's RAM and checks each one
 
 Several sessions work on this machine at once, and three things can only have one user at a time:
 the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-build`). Each has a lease.
+A resource is any name asked for: the umbrella's tools take a fourth, `build`, for a wide build, and nothing
+in this project takes it.
 
 - A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
 - `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
@@ -120,10 +122,12 @@ the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-b
   It waits `TIMED_WAIT_SECONDS` (120) at most, shown by `status` as waiting for a quiet host, then gives the
   emulator back and exits 75 with nothing run. The cost is the emulator held idle for up to that wait;
   waiting before taking it would let another machine start in between. Without `--timed` the load is never
-  read. A command that carries the holder's token is already inside a lease and is not asked again.
-- Exit 75 from a run always means not run. Its one line on standard error and the journal's `lease refused`
+  read. Under a holder's token a timed command goes through only when that holder is itself timed; inside
+  any other lease it would be neither alone nor asked the load, and it is refused (exit 2).
+- Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`
   entry say why: `reason` is `held` (with `held_by` and `waiting`), `load` (with `load` and `limit`) or
-  `build` (with `held_by`). A timed run that starts has its reading as `load` in its `lease taken` entry.
+  `build` (with `held_by`). A timed run that starts has the reading it started on as `load` in its
+  `lease taken` entry. A load that cannot be read ends the run as a failure (exit 2), nothing run.
   The gate cannot see load that arrives after the start.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
   further commands under the same lease.
