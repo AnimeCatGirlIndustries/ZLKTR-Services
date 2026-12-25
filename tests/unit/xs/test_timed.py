@@ -431,7 +431,7 @@ def test_lease_load_prints_the_reading_and_the_limit_and_needs_no_store(tmp_path
     said = subprocess.run(XS + ['lease', 'load', '--json'], capture_output=True, text=True, env=environment, cwd=tmp_path)
     assert said.returncode == 0, said.stderr
     reading = json.loads(said.stdout)
-    assert set(reading) == {'load', 'limit', 'processors'}
+    assert set(reading) == {'load', 'limit', 'processors', 'wait'} and reading['wait'] == lease.TIMED_WAIT_SECONDS == 120
     assert reading['processors'] == os.cpu_count() and reading['limit'] == lease.LOAD_PER_PROCESSOR * os.cpu_count() == lease.limit()
     assert isinstance(reading['load'], float) and reading['load'] >= 0
     assert not nowhere.exists()

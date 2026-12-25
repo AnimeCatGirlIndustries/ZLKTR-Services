@@ -155,8 +155,10 @@ in this project takes it.
   it (exit 2 otherwise), and a hold gives its caller none. Note changes are made one at a time, and a note
   holds 65536 bytes at most. The journal has a `lease note` entry.
 - `xs lease load --json` prints the load a timed run would read now and the limit it starts under, as
-  `{"load": x, "limit": y, "processors": n}`; it takes no lease, reads no store and exits 0. A runner writes
-  it into its result at a run's start and end, so the limit is stated only here.
+  `{"load": x, "limit": y, "processors": n, "wait": s}`; `wait` is the longest a timed run holds the emulator
+  before it starts or gives it back (`TIMED_WAIT_SECONDS`). It takes no lease, reads no store and exits 0. A
+  runner writes the load into its result at a run's start and end and adds `wait` to how long it waits for
+  a machine, so the limit and the bound are stated only here.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
   its holder or `free`, then who waits. With a resource named its exit status is 0 when a run now would be
   given a place and 75 when it would be refused: every place held, or anyone waiting, since a waiter is ahead

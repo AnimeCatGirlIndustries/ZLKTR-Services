@@ -118,11 +118,12 @@ def lease_status(args):
 def lease_load(args):
     """The host's load as a timed run reads it, and the limit it starts under: for a runner's result, so no
     runner restates the limit. Takes no lease and reads no store."""
-    reading = {'load': lease.load(), 'limit': lease.limit(), 'processors': os.cpu_count() or 1}
+    reading = {'load': lease.load(), 'limit': lease.limit(), 'processors': os.cpu_count() or 1, 'wait': lease.TIMED_WAIT_SECONDS}
     if args.json:
         print(render.document(reading), end='')
     else:
-        print(f"load {reading['load']:.2f}, a timed run starts under {reading['limit']:.2f} ({reading['processors']} processors)")
+        print(f"load {reading['load']:.2f}, a timed run starts under {reading['limit']:.2f} ({reading['processors']} processors) "
+              f"and waits {reading['wait']:g} s at most for it")
     return 0
 
 
