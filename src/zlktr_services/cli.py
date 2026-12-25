@@ -28,13 +28,14 @@
     xs lease release RESOURCE
     xs lease note RESOURCE KEY=VALUE...      under `lease run`: change the holder's notes; KEY= takes one out
     xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
-    xs lease load [--json]                   the host's 1-minute load and the limit a timed run starts under
+    xs lease load [--json]                   the host's 1-minute load, the limit a timed run starts under, its longest wait
 
 Another program calls the installed script, `.venv/bin/xs` of this checkout, with no `uv run` in front:
 `uv run` stays as a parent of what it starts, and `lease run` must be the command it becomes.
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -118,7 +119,10 @@ def lease_status(args):
 def lease_load(args):
     """The host's load as a timed run reads it, and the limit it starts under: for a runner's result, so no
     runner restates the limit. Takes no lease and reads no store."""
-    reading = {'load': lease.load(), 'limit': lease.limit(), 'processors': os.cpu_count() or 1, 'wait': lease.TIMED_WAIT_SECONDS}
+    count = lease.processors()
+    reading = {'load': lease.load(), 'limit': lease.limit(count), 'processors': count, 'wait': lease.TIMED_WAIT_SECONDS}
+    if not math.isfinite(reading['load']):
+        raise ValueError(f"the host's load reads as {reading['load']}: not a number to compare")
     if args.json:
         print(render.document(reading), end='')
     else:

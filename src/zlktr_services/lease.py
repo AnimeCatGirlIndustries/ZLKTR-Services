@@ -71,9 +71,14 @@ def load():
     return os.getloadavg()[0]
 
 
-def limit():
-    """The load a timed run starts under on this host."""
-    return LOAD_PER_PROCESSOR * (os.cpu_count() or 1)
+def processors():
+    """The processors the limit counts."""
+    return os.cpu_count() or 1
+
+
+def limit(count=None):
+    """The load a timed run starts under on this host, or on one with `count` processors."""
+    return LOAD_PER_PROCESSOR * (processors() if count is None else count)
 
 
 def unpaused(note):

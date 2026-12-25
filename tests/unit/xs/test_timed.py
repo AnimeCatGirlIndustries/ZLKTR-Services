@@ -443,3 +443,18 @@ def test_lease_load_is_the_figure_the_gate_compares():
     program = 'import sys\nfrom zlktr_services import cli, lease\nlease.load = lambda: 3.25\nsys.exit(cli.main(sys.argv[1:]))'
     said = subprocess.run([sys.executable, '-c', program, 'lease', 'load', '--json'], capture_output=True, text=True)
     assert said.returncode == 0 and json.loads(said.stdout)['load'] == 3.25
+
+
+@pytest.mark.parametrize('load', ["float('nan')", "float('inf')"])
+def test_lease_load_prints_no_document_for_a_load_that_is_not_a_number(load):
+    program = f'import sys\nfrom zlktr_services import cli, lease\nlease.load = lambda: {load}\nsys.exit(cli.main(sys.argv[1:]))'
+    said = subprocess.run([sys.executable, '-c', program, 'lease', 'load', '--json'], capture_output=True, text=True)
+    assert said.returncode == 2 and said.stdout == '' and 'load' in said.stderr
+
+
+def test_lease_load_s_limit_is_for_the_processors_it_names():
+    program = ('import os, sys\nfrom zlktr_services import cli\ncounts = iter([8, 4, 2, 1])\n'
+               'os.cpu_count = lambda: next(counts)\nsys.exit(cli.main(sys.argv[1:]))')
+    said = subprocess.run([sys.executable, '-c', program, 'lease', 'load', '--json'], capture_output=True, text=True)
+    reading = json.loads(said.stdout)
+    assert reading['limit'] == lease.LOAD_PER_PROCESSOR * reading['processors']

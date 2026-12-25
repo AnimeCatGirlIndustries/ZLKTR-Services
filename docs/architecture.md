@@ -156,7 +156,8 @@ in this project takes it.
   holds 65536 bytes at most. The journal has a `lease note` entry.
 - `xs lease load --json` prints the load a timed run would read now and the limit it starts under, as
   `{"load": x, "limit": y, "processors": n, "wait": s}`; `wait` is the longest a timed run holds the emulator
-  before it starts or gives it back (`TIMED_WAIT_SECONDS`). It takes no lease, reads no store and exits 0. A
+  before it starts or gives it back (`TIMED_WAIT_SECONDS`). It takes no lease, reads no store and exits 0,
+  or 2 with nothing on standard output when the load cannot be read. A
   runner writes the load into its result at a run's start and end and adds `wait` to how long it waits for
   a machine, so the limit and the bound are stated only here.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
