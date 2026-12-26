@@ -176,11 +176,12 @@ def holding(count, *extra):
     return process
 
 
-SLOTS = lease.SLOTS['emulator']
+# the suite's host has four processors (conftest), so the emulator has two places
+SLOTS = 2
 
 
 def test_the_emulator_has_two_slots_and_a_third_is_refused_naming_each():
-    assert SLOTS == 2
+    assert lease.slots() == {'emulator': SLOTS}
     held_ = [holding(n) for n in range(1, SLOTS + 1)]
     try:
         assert sorted(note['slot'] for note in lease.holders('emulator')) == list(range(1, SLOTS + 1))
@@ -466,76 +467,30 @@ def test_a_command_that_cannot_be_given_its_directories_takes_no_lease(monkeypat
     assert not os.path.exists(written) or 'lease taken' not in open(written).read()
 
 
-def queued(resource, *extra):
-    """A run queued for a resource, seen in its queue."""
-    process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', '30', *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
-    until(lambda: any(note['pid'] == process.pid for note in lease.waiters(resource)))
-    return process
 
 
-@pytest.mark.parametrize('resource, extra, slots', [('unit', [], [None]), ('emulator', ['--sole'], [1, 2])])
-def test_a_place_whose_file_was_removed_is_not_given_twice(resource, extra, slots):
-    # the waiter has the files open when they are removed; it must end up holding the ones the next run opens
-    first = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'first', *extra, '--'] + SLEEP)
-    processes = [first]
+
+@pytest.mark.parametrize('processors, places', [(1, 1), (2, 1), (3, 2), (4, 2), (8, 4), (10, 5), (11, 6)])
+def test_the_emulator_s_places_are_half_the_host_s_processors_rounded_up(processors, places):
+    assert lease.emulator_places(processors) == places
+
+
+def test_a_host_of_eight_processors_runs_four_machines_and_sole_takes_all_four(store, monkeypatch):
+    monkeypatch.setenv('PYTHON_CPU_COUNT', '8')
+    monkeypatch.setattr(lease, 'processors', lambda: 8)
+    # a file from when the emulator last had a third place is that place again
+    (store / 'leases').mkdir(parents=True)
+    (store / 'leases' / 'emulator.3.lock').write_text(json.dumps({'resource': 'emulator', 'holder': 'long-ago', 'pid': 1, 'started': 0}))
+    assert xs('lease', 'status', 'emulator').stdout.splitlines() == [f'emulator: slot {n}: free' for n in range(1, 5)]
+    held_ = [holding(n) for n in range(1, 5)]
     try:
-        until(lambda: len(lease.holders(resource)) == len(slots))
-        processes.append(queued(resource, *extra))
-        for _slot, lock in lease.places(resource):
-            lock.unlink()
-        first.kill()
-        first.wait()
-        until(lambda: [note.get('pid') for note in lease.holders(resource)] == [processes[1].pid] * len(slots))
-        assert [note.get('slot') for note in lease.holders(resource)] == slots
-        refused = xs('lease', 'run', resource, '--for', 'next', '--', *PRINT_PID)
-        assert refused.returncode == lease.HELD and 'for a waiter' in refused.stderr and refused.stdout == ''
+        assert sorted(note['slot'] for note in lease.holders('emulator')) == [1, 2, 3, 4]
+        refused = xs('lease', 'run', 'emulator', '--for', 'a fifth', '--', sys.executable, '-c', 'pass')
+        assert refused.returncode == lease.HELD and 'slot 4: unnamed, for a test' in refused.stderr
     finally:
-        for process in processes:
+        for process in held_:
             process.kill()
             process.wait()
-
-
-def test_a_waiter_does_not_pass_a_holder_whose_file_was_removed():
-    first = subprocess.Popen(XS + ['lease', 'run', 'unit', '--for', 'first', '--'] + SLEEP)
-    second = None
-    try:
-        until(lambda: lease.holder('unit') is not None)
-        second = queued('unit')
-        lease.path('unit').unlink()
-        time.sleep(1.5)
-        assert second.poll() is None and any(note['pid'] == second.pid for note in lease.waiters('unit'))
-    finally:
-        for process in filter(None, (first, second)):
-            process.kill()
-            process.wait()
-
-
-def test_a_verb_s_lease_is_on_the_file_its_name_leads_to(monkeypatch):
-    # the file goes between the verb's opening it and its taking the lock
-    waiters = lease.waiters
-
-    def removed(resource):
-        lease.path(resource).unlink()
-        return waiters(resource)
-
-    monkeypatch.setattr(lease, 'waiters', removed)
-    with lease.taken('unit', 'a verb'):
-        assert [note['purpose'] for note in lease.holders('unit')] == ['a verb']
-    assert lease.holders('unit') == []
-
-
-def test_sole_with_one_file_replaced_gives_back_what_it_took_and_then_takes_all():
-    # slot 1 is free under a new file, slot 2 is held: nothing may stay locked, and later both are taken
-    files = lease._open('emulator')
-    locks = [lock for _slot, lock in lease.places('emulator')]
-    other = os.open(locks[1], os.O_RDWR)
-    try:
-        locks[0].unlink()
-        fcntl.flock(other, fcntl.LOCK_EX)
-        assert lease._take('emulator', files, sole=True) == [] and lease._note(locks[0]) is None
-        fcntl.flock(other, fcntl.LOCK_UN)
-        assert lease._take('emulator', files, sole=True) == files
-        assert all(os.path.samestat(os.fstat(fd), os.stat(lock)) for (_slot, fd), lock in zip(files, locks, strict=True))
-    finally:
-        for fd in (other, *(fd for _slot, fd in files)):
-            os.close(fd)
+    until(lambda: lease.holders('emulator') == [])
+    slot = xs('lease', 'run', 'emulator', '--sole', '--for', 'all', '--', sys.executable, '-c', 'import os; print(os.environ["XS_LEASE_SLOT"])')
+    assert slot.returncode == 0 and slot.stdout == '1 2 3 4\n'

@@ -10,6 +10,7 @@ import sys
 from loaderkit import CONTRACT, make_loader
 import pytest
 
+from zlktr_services import lease
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
 from zlktr_services.util import store as settings
@@ -36,6 +37,9 @@ def store(tmp_path, monkeypatch):
         if key.startswith('XS_LEASE_'):
             monkeypatch.delenv(key)
     monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
+    # a host of four processors, whatever this one has: two emulator places, in this process and those it starts
+    monkeypatch.setenv('PYTHON_CPU_COUNT', '4')
+    monkeypatch.setattr(lease, 'processors', lambda: 4)
     return Path(path)
 
 

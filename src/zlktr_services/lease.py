@@ -45,9 +45,23 @@ POLL_SECONDS = 0.5
 
 # Resources with more than one place: each slot is its own lock, `leases/RESOURCE.N.lock`. A run takes
 # whichever is free; `sole` takes all of them or none.
-# Two emulator places: emu measured a third on this host (2026-11-23) and it halved the polled links' rate and
-# made the sound path underrun, where two give none.
-SLOTS = {'emulator': 2}
+# The emulator's places are half the host's processors, rounded up: a machine on the counted clock takes one host
+# thread, and the other half is what a capped build takes. Measured on the owner's workstation (eight processors,
+# 2026-12-26): four counted machines at once ran the kernel's cases, every case passing, in 240 to 253 s each
+# against 220 s for one alone; one sample for each count, no deck machine among them. A machine on the host's
+# clock takes four threads, and a third such beside two halved the polled links' rate (2026-11-23): it takes
+# every place, with `sole`.
+def emulator_places(count=None):
+    """How many emulated machines run at once on this host, or on one with `count` processors."""
+    count = processors() if count is None else count
+    return max(1, count - count // 2)
+
+
+def slots():
+    """{resource: its number of places} for the resources with more than one."""
+    return {'emulator': emulator_places()}
+
+
 SLOT_VARIABLE = 'XS_LEASE_SLOT'
 
 
@@ -98,8 +112,9 @@ def path(resource, slot=None):
 
 def places(resource):
     """[(slot or None, lock file)] of a resource: one per slot, or the one lock."""
-    if resource in SLOTS:
-        return [(n, path(resource, n)) for n in range(1, SLOTS[resource] + 1)]
+    count = slots().get(resource)
+    if count is not None:
+        return [(n, path(resource, n)) for n in range(1, count + 1)]
     return [(None, path(resource))]
 
 
@@ -390,7 +405,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     Held by others (every slot, or for `sole` any slot): after `wait` seconds of asking, one line about the
     holders on standard error and exit status HELD. Carrying a live holder's token: the command is
     started without taking anything, in the environment it has. The command finds its slot in XS_LEASE_SLOT
-    ("1 2" for `sole`), and the store and build store as `xs` resolved them before taking the lease.
+    (every slot's number for `sole`: "1 2" on a host with two), and the store and build store as `xs` resolved them before taking the lease.
 
     `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
     host's load to be under its limit and for no build that is not paused to hold `build`; at that bound it exits HELD too.
@@ -566,7 +581,7 @@ def state(resource):
     """What `status` shows for one resource: its holder's note without the token, or None when free; for a
     resource with slots, {"holders": [...], "waiting": [...]}, the waiters first first."""
     notes_now = [public(n) for n in holders(resource)]
-    if resource in SLOTS:
+    if resource in slots():
         return {'holders': notes_now, 'waiting': [public(n) for n in waiters(resource)]}
     return notes_now[0] if notes_now else None
 
@@ -575,7 +590,7 @@ def resources():
     """Every resource ever asked for, and every resource with slots."""
     directory = store() / 'leases'
     files = sorted(Path(directory).glob('*.lock')) if directory.is_dir() else []
-    return sorted({file.name.split('.')[0] for file in files} | set(SLOTS))
+    return sorted({file.name.split('.')[0] for file in files} | set(slots()))
 
 
 def status():
@@ -658,7 +673,7 @@ def report(resource):
         if 'pid' in note and _gone(note['pid']):
             line += f'; that process is gone and one it started still holds the lease: lsof {shlex.quote(str(lock))} names it'
         lines.append(line)
-    count = f'{resource} has {SLOTS[resource]} slots' if resource in SLOTS else f'{resource} has one place, {resource}.lock'
+    count = f'{resource} has {slots()[resource]} slots' if resource in slots() else f'{resource} has one place, {resource}.lock'
     for file in _left(resource):
         name, start = shlex.quote(str(file)), f'{resource}: {file.name} is no lease: {count}; '
         try:

@@ -44,7 +44,8 @@ def stop(process):
     process.wait()
 
 
-LIMIT = lease.limit()
+# the suite's host has four processors (conftest)
+LIMIT = lease.limit(4)
 
 
 def test_on_a_quiet_host_a_timed_run_runs_alone_and_the_journal_holds_the_reading():
@@ -54,7 +55,7 @@ def test_on_a_quiet_host_a_timed_run_runs_alone_and_the_journal_holds_the_readin
     assert len(taken) == 1 and taken[0]['load'] == 0.25 and taken[0]['slot'] == '1 2' and taken[0]['pid'] == int(ran.stdout)
     holder = timed(0.25, command=SLEEP, popen=True)
     try:
-        until(lambda: len(lease.holders('emulator')) == lease.SLOTS['emulator'])
+        until(lambda: len(lease.holders('emulator')) == lease.slots()['emulator'])
         notes = json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator']['holders']
         assert all(note['timed'] is True and note['sole'] is True for note in notes)
         # nothing is granted a place while it holds
@@ -80,7 +81,7 @@ def test_over_the_limit_it_waits_its_bound_then_releases_and_says_the_reading():
 def test_while_it_waits_for_the_load_it_holds_the_emulator():
     waiting = timed(LIMIT + 1, wait=600.0, popen=True)
     try:
-        until(lambda: len(lease.holders('emulator')) == lease.SLOTS['emulator'])
+        until(lambda: len(lease.holders('emulator')) == lease.slots()['emulator'])
         assert xs('lease', 'run', 'emulator', '--for', 'another', '--', *PRINT_PID).returncode == lease.HELD
         assert waiting.poll() is None
     finally:
@@ -260,7 +261,7 @@ def test_a_timed_hold_is_a_timed_sole_lease(monkeypatch):
     note = lease.hold('emulator', 'a sitting', 1, timed=True)
     try:
         assert note['timed'] is True and note['sole'] is True and 'starting' not in note
-        assert len(lease.holders('emulator')) == lease.SLOTS['emulator']
+        assert len(lease.holders('emulator')) == lease.slots()['emulator']
     finally:
         lease.release('emulator')
 
@@ -432,7 +433,7 @@ def test_lease_load_prints_the_reading_and_the_limit_and_needs_no_store(tmp_path
     assert said.returncode == 0, said.stderr
     reading = json.loads(said.stdout)
     assert set(reading) == {'load', 'limit', 'processors', 'wait'} and reading['wait'] == lease.TIMED_WAIT_SECONDS == 120
-    assert reading['processors'] == os.cpu_count() and reading['limit'] == lease.LOAD_PER_PROCESSOR * os.cpu_count() == lease.limit()
+    assert reading['processors'] == 4 and reading['limit'] == lease.LOAD_PER_PROCESSOR * 4 == lease.limit()
     assert isinstance(reading['load'], float) and reading['load'] >= 0
     assert not nowhere.exists()
     line = subprocess.run(XS + ['lease', 'load'], capture_output=True, text=True, env=environment, cwd=tmp_path)

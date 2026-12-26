@@ -36,8 +36,10 @@ xs lease note RESOURCE KEY=VALUE   # under `lease run`: change the holder's note
 - `unit` covers changes and commands on the controller. `xs load` and `xs bootenv write`
   acquire it automatically. Hardware work, deployment, restarts and each NAND write
   require explicit direction. Leases only coordinate access.
-- `kernel-build` is exclusive. `emulator` grants two slots via `XS_LEASE_SLOT`.
-  Use `zlktr-emu` for launches. A run that asserts a time takes `--timed`: both slots, and only
+- `kernel-build` is exclusive. `emulator` grants a slot for each of half the host's
+  processors (four on eight) via `XS_LEASE_SLOT`, for machines on the counted clock.
+  Use `zlktr-emu` for launches. A machine on the host's clock takes every slot
+  (`--sole`); a run that asserts a time takes `--timed`: every slot, and only
   once no build that is not paused holds `build` and the host's load is under the limit.
 - Exit 75 means busy or, for a timed run, a host that is not quiet: not run, never a failure. It
   comes from a run and from `xs lease status RESOURCE` alike. Queue with
