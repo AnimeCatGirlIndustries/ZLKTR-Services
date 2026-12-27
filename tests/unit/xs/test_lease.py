@@ -485,7 +485,7 @@ def test_a_place_whose_file_was_removed_is_not_given_twice(resource, extra, slot
             lock.unlink()
         first.kill()
         first.wait()
-        until(lambda: [note['pid'] for note in lease.holders(resource)] == [processes[1].pid] * len(slots))
+        until(lambda: [note.get('pid') for note in lease.holders(resource)] == [processes[1].pid] * len(slots))
         assert [note.get('slot') for note in lease.holders(resource)] == slots
         refused = xs('lease', 'run', resource, '--for', 'next', '--', *PRINT_PID)
         assert refused.returncode == lease.HELD and 'for a waiter' in refused.stderr and refused.stdout == ''
@@ -508,3 +508,34 @@ def test_a_waiter_does_not_pass_a_holder_whose_file_was_removed():
         for process in filter(None, (first, second)):
             process.kill()
             process.wait()
+
+
+def test_a_verb_s_lease_is_on_the_file_its_name_leads_to(monkeypatch):
+    # the file goes between the verb's opening it and its taking the lock
+    waiters = lease.waiters
+
+    def removed(resource):
+        lease.path(resource).unlink()
+        return waiters(resource)
+
+    monkeypatch.setattr(lease, 'waiters', removed)
+    with lease.taken('unit', 'a verb'):
+        assert [note['purpose'] for note in lease.holders('unit')] == ['a verb']
+    assert lease.holders('unit') == []
+
+
+def test_sole_with_one_file_replaced_gives_back_what_it_took_and_then_takes_all():
+    # slot 1 is free under a new file, slot 2 is held: nothing may stay locked, and later both are taken
+    files = lease._open('emulator')
+    locks = [lock for _slot, lock in lease.places('emulator')]
+    other = os.open(locks[1], os.O_RDWR)
+    try:
+        locks[0].unlink()
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert lease._take('emulator', files, sole=True) == [] and lease._note(locks[0]) is None
+        fcntl.flock(other, fcntl.LOCK_UN)
+        assert lease._take('emulator', files, sole=True) == files
+        assert all(os.path.samestat(os.fstat(fd), os.stat(lock)) for (_slot, fd), lock in zip(files, locks, strict=True))
+    finally:
+        for fd in (other, *(fd for _slot, fd in files)):
+            os.close(fd)

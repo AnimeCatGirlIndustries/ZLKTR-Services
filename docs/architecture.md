@@ -117,9 +117,10 @@ in this project takes it.
 - A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
 - `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
   inherited, so the lease lasts exactly as long as that process. A process that dies holds nothing, and
-  nothing ever has to judge whether a lease is stale. A free place's lock file may be removed: a run that
-  had it open takes the one made in its stead, so no two runs get the place. A held place's file may not:
-  its holder keeps a lock no later run meets.
+  nothing ever has to judge whether a lease is stale. Lock files are not removed by hand. A run that
+  had a free place's file open when it was removed takes the one made in its stead, so no two runs get the
+  place; but an `xs` from before this rule keeps the removed one, and the holder of a held place keeps a
+  lock no later run meets, whichever `xs` it has.
 - `xs lease hold ... --minutes N` holds a lease across several commands; it ends by itself after N minutes,
   or with `xs lease release`.
 - When another holds it, `run` exits with status 75 and one line naming the holder. With `--wait SECONDS`
