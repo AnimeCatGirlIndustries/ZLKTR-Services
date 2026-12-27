@@ -9,7 +9,8 @@ puts them on the controller, with one command, `xs`:
 - it runs an image on the controller now, by kexec, without writing anything to its flash;
 - it writes the controller's NAND (a loader copy, a kernel slot, the flash root, the boot environment), each
   write saved first, checked as it goes and read back;
-- it coordinates exclusive controller access, one kernel build and two concurrent emulators.
+- it coordinates exclusive controller access, one kernel build and the emulators
+  this host can run at once.
 
 How these fit together: [docs/architecture.md](docs/architecture.md).
 

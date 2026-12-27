@@ -18,7 +18,7 @@ admission, update/restoration, portability and emulator-parity work, including a
 | The environment partition (the unit's identity): read, saved, a saved block written back | `xs bootenv show`, `xs bootenv write --file` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
 | Nothing of another project is imported: the kernels, roots and loader and slot packages arrive as built files with manifests, each refused unless its manifest says so; the emulated machine is started by xz-uboot's suites | `pyproject.toml` |
-| One controller holder, one kernel build and two emulator slots | `xs lease` |
+| One controller holder, one kernel build and an emulator slot for each of half the host's processors | `xs lease` |
 | Kernel builds from the kernel project (xz-linux): one per set of inputs, in the build store's `kernel/<key>` with a manifest | `xzk build/key/path/require` |
 
 ## Open integration work

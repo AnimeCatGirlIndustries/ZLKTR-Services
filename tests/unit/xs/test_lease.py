@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from conftest import XS
+from conftest import XS, host_of
 import pytest
 
 from zlktr_services import lease
@@ -475,9 +475,8 @@ def test_the_emulator_s_places_are_half_the_host_s_processors_rounded_up(process
     assert lease.emulator_places(processors) == places
 
 
-def test_a_host_of_eight_processors_runs_four_machines_and_sole_takes_all_four(store, monkeypatch):
-    monkeypatch.setenv('PYTHON_CPU_COUNT', '8')
-    monkeypatch.setattr(lease, 'processors', lambda: 8)
+def test_a_host_of_eight_processors_runs_four_machines_and_sole_takes_all_four(store, tmp_path, monkeypatch):
+    host_of(8, tmp_path, monkeypatch)
     # a file from when the emulator last had a third place is that place again
     (store / 'leases').mkdir(parents=True)
     (store / 'leases' / 'emulator.3.lock').write_text(json.dumps({'resource': 'emulator', 'holder': 'long-ago', 'pid': 1, 'started': 0}))
@@ -494,3 +493,14 @@ def test_a_host_of_eight_processors_runs_four_machines_and_sole_takes_all_four(s
     until(lambda: lease.holders('emulator') == [])
     slot = xs('lease', 'run', 'emulator', '--sole', '--for', 'all', '--', sys.executable, '-c', 'import os; print(os.environ["XS_LEASE_SLOT"])')
     assert slot.returncode == 0 and slot.stdout == '1 2 3 4\n'
+
+
+def test_a_host_with_one_place_still_numbers_it_and_says_one_slot(store, tmp_path, monkeypatch):
+    host_of(2, tmp_path, monkeypatch)
+    (store / 'leases').mkdir(parents=True)
+    (store / 'leases' / 'emulator.2.lock').write_text('')
+    lines = xs('lease', 'status', 'emulator').stdout.splitlines()
+    assert lines[0] == 'emulator: slot 1: free' and 'emulator.2.lock is no lease: emulator has 1 slot; ' in lines[1]
+    assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator'] == {'holders': [], 'waiting': []}
+    slot = xs('lease', 'run', 'emulator', '--for', 'one', '--', sys.executable, '-c', 'import os; print(os.environ["XS_LEASE_SLOT"])')
+    assert slot.stdout == '1\n'

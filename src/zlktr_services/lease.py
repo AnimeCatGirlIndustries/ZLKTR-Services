@@ -47,7 +47,7 @@ POLL_SECONDS = 0.5
 # whichever is free; `sole` takes all of them or none.
 # The emulator's places are half the host's processors, rounded up: a machine on the counted clock takes one host
 # thread, and the other half is what a capped build takes. Measured on the owner's workstation (eight processors,
-# 2026-12-26) with nothing else running: four counted machines at once ran the kernel's cases, every case passing,
+# 2026-12-26) with nothing else running: four counted machines at once ran 39 of the kernel's cases, all passing,
 # in 240 to 253 s each against 182 and 198 s for two at once and 220 s for one alone; one sample for each count, no
 # deck machine among them. Four beside a capped build, which this rule allows, is not measured. A machine on the host's
 # clock takes four threads, and a third such beside two halved the polled links' rate (2026-11-23): it takes
@@ -406,7 +406,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     Held by others (every slot, or for `sole` any slot): after `wait` seconds of asking, one line about the
     holders on standard error and exit status HELD. Carrying a live holder's token: the command is
     started without taking anything, in the environment it has. The command finds its slot in XS_LEASE_SLOT
-    (every slot's number for `sole`: "1 2" on a host with two), and the store and build store as `xs` resolved them before taking the lease.
+    (every slot's number for `sole`: "1 2" on a host with two), and the store and build store as `xs` resolved
+    them before taking the lease.
 
     `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
     host's load to be under its limit and for no build that is not paused to hold `build`; at that bound it exits HELD too.
@@ -674,7 +675,8 @@ def report(resource):
         if 'pid' in note and _gone(note['pid']):
             line += f'; that process is gone and one it started still holds the lease: lsof {shlex.quote(str(lock))} names it'
         lines.append(line)
-    count = f'{resource} has {slots()[resource]} slots' if resource in slots() else f'{resource} has one place, {resource}.lock'
+    many = slots().get(resource)
+    count = f'{resource} has one place, {resource}.lock' if many is None else f'{resource} has {many} slot{"" if many == 1 else "s"}'
     for file in _left(resource):
         name, start = shlex.quote(str(file)), f'{resource}: {file.name} is no lease: {count}; '
         try:

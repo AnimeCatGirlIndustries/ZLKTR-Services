@@ -130,11 +130,17 @@ in this project takes it.
   that many emulated controllers can run at once; each run takes a free place. The figure is for machines on
   the counted clock, which take one host thread each; its measurement is beside the rule in `lease.py`. A
   machine on the host's clock takes four threads, so it takes every place: `--sole`, or `--timed` when its
-  cases assert a time. Every `xs` on a host has to count the same places. One from before this rule counts
-  two: it can only be given places 1 and 2, so from three processors up the host is never given more
-  machines than its places (with one or two it has one place, and the older `xs` can start a second). Its
-  `--sole` and `--timed` hold only those two and are not alone when a newer `xs` has given out a third.
-  Nothing in the store tells it; the load limit is the only thing that may still stop its timed run.
+  cases assert a time.
+- Every `xs` on a host has to count the same places, so nothing sets `PYTHON_CPU_COUNT`, which Python takes
+  for the processors. An `xs` from before this rule counts two, and nothing in the store tells it otherwise.
+  Until every checkout has the rule:
+  - its `--sole` and `--timed` hold places 1 and 2 only and are not alone when a newer `xs` has given out a
+    third; the load limit is all that may still stop its timed run;
+  - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: a run
+    already waiting would be given the removed file, and a later one the same place again;
+  - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;
+  - on a host of one or two processors, which has one place, it can start a second machine, and a newer
+    `--sole` or `--timed` is not alone beside that one.
 - A timed run, one whose cases assert a time, takes the emulator with `--timed`. That is `--sole`, and then,
   holding every place, it starts only on a quiet host. First, no build that is not paused holds `build`, the
   wide builds' lease that the umbrella's `tools/wide` takes. A timed case failed beside a build capped at two

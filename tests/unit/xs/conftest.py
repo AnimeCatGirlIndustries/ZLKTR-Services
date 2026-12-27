@@ -10,13 +10,25 @@ import sys
 from loaderkit import CONTRACT, make_loader
 import pytest
 
-from zlktr_services import lease
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
 from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
 XS = [sys.executable, '-m', 'zlktr_services.cli']
+
+
+def host_of(processors, tmp_path, monkeypatch):
+    """A host of so many processors, whatever this one has, for this process and those it starts: the emulator's
+    places and the load limit follow it. Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
+    do from 3.13 only."""
+    directory = tmp_path / 'host'
+    directory.mkdir(exist_ok=True)
+    (directory / 'sitecustomize.py').write_text(f'import os\nos.cpu_count = lambda: {processors}\n')
+    # no kept bytecode: a second host in one test would be read as the first
+    monkeypatch.setenv('PYTHONDONTWRITEBYTECODE', '1')
+    monkeypatch.setenv('PYTHONPATH', str(directory))
+    monkeypatch.setattr(os, 'cpu_count', lambda: processors)
 
 
 @pytest.fixture(autouse=True)
@@ -37,9 +49,7 @@ def store(tmp_path, monkeypatch):
         if key.startswith('XS_LEASE_'):
             monkeypatch.delenv(key)
     monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
-    # a host of four processors, whatever this one has: two emulator places, in this process and those it starts
-    monkeypatch.setenv('PYTHON_CPU_COUNT', '4')
-    monkeypatch.setattr(lease, 'processors', lambda: 4)
+    host_of(4, tmp_path, monkeypatch)
     return Path(path)
 
 
