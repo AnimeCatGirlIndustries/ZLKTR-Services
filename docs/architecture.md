@@ -131,11 +131,11 @@ in this project takes it.
   the counted clock, which take one host thread each; its measurement is beside the rule in `lease.py`. A
   machine on the host's clock takes four threads, so it takes every place: `--sole`, or `--timed` when its
   cases assert a time.
-- Every `xs` on a host has to count the same places, so nothing sets `PYTHON_CPU_COUNT`, which Python takes
+- Every `xs` on a host has to count the same places, so do not set `PYTHON_CPU_COUNT`, which Python takes
   for the processors. An `xs` from before this rule counts two, and nothing in the store tells it otherwise.
   Until every checkout has the rule:
   - its `--sole` and `--timed` hold places 1 and 2 only and are not alone when a newer `xs` has given out a
-    third; the load limit is all that may still stop its timed run;
+    third; only the load limit or a build that is not paused may still stop its timed run;
   - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: a run
     already waiting would be given the removed file, and a later one the same place again;
   - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;

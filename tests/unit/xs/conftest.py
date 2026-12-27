@@ -27,7 +27,8 @@ def host_of(processors, tmp_path, monkeypatch):
     (directory / 'sitecustomize.py').write_text(f'import os\nos.cpu_count = lambda: {processors}\n')
     # no kept bytecode: a second host in one test would be read as the first
     monkeypatch.setenv('PYTHONDONTWRITEBYTECODE', '1')
-    monkeypatch.setenv('PYTHONPATH', str(directory))
+    others = [entry for entry in os.environ.get('PYTHONPATH', '').split(os.pathsep) if entry and entry != str(directory)]
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(directory), *others]))
     monkeypatch.setattr(os, 'cpu_count', lambda: processors)
 
 
