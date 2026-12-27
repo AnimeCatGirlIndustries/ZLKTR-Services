@@ -252,20 +252,45 @@ def _starter():
     return out[:300]
 
 
-def _take(fds, sole):
-    """The slots taken now, without waiting: the first free one, or with `sole` all of them or none."""
-    if not sole:
-        for slot, fd in fds:
-            if _locked(fd):
-                return [(slot, fd)]
-        return []
-    taken = []
-    for slot, fd in fds:
+def _open(resource):
+    """[(slot or None, descriptor)] of a resource's lock files, each made when it is not there."""
+    return [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
+
+
+def _there(fd, lock):
+    """Whether the file open as fd is the one its name leads to now."""
+    try:
+        return os.path.samestat(os.fstat(fd), os.stat(lock))
+    except FileNotFoundError:
+        return False
+
+
+def _place(fds, index, lock):
+    """Lock one place of `fds`; whether it was taken. A file removed since it was opened is a lock no later run
+    would meet, so the one now in its name is opened in its stead, in `fds` too, and asked again."""
+    while True:
+        slot, fd = fds[index]
         if not _locked(fd):
+            return False
+        if _there(fd, lock):
+            return True
+        fds[index] = (slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644))
+        os.close(fd)
+
+
+def _take(resource, fds, sole):
+    """The slots of `fds` (from `_open`) taken now, without waiting: the first free one, or with `sole` all of
+    them or none."""
+    taken = []
+    for index, (_slot, lock) in enumerate(places(resource)):
+        if _place(fds, index, lock):
+            taken.append(fds[index])
+            if not sole:
+                break
+        elif sole:
             for _, held in taken:
                 fcntl.flock(held, fcntl.LOCK_UN)
             return []
-        taken.append((slot, fd))
     return taken
 
 
@@ -385,7 +410,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         os.execvp(command[0], command)
     # what the command is given, resolved before anything is taken: a refusal here leaves no lease and no record
     resolved = environment()
-    fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
+    fds = _open(resource)
     note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {}) | ({'timed': True} if timed else {})
     deadline = time.monotonic() + wait
     ticket, told = None, False
@@ -393,7 +418,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         queue = waiters(resource)
         first = queue[0] if queue else None
         turn = first is None if ticket is None else (first is not None and first['ticket'] == ticket.number)
-        if turn and (taken := _take(fds, sole)):
+        if turn and (taken := _take(resource, fds, sole)):
             break
         notes_now = holders(resource)
         ahead = first if first is not None and (ticket is None or first['ticket'] != ticket.number) else None
@@ -441,10 +466,10 @@ def taken(resource, purpose):
     Passes straight through when this process already works under the lease: it carries a holder's
     token, or the lease is a hold made under the same holder's name. Raises Held when it is another's.
     """
-    fds = [(slot, os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)) for slot, lock in places(resource)]
+    fds = _open(resource)
     try:
         queue = waiters(resource)
-        got = [] if queue and not _mine(resource, holders(resource)) else _take(fds, sole=False)
+        got = [] if queue and not _mine(resource, holders(resource)) else _take(resource, fds, sole=False)
         if not got and queue and not _mine(resource, holders(resource)):
             journal.record('lease refused', resource=resource, purpose=purpose, reason='held', waiting=[public(n) for n in queue])
             raise Held(f'{resource} has waiters: first {describe(queue[0])}')

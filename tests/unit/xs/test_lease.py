@@ -464,3 +464,47 @@ def test_a_command_that_cannot_be_given_its_directories_takes_no_lease(monkeypat
     assert refused.returncode != 0 and 'absolute' in refused.stderr + refused.stdout
     written = os.path.join(os.environ['XS_STORE'], 'journal.jsonl')
     assert not os.path.exists(written) or 'lease taken' not in open(written).read()
+
+
+def queued(resource, *extra):
+    """A run queued for a resource, seen in its queue."""
+    process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', '30', *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
+    until(lambda: any(note['pid'] == process.pid for note in lease.waiters(resource)))
+    return process
+
+
+@pytest.mark.parametrize('resource, extra, slots', [('unit', [], [None]), ('emulator', ['--sole'], [1, 2])])
+def test_a_place_whose_file_was_removed_is_not_given_twice(resource, extra, slots):
+    # the waiter has the files open when they are removed; it must end up holding the ones the next run opens
+    first = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'first', *extra, '--'] + SLEEP)
+    processes = [first]
+    try:
+        until(lambda: len(lease.holders(resource)) == len(slots))
+        processes.append(queued(resource, *extra))
+        for _slot, lock in lease.places(resource):
+            lock.unlink()
+        first.kill()
+        first.wait()
+        until(lambda: [note['pid'] for note in lease.holders(resource)] == [processes[1].pid] * len(slots))
+        assert [note.get('slot') for note in lease.holders(resource)] == slots
+        refused = xs('lease', 'run', resource, '--for', 'next', '--', *PRINT_PID)
+        assert refused.returncode == lease.HELD and 'for a waiter' in refused.stderr and refused.stdout == ''
+    finally:
+        for process in processes:
+            process.kill()
+            process.wait()
+
+
+def test_a_waiter_does_not_pass_a_holder_whose_file_was_removed():
+    first = subprocess.Popen(XS + ['lease', 'run', 'unit', '--for', 'first', '--'] + SLEEP)
+    second = None
+    try:
+        until(lambda: lease.holder('unit') is not None)
+        second = queued('unit')
+        lease.path('unit').unlink()
+        time.sleep(1.5)
+        assert second.poll() is None and any(note['pid'] == second.pid for note in lease.waiters('unit'))
+    finally:
+        for process in filter(None, (first, second)):
+            process.kill()
+            process.wait()
