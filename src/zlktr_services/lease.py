@@ -50,7 +50,7 @@ POLL_SECONDS = 0.5
 # 2026-12-26) with nothing else running: four counted machines at once ran 39 of the kernel's cases, all passing,
 # in 240 to 253 s each against 182 and 198 s for two at once and 220 s for one alone; one sample for each count, no
 # deck machine among them. Beside a cold build at four jobs the four took 476 to 480 s each, every case passing, at a
-# 1-minute load mostly 9 to 11 (one sample): slower, and no result changed. A machine on the host's
+# 1-minute load mostly 9 to 11 (2026-12-27, one sample): slower, and no result changed. A machine on the host's
 # clock takes four threads, and a third such beside two halved the polled links' rate (2026-11-23): it takes
 # every place, with `sole`.
 def emulator_places(count=None):
