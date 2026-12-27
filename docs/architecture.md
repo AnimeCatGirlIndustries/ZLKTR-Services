@@ -136,8 +136,8 @@ in this project takes it.
   Until every checkout has the rule:
   - its `--sole` and `--timed` hold places 1 and 2 only and are not alone when a newer `xs` has given out a
     third; only the load limit or a build that is not paused may still stop its timed run;
-  - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: an
-    older run already waiting keeps the removed file, and a later run is given the same place;
+  - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: a
+    newer run may have taken the place since, and a later run would then be given the same place;
   - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;
   - on a host of one or two processors, which has one place, it can start a second machine, and a newer
     `--sole` or `--timed` is not alone beside that one.

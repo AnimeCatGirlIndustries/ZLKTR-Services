@@ -49,7 +49,8 @@ POLL_SECONDS = 0.5
 # thread, and the other half is what a capped build takes. Measured on the owner's workstation (eight processors,
 # 2026-12-26) with nothing else running: four counted machines at once ran 39 of the kernel's cases, all passing,
 # in 240 to 253 s each against 182 and 198 s for two at once and 220 s for one alone; one sample for each count, no
-# deck machine among them. Four beside a capped build, which this rule allows, is not measured. A machine on the host's
+# deck machine among them. Beside a cold build at four jobs the four took 476 to 480 s each, every case passing, at a
+# 1-minute load mostly 9 to 11 (one sample): slower, and no result changed. A machine on the host's
 # clock takes four threads, and a third such beside two halved the polled links' rate (2026-11-23): it takes
 # every place, with `sole`.
 def emulator_places(count=None):
@@ -298,8 +299,8 @@ def _take(resource, fds, sole):
     """The slots of `fds` (from `_open`) taken now, without waiting: the first free one, or with `sole` all of
     them or none."""
     taken = []
-    for index, (_slot, lock) in enumerate(places(resource)):
-        if _place(fds, index, lock):
+    for index, (slot, _fd) in enumerate(fds):
+        if _place(fds, index, path(resource, slot)):
             taken.append(fds[index])
             if not sole:
                 break

@@ -467,9 +467,6 @@ def test_a_command_that_cannot_be_given_its_directories_takes_no_lease(monkeypat
     assert not os.path.exists(written) or 'lease taken' not in open(written).read()
 
 
-
-
-
 def queued(resource, *extra):
     """A run queued for a resource, seen in its queue."""
     process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', '30', *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
@@ -579,3 +576,15 @@ def test_a_host_with_one_place_still_numbers_it_and_says_one_slot(store, tmp_pat
     assert json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator'] == {'holders': [], 'waiting': []}
     slot = xs('lease', 'run', 'emulator', '--for', 'one', '--', sys.executable, '-c', 'import os; print(os.environ["XS_LEASE_SLOT"])')
     assert slot.stdout == '1\n'
+
+
+@pytest.mark.parametrize('opened, now', [(8, 4), (4, 8)])
+def test_a_run_takes_the_places_it_opened_when_the_host_s_processors_change(tmp_path, monkeypatch, opened, now):
+    host_of(opened, tmp_path, monkeypatch)
+    files = lease._open('emulator')
+    host_of(now, tmp_path, monkeypatch)
+    try:
+        assert [slot for slot, _fd in lease._take('emulator', files, sole=True)] == list(range(1, opened // 2 + 1))
+    finally:
+        for _slot, fd in files:
+            os.close(fd)
