@@ -131,7 +131,8 @@ in this project takes it.
   the counted clock, which take one host thread each; its measurement is beside the rule in `lease.py`. A
   machine on the host's clock takes four threads, so it takes every place: `--sole`, or `--timed` when its
   cases assert a time.
-  Machines in every place beside a full build cost time, not results: each took about twice as long. So the
+  Machines in every place beside a full build cost time: each took about twice as long, and no result changed
+  in the one sample taken. So the
   ten minutes the umbrella allows a targeted check are judged on a host with no full build beside it. The
   load average they leave can also refuse a `--timed` run that follows them, until it has fallen.
 - Every `xs` on a host has to count the same places, so do not set `PYTHON_CPU_COUNT`, which Python takes
