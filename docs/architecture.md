@@ -131,8 +131,8 @@ in this project takes it.
   the counted clock, which take one host thread each; its measurement is beside the rule in `lease.py`. A
   machine on the host's clock takes four threads, so it takes every place: `--sole`, or `--timed` when its
   cases assert a time. Every `xs` on a host has to count the same places. One from before this rule counts
-  two: it can only be given places 1 and 2, so the host is never given more machines than its places, but
-  its `--sole` and `--timed` hold only those two and are not alone when a newer `xs` has given out a third.
+  two: it can only be given places 1 and 2, so from three processors up the host is never given more
+  machines than its places (with one or two it has one place, and the older `xs` can start a second), but its `--sole` and `--timed` hold only those two and are not alone when a newer `xs` has given out a third.
   Nothing in the store tells it; the load limit is the only thing that may still stop its timed run.
 - A timed run, one whose cases assert a time, takes the emulator with `--timed`. That is `--sole`, and then,
   holding every place, it starts only on a quiet host. First, no build that is not paused holds `build`, the

@@ -47,8 +47,9 @@ POLL_SECONDS = 0.5
 # whichever is free; `sole` takes all of them or none.
 # The emulator's places are half the host's processors, rounded up: a machine on the counted clock takes one host
 # thread, and the other half is what a capped build takes. Measured on the owner's workstation (eight processors,
-# 2026-12-26): four counted machines at once ran the kernel's cases, every case passing, in 240 to 253 s each
-# against 220 s for one alone; one sample for each count, no deck machine among them. A machine on the host's
+# 2026-12-26) with nothing else running: four counted machines at once ran the kernel's cases, every case passing,
+# in 240 to 253 s each against 182 and 198 s for two at once and 220 s for one alone; one sample for each count, no
+# deck machine among them. Four beside a capped build, which this rule allows, is not measured. A machine on the host's
 # clock takes four threads, and a third such beside two halved the polled links' rate (2026-11-23): it takes
 # every place, with `sole`.
 def emulator_places(count=None):
