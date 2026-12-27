@@ -117,7 +117,7 @@ in this project takes it.
 - A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
 - `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
   inherited, so the lease lasts exactly as long as that process. A process that dies holds nothing, and
-  nothing ever has to judge whether a lease is stale. Lock files are not removed by hand. A run that
+  nothing ever has to judge whether a lease is stale. A place's lock file is not removed by hand. A run that
   had a free place's file open when it was removed takes the one made in its stead, so no two runs get the
   place; but an `xs` from before this rule keeps the removed one, and the holder of a held place keeps a
   lock no later run meets, whichever `xs` it has.
@@ -136,8 +136,8 @@ in this project takes it.
   Until every checkout has the rule:
   - its `--sole` and `--timed` hold places 1 and 2 only and are not alone when a newer `xs` has given out a
     third; only the load limit or a build that is not paused may still stop its timed run;
-  - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: a run
-    already waiting would be given the removed file, and a later one the same place again;
+  - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: an
+    older run already waiting keeps the removed file, and a later run is given the same place;
   - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;
   - on a host of one or two processors, which has one place, it can start a second machine, and a newer
     `--sole` or `--timed` is not alone beside that one.
