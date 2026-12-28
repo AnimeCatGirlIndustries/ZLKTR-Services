@@ -25,6 +25,7 @@ from pathlib import Path
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -33,8 +34,8 @@ import time
 from zlktr_services.util import journal
 from zlktr_services.util.store import HOLDER_VARIABLE, environment, store
 
-# sysexits' EX_TEMPFAIL: nothing was started, because another holds the resource or, for a timed run, the host is
-# not quiet
+# sysexits' EX_TEMPFAIL: nothing was started, because another holds the resource, a disk has too little room or, for a
+# timed run, the host is not quiet
 HELD = 75
 NAME = re.compile(r'[a-z][a-z0-9-]*')
 # A reader tests a lock by sharing it for an instant (`holder`), which refuses a taker for that instant, so one
@@ -80,6 +81,50 @@ TIMED = 'emulator'
 BUILD, PAUSED = 'build', 'paused'
 # what a timed holder's note says, as `starting`, until its host is quiet: `hold` and `status` read it
 STARTING = 'waiting for a quiet host'
+
+
+# What a start needs free on each disk it may write to, in GB (10^9 bytes); a resource not named here is never asked.
+# A judgement, not a threshold measured: on 2026-12-27 the owner's workstation (16 GB of memory) filled its system
+# disk during runs. Its swap, on that disk, had grown and then shrank by 14 GB; a run leaves under 1 GB of files, and
+# a copy of a component with its build cache takes up to 2.8 GB.
+GB = 10**9
+ROOM = {'emulator': 5, 'build': 8, 'kernel-build': 8}
+
+
+def _disk(directory):
+    """Which disk a directory is on."""
+    return os.stat(directory).st_dev
+
+
+def short(resource, directories, say=None):
+    """The disk with the least room, when that is less than a start under `resource` needs: (a directory on it, its
+    free bytes, the bytes needed); None when there is room or the resource is not asked. The disks are those of the
+    temporary files and of `directories` (`environment`). One that cannot be read is told to `say` and passed over."""
+    if resource not in ROOM:
+        return None
+    asked, free = set(), []
+    for directory in filter(None, (os.environ.get('TMPDIR'), '/tmp', *directories.values())):
+        try:
+            disk = _disk(directory)
+            if disk not in asked:
+                asked.add(disk)
+                free.append((shutil.disk_usage(directory).free, directory))
+        except (OSError, ValueError) as unread:
+            if say:
+                say(f'the room on the disk with {directory} cannot be read, and is not asked: {unread}')
+    left, directory = min(free, default=(None, None))
+    needed = ROOM[resource] * GB
+    return None if left is None or left >= needed else (directory, left, needed)
+
+
+def _refuse_short(resource, purpose, say, found):
+    """End with HELD for a disk with too little room (`short`): said first, for the journal may be on that disk."""
+    directory, left, needed = found
+    # rounded down, so that what is printed is under the need as well
+    say(f'not started: the disk with {directory} has {left // 10**8 / 10:.1f} GB free, and {resource} needs '
+        f'{needed // GB} GB: make room, then run it again')
+    journal.failed('lease refused', resource=resource, purpose=purpose, reason='disk', free=left, needed=needed)
+    sys.exit(HELD)
 
 
 def load():
@@ -410,6 +455,9 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     (every slot's number for `sole`: "1 2" on a host with two), and the store and build store as `xs` resolved
     them before taking the lease.
 
+    A disk with too little room for the resource (`short`) ends it with HELD too, at once: asked before anything else,
+    and again once the lease is taken, since a queued run's disk can fill while it waits; the lease is then given back.
+
     `timed` (the emulator's alone) is `sole`, and then, holding the lease, waits TIMED_WAIT_SECONDS at most for the
     host's load to be under its limit and for no build that is not paused to hold `build`; at that bound it exits HELD too.
     Under a holder's token a timed command goes through only when that holder is itself timed: inside any other
@@ -428,6 +476,8 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         os.execvp(command[0], command)
     # what the command is given, resolved before anything is taken: a refusal here leaves no lease and no record
     resolved = environment()
+    if found := short(resource, resolved, say):
+        _refuse_short(resource, purpose, say, found)
     fds = _open(resource)
     note = _new_note(resource, purpose, notes, until) | ({'sole': True} if sole else {}) | ({'timed': True} if timed else {})
     deadline = time.monotonic() + wait
@@ -456,6 +506,10 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         time.sleep(POLL_SECONDS)
     if ticket:
         ticket.leave()
+    if found := short(resource, resolved):
+        for _slot, fd in taken:
+            os.close(fd)
+        _refuse_short(resource, purpose, say, found)
     for _slot, fd in taken:
         # a timed holder is not yet started: its note says so from its first byte, until the host is quiet
         _write(fd, note | ({'starting': STARTING} if timed else {}))

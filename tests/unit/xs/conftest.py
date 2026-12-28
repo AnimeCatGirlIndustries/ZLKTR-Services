@@ -21,11 +21,17 @@ XS = [sys.executable, '-m', 'zlktr_services.cli']
 
 def host_of(processors, tmp_path, monkeypatch):
     """A host of so many processors, whatever this one has, for this process and those it starts: the emulator's
-    places and the load limit follow it. Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
+    places and the load limit follow it. Those it starts read the free bytes of every disk from the file `free`
+    beside it, 100 GB until a test writes another figure (`disk`). Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
     do from 3.13 only."""
     directory = tmp_path / 'host'
     directory.mkdir(exist_ok=True)
-    (directory / 'sitecustomize.py').write_text(f'import os\nos.cpu_count = lambda: {processors}\n')
+    free = directory / 'free'
+    if not free.exists():
+        free.write_text(str(100 * 10**9))
+    (directory / 'sitecustomize.py').write_text(
+        f'import os, shutil\nos.cpu_count = lambda: {processors}\n'
+        f'shutil.disk_usage = lambda path: shutil._ntuple_diskusage(0, 0, int(open({str(free)!r}).read()))\n')
     # no kept bytecode: a second host in one test would be read as the first
     monkeypatch.setenv('PYTHONDONTWRITEBYTECODE', '1')
     others = [entry for entry in os.environ.get('PYTHONPATH', '').split(os.pathsep) if entry and entry != str(directory)]
@@ -54,6 +60,16 @@ def store(tmp_path, monkeypatch):
     monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
     host_of(4, tmp_path, monkeypatch)
     return Path(path)
+
+
+@pytest.fixture
+def disk(tmp_path):
+    """`disk(gigabytes)`: what every disk has free from now on, for the commands a test starts and has started."""
+    def free(gigabytes):
+        new = tmp_path / 'host' / 'free.new'
+        new.write_text(str(round(gigabytes * 10**9)) if gigabytes is not None else 'not a number')
+        new.replace(tmp_path / 'host' / 'free')
+    return free
 
 
 # The unit's NAND table as its kernels have it: label: (MTD number, offset, size)

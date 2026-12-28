@@ -41,8 +41,9 @@ xs lease note RESOURCE KEY=VALUE   # under `lease run`: change the holder's note
   Use `zlktr-emu` for launches. A machine on the host's clock takes every slot
   (`--sole`); a run that asserts a time takes `--timed`: every slot, and only
   once no build that is not paused holds `build` and the host's load is under the limit.
-- Exit 75 means busy or, for a timed run, a host that is not quiet: not run, never a failure. It
-  comes from a run and from `xs lease status RESOURCE` alike. Queue with
+- Exit 75 means busy, a disk with too little room or, for a timed run, a host that is not quiet: not run,
+  never a failure. A line that begins `not started:` is the disk: make room, do not repeat the run.
+  `xs lease status RESOURCE` gives 75 too, for busy alone. Queue with
   `--wait SECONDS` or continue other work. Never bypass a lease. Release holds before going idle.
 
 The editable install reloads `xs serve` on source changes. Loader suites hash
