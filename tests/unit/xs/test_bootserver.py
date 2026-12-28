@@ -97,6 +97,7 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
     """The journal refuses one answer's record: the failure is said and recorded, and the answer goes on."""
     import socket
     import threading
+    import time
 
     from zlktr_services.delivery.bootserver import listen
 
@@ -126,6 +127,11 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
                               kwargs={'port': port, 'to': client.getsockname(), 'found': found, 'say': lambda text, **_: said.append(text)})
     worker.start()
     try:
+        # a question sent before it listens is lost
+        deadline = time.monotonic() + 5
+        while not said and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert said == [f'boot server: answering a loader on {name} as 127.0.0.1']
         for _ in range(2):
             client.sendto(asking(), ('127.0.0.1', port))
             assert boot.FIXED.unpack_from(client.recvfrom(2048)[0])[9] == bytes((127, 0, 0, 1))
