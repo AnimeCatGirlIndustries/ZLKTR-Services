@@ -7,6 +7,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 
 from loaderkit import CONTRACT, make_loader
 import pytest
@@ -18,6 +19,23 @@ from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
 XS = [sys.executable, '-m', 'zlktr_services.cli']
+
+# How long a test waits for something that has to come: longer than that is hung. It is never how long a thing may
+# take, which on a busy host is anything: a process alone can take seconds to start.
+HUNG_SECONDS = 120
+# a command that lasts until its test ends it, and a run's --wait that never runs out in one
+SLEEP = [sys.executable, '-c', 'import time; time.sleep(600)']
+LONG_WAIT = '600'
+
+
+def until(condition, *processes):
+    """Wait for `condition()`. `processes`: those it depends on; one that has ended fails the test at once, with what it said."""
+    deadline = time.monotonic() + HUNG_SECONDS
+    while not condition():
+        for process in processes:
+            assert process.poll() is None, f'ended with {process.returncode}: {process.stderr.read() if process.stderr else ""}'
+        assert time.monotonic() < deadline, 'hung'
+        time.sleep(0.02)
 
 
 def host_of(processors, tmp_path, monkeypatch):

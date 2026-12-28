@@ -8,14 +8,13 @@ import subprocess
 import sys
 import time
 
-from conftest import XS, host_of
+from conftest import HUNG_SECONDS, LONG_WAIT, SLEEP, XS, host_of, until
 import pytest
 
 from zlktr_services import lease
 from zlktr_services.util import journal
 
 PRINT_PID = [sys.executable, '-c', 'import os; print(os.getpid())']
-SLEEP = [sys.executable, '-c', 'import time; time.sleep(30)']
 
 
 def xs(*words, **options):
@@ -26,10 +25,7 @@ def held(resource, *extra, environment=None):
     """A lease run of a long sleep, started and seen to hold."""
     process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a test', *extra, '--'] + SLEEP,
                                env=environment, stderr=subprocess.PIPE)
-    deadline = time.monotonic() + 5
-    while lease.holder(resource) is None:
-        assert time.monotonic() < deadline and process.poll() is None, process.stderr.read()
-        time.sleep(0.02)
+    until(lambda: lease.holder(resource) is not None, process)
     return process
 
 
@@ -83,13 +79,13 @@ def test_a_lease_ends_with_its_process_however_it_dies():
 
 def test_wait_takes_the_lease_when_it_comes_free():
     first = held('kernel-build')
-    second = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', 'next', '--wait', '10', '--'] + PRINT_PID,
+    second = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', 'next', '--wait', LONG_WAIT, '--'] + PRINT_PID,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     # it says it waits, once; only then is the first let go, however slow this machine is at the moment
     assert 'waiting for kernel-build' in second.stderr.readline()
     assert second.poll() is None
     stop(first)
-    out, _ = second.communicate(timeout=30)
+    out, _ = second.communicate(timeout=HUNG_SECONDS)
     assert second.returncode == 0 and int(out) == second.pid
 
 
@@ -180,10 +176,7 @@ def test_resource_names():
 def holding(count, *extra):
     """A lease run of a long sleep on the emulator, seen to hold, once `count` emulator slots are held."""
     process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a test', *extra, '--'] + SLEEP, stderr=subprocess.PIPE)
-    deadline = time.monotonic() + 5
-    while len(lease.holders('emulator')) < count:
-        assert time.monotonic() < deadline and process.poll() is None, process.stderr.read()
-        time.sleep(0.02)
+    until(lambda: len(lease.holders('emulator')) >= count, process)
     return process
 
 
@@ -245,20 +238,10 @@ def test_a_resource_with_one_place_is_shown_as_before():
 
 def waiting(count, *extra):
     """A lease run of a long sleep on the emulator that waits, seen in the queue once `count` wait."""
-    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a waiter', '--wait', '30', *extra, '--'] + SLEEP,
+    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a waiter', '--wait', LONG_WAIT, *extra, '--'] + SLEEP,
                                stderr=subprocess.PIPE)
-    deadline = time.monotonic() + 5
-    while len(lease.waiters('emulator')) < count:
-        assert time.monotonic() < deadline and process.poll() is None, process.stderr.read()
-        time.sleep(0.02)
+    until(lambda: len(lease.waiters('emulator')) >= count, process)
     return process
-
-
-def until(condition, seconds=5):
-    deadline = time.monotonic() + seconds
-    while not condition():
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
 
 
 def test_waiters_are_served_first_come():
@@ -344,7 +327,7 @@ def test_status_of_a_named_resource_exits_held_only_when_no_place_is_free():
 
 def test_a_lease_kept_by_what_its_command_started_says_the_command_is_gone(store):
     # the command ends at once and leaves a child with the lock's descriptor: held, by a process the note does not name
-    left = [sys.executable, '-c', 'import subprocess, sys; print(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], close_fds=False, '
+    left = [sys.executable, '-c', 'import subprocess, sys; print(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], close_fds=False, '
             'stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid, flush=True)']
     ran = subprocess.run(XS + ['lease', 'run', 'unit', '--for', 'a test', '--'] + left, capture_output=True, text=True, check=True)
     child = int(ran.stdout)
@@ -480,7 +463,7 @@ def test_a_command_that_cannot_be_given_its_directories_takes_no_lease(monkeypat
 
 def queued(resource, *extra):
     """A run queued for a resource, seen in its queue."""
-    process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', '30', *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
+    process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', LONG_WAIT, *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
     until(lambda: any(note['pid'] == process.pid for note in lease.waiters(resource)))
     return process
 

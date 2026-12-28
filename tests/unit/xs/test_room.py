@@ -4,16 +4,14 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 
-from conftest import XS
+from conftest import HUNG_SECONDS, LONG_WAIT, SLEEP, XS, until
 import pytest
 
 from zlktr_services import lease
 from zlktr_services.util import journal
 
 SAY = [sys.executable, '-c', 'print("ran")']
-SLEEP = [sys.executable, '-c', 'import time; time.sleep(30)']
 
 
 def run(resource, *extra, command=SAY, **options):
@@ -21,20 +19,11 @@ def run(resource, *extra, command=SAY, **options):
                           capture_output=True, text=True, **options)
 
 
-def until(condition):
-    deadline = time.monotonic() + 5
-    while not condition():
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
-
-
 @pytest.mark.parametrize('resource, needs', [('emulator', 5), ('build', 8), ('kernel-build', 8)])
 def test_a_disk_with_too_little_room_refuses_the_start_and_one_with_enough_does_not(disk, resource, needs):
     disk(needs - 0.01)
-    started = time.monotonic()
-    refused = run(resource, '--wait', '30')
+    refused = run(resource, '--wait', LONG_WAIT, timeout=HUNG_SECONDS)      # room is not waited for
     assert refused.returncode == lease.HELD and refused.stdout == ''
-    assert time.monotonic() - started < 20                         # room is not waited for
     line, = refused.stderr.splitlines()
     assert line.startswith('not started: the disk with ')
     # under the need as it is printed too: never "5.0 GB free, and 5 GB are needed"
@@ -66,14 +55,14 @@ def test_a_run_that_queued_is_asked_again_at_its_turn_and_gives_the_place_back(d
     first = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'the first', '--', *SLEEP])
     try:
         until(lambda: lease.holders(resource))
-        second = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'the second', '--wait', '30', *extra, '--', *SAY],
+        second = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'the second', '--wait', LONG_WAIT, *extra, '--', *SAY],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         until(lambda: lease.waiters(resource))
         disk(1)
     finally:
         first.kill()
         first.wait()
-    out, err = second.communicate(timeout=30)
+    out, err = second.communicate(timeout=HUNG_SECONDS)
     assert second.returncode == lease.HELD and out == ''
     assert err.splitlines()[-1].startswith('not started: the disk with ')
     assert journal.tail(1)[0]['reason'] == 'disk'
@@ -105,7 +94,7 @@ def test_a_short_disk_refuses_at_once_while_the_place_is_held_and_nothing_queues
     try:
         until(lambda: lease.holders('kernel-build'))
         disk(1)
-        refused = run('kernel-build', '--wait', '30', timeout=20)
+        refused = run('kernel-build', '--wait', LONG_WAIT, timeout=HUNG_SECONDS)
         assert refused.returncode == lease.HELD
         # the disk's line alone: it never waited, and was not told of the holder
         assert [line.split(':')[0] for line in refused.stderr.splitlines()] == ['not started']

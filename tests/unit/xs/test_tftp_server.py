@@ -8,6 +8,7 @@ import struct
 import subprocess
 import threading
 
+from conftest import HUNG_SECONDS, until
 import pytest
 
 from zlktr_services import catalog, cli
@@ -19,7 +20,7 @@ def fetch(port, name, options=b'', block=512, drop_first_ack_of=None, before_ack
     """A minimal TFTP client: the file's bytes, or the server's error text raised. `before_ack_of`: (block number,
     function): what to do once, with the transfer under way, before that block is acknowledged."""
     link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    link.settimeout(5)
+    link.settimeout(HUNG_SECONDS)
     link.sendto(b'\0\1' + name.encode() + b'\0octet\0' + options, ('127.0.0.1', port))
     data, dropped = b'', False
     while True:
@@ -43,16 +44,10 @@ def fetch(port, name, options=b'', block=512, drop_first_ack_of=None, before_ack
             return data
 
 
-def recorded(records, name, seconds=3):
+def recorded(records, name):
     """The record of a transfer of name: the server writes it just after the client has its last block."""
-    import time
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        found = [r for r in records if r['name'] == name]
-        if found:
-            return found[-1]
-        time.sleep(0.02)
-    raise AssertionError(f'no record of {name}')
+    until(lambda: any(r['name'] == name for r in records))
+    return [r for r in records if r['name'] == name][-1]
 
 
 BOOT = 'xdj/boot.itb'
@@ -237,14 +232,14 @@ def test_the_loop_ends_when_idle_says_so(tmp_path):
         serve.serve(serve.selection(), '127.0.0.1', 0, lambda entry: None, idle=idle)
         done.set()
     threading.Thread(target=run, daemon=True).start()
-    assert done.wait(5) and calls == [0, 0]
+    assert done.wait(HUNG_SECONDS) and calls == [0, 0]
 
 
 def windowed(port, name, block, window, tsize=False, drop_block=None):
     """An RFC 7440 client: asks for a block size and a window (and the transfer size), acknowledges the last block of
     each window, or the last in order after a gap; `drop_block` is lost once on the way. Returns (bytes, OACK options)."""
     link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    link.settimeout(5)
+    link.settimeout(HUNG_SECONDS)
     asked = f'blksize\0{block}\0windowsize\0{window}\0'.encode() + (b'tsize\x000\0' if tsize else b'')
     link.sendto(b'\0\1' + name.encode() + b'\0octet\0' + asked, ('127.0.0.1', port))
     packet, sender = link.recvfrom(1024)
@@ -382,6 +377,10 @@ def hangs(command, **options):
 
 
 def test_the_server_starts_again_only_with_code_that_takes_its_arguments(monkeypatch, tmp_path):
+    # its own limit is for a server that waits: here an interpreter slow to start is not the code's refusal
+    run = cli.subprocess.run
+    monkeypatch.setattr(cli.subprocess, 'run', lambda *args, timeout, **options: run(*args, timeout=HUNG_SECONDS, **options))
+    monkeypatch.setattr(cli.sys, 'argv', [__file__])            # whatever runs the tests, a file that is there
     assert cli.starts(['serve', '--port', '16969'])
     assert not cli.starts(['serve', '--an-argument-no-longer-taken'])
     with monkeypatch.context() as during:       # the environment is being made again

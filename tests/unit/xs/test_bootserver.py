@@ -2,6 +2,8 @@
 """The boot server's answer: a loader of ours is told where this host is, and nobody else is told anything."""
 import struct
 
+from conftest import HUNG_SECONDS, until
+
 from zlktr_services.delivery.bootserver import answer as boot
 
 CHADDR = bytes((2, 0, 0, 0, 0, 1)) + bytes(10)
@@ -61,7 +63,6 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
     answer out naming that interface's address, one record; another client's question, nothing."""
     import socket
     import threading
-    import time
 
     from zlktr_services.delivery.bootserver import listen
 
@@ -72,15 +73,13 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         port = free.getsockname()[1]
     client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     client.bind(('127.0.0.1', 0))
-    client.settimeout(5)
+    client.settimeout(HUNG_SECONDS)
     records, said, stop = [], [], threading.Event()
     worker = threading.Thread(target=listen.serve, args=(records.append, stop), daemon=True,
                               kwargs={'port': port, 'to': client.getsockname(), 'found': lambda: {name: (index, '127.0.0.1')}, 'say': lambda text, **_: said.append(text)})
     worker.start()
     try:
-        deadline = time.monotonic() + 5
-        while not said and time.monotonic() < deadline:
-            time.sleep(0.01)
+        until(lambda: said)
         assert said == [f'boot server: answering a loader on {name} as 127.0.0.1']
         client.sendto(asking(vendor=b'PXEClient'), ('127.0.0.1', port))
         client.sendto(asking(), ('127.0.0.1', port))
@@ -89,7 +88,7 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         assert records == [{'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}]
     finally:
         stop.set()
-        worker.join(5)
+        worker.join(HUNG_SECONDS)
         client.close()
 
 
@@ -97,7 +96,6 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
     """The journal refuses one answer's record: the failure is said and recorded, and the answer goes on."""
     import socket
     import threading
-    import time
 
     from zlktr_services.delivery.bootserver import listen
 
@@ -109,7 +107,7 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
         port = free.getsockname()[1]
     client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     client.bind(('127.0.0.1', 0))
-    client.settimeout(5)
+    client.settimeout(HUNG_SECONDS)
     records, said, stop = [], [], threading.Event()
 
     def record(entry):
@@ -128,9 +126,7 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
     worker.start()
     try:
         # a question sent before it listens is lost
-        deadline = time.monotonic() + 5
-        while not said and time.monotonic() < deadline:
-            time.sleep(0.01)
+        until(lambda: said)
         assert said == [f'boot server: answering a loader on {name} as 127.0.0.1']
         for _ in range(2):
             client.sendto(asking(), ('127.0.0.1', port))
@@ -144,7 +140,7 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
         assert worker.is_alive()
     finally:
         stop.set()
-        worker.join(5)
+        worker.join(HUNG_SECONDS)
         client.close()
     assert not worker.is_alive()
 
