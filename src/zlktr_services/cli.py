@@ -199,9 +199,10 @@ def starts(argv):
     """Whether this checkout's code, as it is now, imports and takes these arguments."""
     check = 'import sys; from zlktr_services import cli; cli.parser().parse_args(sys.argv[1:])'
     try:
-        return subprocess.run([sys.executable, '-c', check, *argv], capture_output=True).returncode == 0
-    except OSError:             # the environment is being made again: no interpreter yet
+        done = subprocess.run([sys.executable, '-c', check, *argv], capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):        # the environment is being made again: no interpreter yet
         return False
+    return done.returncode == 0 and Path(sys.argv[0]).is_file()
 
 
 def serve(args):
@@ -224,13 +225,16 @@ def serve(args):
     # Network permission still applies), once nothing is being sent and only if the new code imports and takes
     # this server's arguments.
     source = Path(server.__file__).resolve().parents[2]
+    told = []
     changed = server.changes(source, (Path(sys.argv[0]), Path(sys.executable)))
 
     def idle(active):
         if not changed(active):
             return False
         if not starts(sys.argv[1:]):
-            print('the changed code does not start with these arguments; still serving with the code this server started with', flush=True)
+            if not told:
+                told.append(True)
+                print('the changed code does not start with these arguments; still serving with the code this server started with', flush=True)
             return False
         return True
 

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import socket
 import struct
+import subprocess
 import threading
 
 import pytest
@@ -334,19 +335,35 @@ def test_a_file_replaced_while_the_code_is_looked_at_is_a_change_not_the_servers
 
 
 @pytest.mark.parametrize('why', [FileNotFoundError(2, 'gone'), NotADirectoryError(20, 'a file where a directory was')])
-def test_the_first_look_waits_for_a_file_being_replaced(tmp_path, monkeypatch, why):
+def test_a_file_being_replaced_at_the_first_look_is_picked_up_after_it(tmp_path, monkeypatch, why):
     """A server that has just started again can meet the next pull."""
+    now, stat = [0.0], Path.stat
     (tmp_path / 'code.py').write_text('one')
-    stat, left = Path.stat, [3]
 
     def gone(path, **options):
-        if path.name == 'code.py' and left[0]:
-            left[0] -= 1
+        if path.name == 'code.py':
             raise why
         return stat(path, **options)
-    monkeypatch.setattr(Path, 'stat', gone)
-    idle = serve.changes(tmp_path)
-    assert left == [0] and not idle(0)
+    with monkeypatch.context() as during:
+        during.setattr(Path, 'stat', gone)
+        idle = serve.changes(tmp_path, settle=5, clock=lambda: now[0])
+    assert not idle(0)
+    now[0] = 6.0
+    assert idle(0)
+
+
+def test_a_name_that_never_has_a_file_neither_holds_the_server_nor_hides_a_change(tmp_path):
+    """An editor's lock (Emacs' .#code.py) is a link to nothing for as long as the file is being edited."""
+    now = [0.0]
+    (tmp_path / 'code.py').write_text('one')
+    (tmp_path / '.#code.py').symlink_to('nobody@nowhere.1')
+    idle = serve.changes(tmp_path, settle=5, clock=lambda: now[0])
+    now[0] = 6.0
+    assert not idle(0)
+    (tmp_path / 'code.py').write_text('the second')
+    assert not idle(0)
+    now[0] = 12.0
+    assert idle(0)
 
 
 def test_what_the_server_starts_again_with_counts_as_its_code(tmp_path):
@@ -354,17 +371,24 @@ def test_what_the_server_starts_again_with_counts_as_its_code(tmp_path):
     script, now = tmp_path / 'xs', [0.0]
     script.write_text('the script')
     idle = serve.changes(tmp_path / 'src', (script,), settle=5, clock=lambda: now[0])
-    script.unlink()
-    now[0] = 6.0
-    assert not idle(0)                          # taken away: a start would find none
     script.write_text('the script, written again')
     assert not idle(0)
-    now[0] = 11.0
+    now[0] = 6.0
     assert idle(0)
+
+
+def hangs(command, **options):
+    raise subprocess.TimeoutExpired(command, options['timeout'])
 
 
 def test_the_server_starts_again_only_with_code_that_takes_its_arguments(monkeypatch, tmp_path):
     assert cli.starts(['serve', '--port', '16969'])
     assert not cli.starts(['serve', '--an-argument-no-longer-taken'])
-    monkeypatch.setattr(cli.sys, 'executable', str(tmp_path / 'python'))
-    assert not cli.starts(['serve'])            # the environment is being made again
+    with monkeypatch.context() as during:       # the environment is being made again
+        during.setattr(cli.sys, 'executable', str(tmp_path / 'python'))
+        assert not cli.starts(['serve'])
+    with monkeypatch.context() as during:
+        during.setattr(cli.sys, 'argv', [str(tmp_path / 'xs')])
+        assert not cli.starts(['serve'])
+    monkeypatch.setattr(cli.subprocess, 'run', hangs)
+    assert not cli.starts(['serve'])
