@@ -33,7 +33,7 @@ import shutil
 import time
 
 from zlktr_services.image import payload
-from zlktr_services.util import journal, render
+from zlktr_services.util import journal, keep, render
 from zlktr_services.util.errors import Refused, require
 from zlktr_services.util.hashing import sha256
 from zlktr_services.util.store import relative, store, who
@@ -80,21 +80,12 @@ def _lock(mode):
 
 def _put(path, data):
     """A file of the store, on the disk before anything names it, and read-only: it never changes again."""
-    with open(path, 'wb') as file:
-        file.write(data)
-        file.flush()
-        os.fsync(file.fileno())
-    path.chmod(0o444)
+    keep.whole(path, data, 0o444)
 
 
 def _write(catalog):
     """The catalog's file, replaced whole. The caller holds the lock."""
-    new = store() / (FILE + '.new')
-    with open(new, 'w') as file:
-        file.write(render.document(catalog))
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(new, store() / FILE)
+    render.write(store() / FILE, catalog)
 
 
 def _incoming():

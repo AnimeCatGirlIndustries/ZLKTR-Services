@@ -21,7 +21,7 @@ from pathlib import Path
 from zlktr_services.delivery import device, nand_io, remote
 from zlktr_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, raw, writer_done
 from zlktr_services.image import loader
-from zlktr_services.util import journal, render
+from zlktr_services.util import journal, keep, render
 from zlktr_services.util.errors import require
 from zlktr_services.util.hashing import sha256
 from zlktr_services.util.store import relative, run_directory
@@ -131,7 +131,7 @@ def write(path, operation, letter=None, say=print):
     outside(g, current, files, manifest)
     remaining = [step for step in manifest['actions'] if sha256(g.block(current, step['offset'])) != step['after_sha256']]
     require([s['offset'] for s in remaining] == [s['offset'] for s in review['remaining']], f'{name} changed after the preflight')
-    (saved / f'{name}-before.raw').write_bytes(current)
+    keep.whole(saved / f'{name}-before.raw', current)
     render.write(saved / 'manifest.json', manifest)
     staged = remote.stage(STAGE, {f"block-{step['offset']:x}.raw": g.block(files['after'], step['offset']) for step in review['remaining']})
     journal.record(f'slot {operation}', partition=name, before=review['before_sha256'], after=review['after_sha256'], saved=relative(saved))

@@ -13,6 +13,7 @@ from conftest import WRITER_CONTRACT, G, mtd_answer, tree
 import pytest
 
 from zlktr_services.delivery import bootloader as delivery
+from zlktr_services.delivery import nand_io
 from zlktr_services.image import bootloader
 from zlktr_services.util import store as stores
 from zlktr_services.util.hashing import sha256
@@ -273,6 +274,15 @@ def test_copy_2_is_written_whole_and_read_through_ecc_before_any_fcb(tmp_path, c
     assert review['installed'] and review['steps'] == [] and set(review['protected']) == {'env', 'kernel_a', 'kernel_b'}
     saved = next((stores.store() / 'bootloader').iterdir())
     assert sorted(p.name for p in saved.iterdir()) == ['boot-after.raw', 'boot-before.raw', 'env-before.raw', 'manifest.json', 'result.json']
+
+
+def test_what_was_there_is_on_the_disk_before_the_first_erase(tmp_path, controller, kept, monkeypatch):
+    path, seen = package(tmp_path / 'b', STOCK, NEW_B, 2), []
+    controller(STOCK)
+    block = nand_io.write_block
+    monkeypatch.setattr(nand_io, 'write_block', lambda *a, **o: (seen.append(kept(next((stores.store() / 'bootloader').iterdir()))), block(*a, **o))[1])
+    delivery.write(path, 'install', say=quiet)
+    assert {p.name for p in seen[0]} == {'boot-before.raw', 'env-before.raw', 'manifest.json'}
 
 
 def test_copy_1_is_written_while_every_fcb_points_at_copy_2(tmp_path, controller):

@@ -4,6 +4,7 @@ flash, the plan's refusals and its choice of writer, the install's order with it
 save, write and proof that the other volumes stayed, and the way back from each kind of recorded save and from a
 whole-NAND snapshot."""
 import json
+import os
 import struct
 import zlib
 
@@ -408,12 +409,165 @@ def test_an_install_that_loses_the_controller_leaves_a_save_that_restores(contro
     made = controller()
     before = made.flash
     monkeypatch.setattr(unit, 'run', gone(made, '/usr/sbin/ubiformat'))
-    with pytest.raises(unit.Unreachable, match='within 600 s'):
+    with pytest.raises(Refused, match='within 600 s; the partition as it was: xs flashroot restore'):
         flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
     again = controller()
     again.flash = b'\x00' * len(before)
     flashroot.restore(next((store / 'flashroot').iterdir()), say=lambda line: None)
     assert again.flash == before
+
+
+WRITES = ('/usr/sbin/ubiformat', '/usr/sbin/ubiupdatevol', '/usr/sbin/flash_erase', '/usr/sbin/nandwrite')
+
+
+def writes(command):
+    return command.startswith(WRITES) and not command.endswith(('--version', '--help 2>&1 || true')) and '--version' not in command
+
+
+def cut(made, at, answers):
+    """The controller's `run`, where command number `at` fails half done: a write to the flash leaves half of what it
+    was to put there, and nothing answers afterwards unless `answers`."""
+    whole, count = made.run, [0]
+
+    def run(command, data=None, **options):
+        count[0] += 1
+        if count[0] < at or (answers and count[0] > at):
+            return whole(command, data, **options)
+        if count[0] == at and writes(command):
+            whole(command, data, **options)
+            if 'ubiupdatevol' in command and made.contents:
+                number = made.volume(command)
+                kept = made.contents[number]
+                made.contents[number] = kept[:len(kept) // 2].ljust(len(kept), b'\xff')
+            elif 'ubi' not in command.split()[0]:
+                made.flash = made.flash[:len(made.flash) // 2].ljust(len(made.flash), b'\xff')
+        raise unit.Unreachable('the controller did not answer within 30 s')
+    return run
+
+
+def steps_after_the_save(controller, write, **options):
+    """The numbers of the commands a whole run of `write` sends once its save is on record, and how many it sends."""
+    made, first = controller(**options), []
+    whole = made.run
+
+    def run(command, data=None, **kinds):
+        answer = whole(command, data, **kinds)
+        records = [json.loads(p.read_text()) for p in (stores.store() / 'flashroot').glob('*/result.json')] if (stores.store() / 'flashroot').is_dir() else []
+        if not first and any('saved_sha256' in r or 'before_sha256' in r for r in records):
+            first.append(len(made.commands))
+        return answer
+    made.run = run
+    unit.run = run
+    write()
+    for done in (stores.store() / 'flashroot').iterdir():
+        for file in done.iterdir():
+            file.unlink()
+        done.rmdir()
+    return range(first[0], len(made.commands) + 1)
+
+
+@pytest.mark.parametrize('answers', [True, False], ids=['one command fails', 'nothing answers after it'])
+def test_an_update_that_fails_at_any_step_after_its_save_is_undone_byte_for_byte(controller, tmp_path, store, monkeypatch, answers):
+    entry = volume(tmp_path / 'v', image=ubifs(6000))
+    monkeypatch.setattr(unit, 'run', unit.run)
+    steps = steps_after_the_save(controller, lambda: flashroot.update(entry, say=lambda line: None), layout=True)
+    assert len(steps) >= 6
+    for at in steps:
+        made = controller(layout=True)
+        before = [bytes(c) for c in made.contents]
+        monkeypatch.setattr(unit, 'run', cut(made, at, answers))
+        try:
+            flashroot.update(entry, say=lambda line: None)
+        except Refused as failed:
+            saved = max((store / 'flashroot').iterdir(), key=lambda path: path.stat().st_ctime_ns)
+            assert f'xs flashroot restore {saved}' in str(failed), at
+        else:
+            assert at == steps[-1], 'only the clearing up may fail unseen'
+            continue
+        made.up = made.up and answers                     # gone, it is started again on the recovery image, which attaches nothing
+        monkeypatch.setattr(unit, 'run', made.run)
+        flashroot.restore(saved, say=lambda line: None)
+        assert made.contents == before, f'after command {at}'
+
+
+@pytest.mark.parametrize('answers', [True, False], ids=['one command fails', 'nothing answers after it'])
+def test_an_install_that_fails_at_any_step_after_its_save_is_undone_byte_for_byte(controller, tmp_path, store, monkeypatch, answers):
+    entry = volume(tmp_path / 'v')
+    monkeypatch.setattr(unit, 'run', unit.run)
+    steps = steps_after_the_save(controller, lambda: flashroot.install(entry, say=lambda line: None))
+    assert len(steps) >= 12
+    for at in steps:
+        made = controller()
+        before = bytes(made.flash)
+        monkeypatch.setattr(unit, 'run', cut(made, at, answers))
+        if at == steps[-1]:                                  # the clearing up alone: the write has passed
+            assert flashroot.install(entry, say=lambda line: None)['passed']
+            continue
+        with pytest.raises(Refused) as failed:
+            flashroot.install(entry, say=lambda line: None)
+        saved = max((store / 'flashroot').iterdir(), key=lambda path: path.stat().st_ctime_ns)
+        assert f'xs flashroot restore {saved}' in str(failed.value), at
+        made.up, made.flash = made.up and answers, b'\x00' * len(before)          # formatted, or half so
+        monkeypatch.setattr(unit, 'run', made.run)
+        flashroot.restore(saved, say=lambda line: None)
+        assert made.flash == before, f'after command {at}'
+
+
+@pytest.mark.parametrize('write, options, names', [(flashroot.install, {}, {'before.bin', 'result.json'}),
+                                                   (flashroot.update, {'layout': True}, {'system.bin', 'result.json'})])
+def test_what_was_there_and_its_record_are_on_the_disk_before_the_first_write(controller, tmp_path, store, kept, monkeypatch, write, options, names):
+    made, seen = controller(**options), []
+
+    def run(command, *args, **kinds):
+        if writes(command) and not seen:
+            seen.append({p.name for p in kept(next((store / 'flashroot').iterdir()))})
+        return Controller.run(made, command, *args, **kinds)
+    monkeypatch.setattr(unit, 'run', run)
+    write(volume(tmp_path / 'v'), say=lambda line: None)
+    assert seen == [names]
+
+
+def killed(work):
+    """Run `work` in a process of its own; its exit status. The status 9 stands for a kill or a power loss: the process
+    ends where it is, and no `finally` runs."""
+    child = os.fork()
+    if not child:
+        try:
+            work()
+        finally:
+            os._exit(1)
+    return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+
+
+def test_a_kill_at_the_first_write_leaves_a_save_that_restores(controller, tmp_path, store, monkeypatch):
+    made = controller(layout=True)
+    before, whole = made.contents[0], made.run
+    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: os._exit(9) if writes(command) else whole(command, *a, **o))
+    assert killed(lambda: flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)) == 9
+    again = controller(layout=True)
+    again.contents[0] = b'half written'.ljust(len(before), b'\xff')
+    flashroot.restore(next((store / 'flashroot').iterdir()), say=lambda line: None)
+    assert again.contents[0] == before
+
+
+def test_a_kill_between_the_save_and_its_record_has_written_nothing_and_says_so(controller, tmp_path, store, monkeypatch):
+    made = controller(layout=True)
+    whole, sent = made.run, tmp_path / 'sent'
+    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: (sent.open('a').write(command + '\n') if writes(command) else None, whole(command, *a, **o))[1])
+    replace = os.replace
+
+    def dies_at_the_record(source, target):
+        if str(target).endswith('result.json'):
+            os._exit(9)
+        return replace(source, target)
+    monkeypatch.setattr(os, 'replace', dies_at_the_record)
+    assert killed(lambda: flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)) == 9
+    monkeypatch.setattr(os, 'replace', replace)
+    assert not sent.exists()
+    saved = next((store / 'flashroot').iterdir())
+    assert (saved / 'system.bin').read_bytes() == made.contents[0] and not (saved / 'result.json').exists()
+    with pytest.raises(Refused, match='has no record beside it'):
+        flashroot.restore(saved, say=lambda line: None)
 
 
 def test_update_refuses_when_another_volume_changed(controller, tmp_path, store):
@@ -492,6 +646,38 @@ def test_a_snapshot_restore_writes_the_span_without_the_blocks_bad_now_and_saves
     assert record['passed'] and record['bad_then'] == [BAD] and record['bad_now'] == [BAD]
     flashroot.restore(saved, say=lambda line: None)                 # and its own save is a way back
     assert made.flash == before
+
+
+@pytest.mark.parametrize('answers', [True, False], ids=['one command fails', 'nothing answers after it'])
+def test_a_snapshot_restore_that_fails_at_any_step_after_its_save_is_undone_byte_for_byte(controller, tmp_path, store, monkeypatch, answers):
+    source = snapshot(tmp_path / 's', chip_with([(n % 250) + 1 for n in range(TABLE['ubi'][2] // ERASE)]))
+    monkeypatch.setattr(unit, 'run', unit.run)
+    steps = steps_after_the_save(controller, lambda: flashroot.restore(source, say=lambda line: None))
+    assert len(steps) >= 4
+    for at in steps:
+        made = controller()
+        before = bytes(made.flash)
+        monkeypatch.setattr(unit, 'run', cut(made, at, answers))
+        with pytest.raises(Refused) as failed:
+            flashroot.restore(source, say=lambda line: None)
+        saved = max((store / 'flashroot').iterdir(), key=lambda path: path.stat().st_ctime_ns)
+        assert f'xs flashroot restore {saved}' in str(failed.value), at
+        monkeypatch.setattr(unit, 'run', made.run)
+        flashroot.restore(saved, say=lambda line: None)
+        assert made.flash == before, f'after command {at}'
+
+
+def test_a_journal_that_cannot_be_written_does_not_hide_the_failure(controller, tmp_path, store, monkeypatch):
+    controller(layout=True, corrupt=True)
+    record = flashroot.journal.record
+
+    def full(verb, **fields):
+        if 'FAILED' in verb:
+            raise OSError(28, 'No space left on device')
+        return record(verb, **fields)
+    monkeypatch.setattr(flashroot.journal, 'record', full)
+    with pytest.raises(Refused, match='does NOT read back.*xs flashroot restore'):
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
 
 
 def test_a_snapshot_restore_plan_writes_nothing(controller, tmp_path, store):

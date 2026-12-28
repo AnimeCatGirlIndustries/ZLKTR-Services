@@ -176,7 +176,7 @@ def load(image, say=print):
             unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
         unit.close()        # the shared connection ends with this kernel
     except Exception:
-        unit.run('kexec -u')
+        remote.tidy('kexec -u')
         raise
     say('4. started; waiting for it to ask the router for an address and answer by name')
     while time.monotonic() - started < START_SECONDS:

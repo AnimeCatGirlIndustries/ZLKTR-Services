@@ -24,7 +24,7 @@ from zlktr_services.delivery import device, nand_io, remote
 from zlktr_services.delivery.nand_io import CAPTURED, ecc, ecc_counts, ecc_digest, geometry, raw, writer_done
 from zlktr_services.image import bootloader as image
 from zlktr_services.image import loader
-from zlktr_services.util import journal, render
+from zlktr_services.util import journal, keep, render
 from zlktr_services.util.errors import Refused, require
 from zlktr_services.util.hashing import sha256
 from zlktr_services.util.render import shell
@@ -53,7 +53,7 @@ def capture(out):
         reads[name] = first
     out.mkdir(parents=True)
     for name, data in reads.items():
-        (out / f'{name}.raw').write_bytes(data)
+        keep.whole(out / f'{name}.raw', data)
     record = dict(geometry=info, layout='mainline GPMI raw data then OOB per page', repeated_reads_equal=True,
                   **{f'{name}_sha256': sha256(data) for name, data in reads.items()})
     render.write(out / 'capture.json', record)
@@ -133,8 +133,8 @@ def write(path, operation, say=print, writer=None):
     saved = run_directory('bootloader')
     current, env_start = raw(g, 'boot', g.sizes['boot']), raw(g, 'env', g.sizes['env'])
     require(sha256(current) == review['before_sha256'], 'NAND changed after preflight')
-    (saved / 'boot-before.raw').write_bytes(current)
-    (saved / 'env-before.raw').write_bytes(env_start)
+    keep.whole(saved / 'boot-before.raw', current)
+    keep.whole(saved / 'env-before.raw', env_start)
     render.write(saved / 'manifest.json', manifest)
     # Stage and check every block before the first erase. No network dependency
     # is introduced between an erase and its program operation. An offset can

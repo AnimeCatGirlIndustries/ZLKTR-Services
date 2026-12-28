@@ -3,6 +3,7 @@
 
 Appended with one write a line, so lines from commands running at once do not mix.
 """
+import contextlib
 import json
 import os
 import time
@@ -22,6 +23,12 @@ def record(verb, **fields):
     finally:
         os.close(fd)
     return entry
+
+
+def failed(verb, **fields):
+    """The entry for something that failed. A journal that cannot be written is passed over: what is said is the failure."""
+    with contextlib.suppress(OSError):
+        record(verb, **fields)
 
 
 def tail(count):

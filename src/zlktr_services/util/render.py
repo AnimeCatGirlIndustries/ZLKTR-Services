@@ -2,8 +2,9 @@
 """The one way xs writes text another program reads: JSON documents, shell command lines for the controller, and
 device-tree source for mkimage. Data in, text out; nothing is written by hand elsewhere."""
 import json
-from pathlib import Path
 import shlex
+
+from zlktr_services.util import keep
 
 
 def document(data):
@@ -12,8 +13,8 @@ def document(data):
 
 
 def write(path, data):
-    """Write `data` to `path` as a JSON document."""
-    Path(path).write_text(document(data))
+    """Keep `data` at `path` as a JSON document."""
+    keep.whole(path, document(data).encode())
 
 
 def shell(*words):

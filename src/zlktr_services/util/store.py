@@ -19,6 +19,7 @@ from pathlib import Path
 import subprocess
 import time
 
+from zlktr_services.util import keep
 from zlktr_services.util.errors import Refused
 
 STORE_VARIABLE = 'XS_STORE'
@@ -138,6 +139,8 @@ def run_directory(kind):
         path = store() / kind / (stamp + (f'-{n}' if n else ''))
         try:
             path.mkdir(parents=True)
+            keep.names(path.parent)
+            keep.names(store())
             return path
         except FileExistsError:
             n += 1

@@ -109,6 +109,19 @@ def test_a_read_back_that_differs_stops_with_the_saved_block_named(controller):
     assert 'xs bootenv write --file' in str(stopped.value)
 
 
+def test_what_was_there_is_on_the_disk_before_the_erase(controller, store, kept, monkeypatch):
+    made, seen = controller(EARLIER), []
+    answer = made.run
+
+    def run(command, *args, **options):
+        if command.startswith('/usr/bin/flash_erase'):
+            seen.extend(kept(store / 'bootenv'))
+        return answer(command, *args, **options)
+    monkeypatch.setattr(unit, 'run', run)
+    bootenv.write(bootenv.encode(EARLIER | {'bootdelay': '3'}), say=lambda text: None)
+    assert len(seen) == 1 and seen[0].read_bytes() == bootenv.encode(EARLIER)
+
+
 def test_a_controller_gone_at_the_clearing_up_does_not_hide_that_the_block_is_wrong(controller, monkeypatch):
     made = controller(EARLIER, corrupt=True)
     answer = made.run

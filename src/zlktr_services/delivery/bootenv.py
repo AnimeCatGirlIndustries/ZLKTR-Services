@@ -24,7 +24,7 @@ import zlib
 from zlktr_services import unit
 from zlktr_services.delivery import remote
 from zlktr_services.delivery.device import partition
-from zlktr_services.util import journal
+from zlktr_services.util import journal, keep
 from zlktr_services.util.errors import Refused
 from zlktr_services.util.hashing import sha256
 from zlktr_services.util.render import shell
@@ -100,8 +100,8 @@ def save(block, label):
     directory = store() / 'bootenv'
     directory.mkdir(exist_ok=True)
     path = directory / f'{time.strftime("%Y%m%d-%H%M%S")}-{label}-{sha256(block)[:12]}.bin'
-    path.write_bytes(block)
-    return path
+    keep.names(store())
+    return keep.whole(path, block)
 
 
 def losses(before, after):

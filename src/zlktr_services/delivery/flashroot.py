@@ -34,7 +34,7 @@ import zlib
 
 from zlktr_services import unit
 from zlktr_services.delivery import device, remote
-from zlktr_services.util import journal, render
+from zlktr_services.util import journal, keep, render
 from zlktr_services.util.errors import Refused, require
 from zlktr_services.util.hashing import sha256
 from zlktr_services.util.render import shell
@@ -149,6 +149,15 @@ def partition(layout, table=None):
     return found
 
 
+def failed(verb, failure, result, out, key, what, **fields):
+    """What a write that failed says: why, and how to undo it once a save is on record under `key`."""
+    result['error'] = str(failure)
+    if key in result:
+        result['error'] += f'; {what} as it was: xs flashroot restore {out}'
+    journal.failed(f'flashroot {verb} FAILED', error=str(failure), **fields)
+    return Refused(result['error'])
+
+
 def attached(number):
     """The UBI devices the running kernel has on mtd`number`."""
     names = unit.text('ls /sys/class/ubi 2>/dev/null || true').split()
@@ -181,7 +190,7 @@ def blockers(layout, data=None):
         problems.append(f'the running kernel keeps {found.device} read-only')
     held = attached(found.number)
     if held:
-        problems.append(f'UBI is attached to {found.device} ({", ".join(held)}): run from the recovery image, which never attaches it')
+        problems.append(f'UBI is attached to {found.device} ({", ".join(held)}): start the controller, again if need be, on the recovery image, which attaches nothing')
     if unit.text('test -d /sys/class/ubi && echo yes || echo no') != 'yes':
         problems.append('the running kernel has no UBI')
     try:
@@ -221,7 +230,7 @@ def save(path, tool, found, say):
         reads.append(sha256(data))
     require(reads[0] == reads[1], f'two reads of {found.device} through ECC differ ({reads[0][:12]}, {reads[1][:12]}): '
             'nothing is written to a partition whose before-state cannot be read the same twice')
-    path.write_bytes(data)
+    keep.whole(path, data)
     say(f'   saved the whole partition, read twice the same: {path} ({reads[0][:12]})')
     return reads[0]
 
@@ -239,6 +248,7 @@ def install(entry, say=print):
     result = dict(review, started=time.strftime('%Y-%m-%dT%H:%M:%S%z'), steps=[])
     volumes = [(v['name'], v['bytes']) for v in layout['volumes']]
     index = [name for name, _ in volumes].index(layout['volume'])
+    held = False
     try:
         say('1. the image into the controller\'s RAM, checked')
         image = remote.stage(STAGE, {'system.img': data})['system.img']
@@ -254,6 +264,7 @@ def install(entry, say=print):
             (f'write the image to the {layout["volume"]} volume', shell(use['ubiupdatevol'], f'/dev/ubi0_{index}', image), 600),
         ]
         for number, (what, command, timeout) in enumerate(steps, 3):
+            held = held or use['ubiattach'] in command
             unit.run(command, timeout=timeout)
             result['steps'].append(what)
             say(f'{number}. {what}')
@@ -265,18 +276,18 @@ def install(entry, say=print):
             require(not size or have >= size, f'the {name} volume is {have} bytes, less than {size}')
         back = unit.text(shell('head', '-c', len(data), f'/dev/ubi0_{index}') + ' | sha256sum',
                          timeout=VOLUME_READ_SECONDS).split()[0]
-        require(back == digest, 'the system volume does NOT read back as the image: the partition is laid out but its root is wrong; '
-                f'write the image again, or put the partition back: xs flashroot restore {out}')
+        require(back == digest, 'the system volume does NOT read back as the image: the partition is laid out but its root is wrong')
         result['volume_bytes'] = {name: have for (name, _), have in zip(volumes, sizes, strict=True)}
         unit.run(shell(use['ubidetach'], '-m', found.number), timeout=120)
+        held = False
         result['passed'] = True
         say(f'{len(steps) + 4}. detached; the {layout["volume"]} volume reads back as the image ({digest[:12]})')
         journal.record('flashroot installed', device=found.device, image=digest)
     except Exception as failure:
-        result['error'] = str(failure)
-        journal.record('flashroot install FAILED', error=str(failure), steps=result['steps'])
-        raise
+        raise failed('install', failure, result, out, 'before_sha256', 'the partition', steps=result['steps']) from failure
     finally:
+        if held:
+            remote.tidy(shell(use['ubidetach'], '-m', found.number))
         remote.tidy(shell('rm', '-rf', STAGE))
         render.write(out / 'result.json', result)
     return result
@@ -333,7 +344,7 @@ def save_volume(path, node, say):
         reads.append(sha256(data))
     require(reads[0] == reads[1], f'two reads of {node} differ ({reads[0][:12]}, {reads[1][:12]}): nothing is written '
             'to a volume whose contents cannot be read the same twice')
-    path.write_bytes(data)
+    keep.whole(path, data)
     say(f'   saved the volume, read twice the same: {path} ({reads[0][:12]})')
     return reads[0]
 
@@ -367,11 +378,7 @@ def update(entry, say=print):
         say(f'4. detached; the {layout["volume"]} volume reads back as the image ({digest[:12]})')
         journal.record('flashroot updated', device=found.device, image=digest)
     except Exception as failure:
-        result['error'] = str(failure)
-        if (out / 'system.bin').exists():
-            result['error'] += f'; the system volume as it was: xs flashroot restore {out}'
-        journal.record('flashroot update FAILED', error=str(failure))
-        raise Refused(result['error']) from failure
+        raise failed('update', failure, result, out, 'saved_sha256', 'the system volume') from failure
     finally:
         if held:
             remote.tidy(shell(use['ubidetach'], '-m', found.number))
@@ -385,6 +392,8 @@ def recorded(saved, name):
     one the record names and the running kernel has the partition where it was saved from."""
     saved = Path(saved)
     directory = saved if saved.is_dir() else saved.parent
+    require((directory / 'result.json').exists(), f'{directory / name} has no record beside it (result.json): the run stopped before '
+            'its first write to the flash, or was made by an xs that wrote its record last')
     record = json.loads((directory / 'result.json').read_text())
     data = (directory / name).read_bytes()
     digest = sha256(data)
@@ -396,7 +405,7 @@ def recorded(saved, name):
     found = table[record['partition']]
     require((found.offset, found.size, found.erase) == (record['offset'], record['bytes'], record['erase']) and found.writable is not False,
             f'{found.device} is not the writable partition this was saved from')
-    require(not attached(found.number), f'UBI is attached to {found.device}: run from the recovery image, which never attaches it')
+    require(not attached(found.number), f'UBI is attached to {found.device}: start the controller, again if need be, on the recovery image, which attaches nothing')
     return record, data, digest, found
 
 
@@ -527,7 +536,7 @@ def restore_snapshot(directory, say, plan=False):
     found = device.running(located=True).get('ubi')
     require(found is not None, 'the controller shows no partition named ubi: its kernel has another table')
     require(found.writable is not False, f'the running kernel keeps {found.device} read-only')
-    require(not attached(found.number), f'UBI is attached to {found.device}: run from the recovery image, which never attaches it')
+    require(not attached(found.number), f'UBI is attached to {found.device}: start the controller, again if need be, on the recovery image, which attaches nothing')
     use = writer_tools()
     data, source = snapshot_span(directory, found, bad_now(found, use))
     digest = sha256(data)
@@ -546,11 +555,7 @@ def restore_snapshot(directory, say, plan=False):
         result['passed'] = True
         journal.record('flashroot snapshot restored', device=found.device, written=digest)
     except Exception as failure:
-        result['error'] = str(failure)
-        if 'before_sha256' in result:
-            result['error'] += f'; the partition as it was: xs flashroot restore {out}'
-        journal.record('flashroot snapshot restore FAILED', error=str(failure))
-        raise Refused(result['error']) from failure
+        raise failed('snapshot restore', failure, result, out, 'before_sha256', 'the partition') from failure
     finally:
         render.write(out / 'result.json', result)
     return digest

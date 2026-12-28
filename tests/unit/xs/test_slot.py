@@ -8,7 +8,7 @@ from conftest import WRITER_CONTRACT, G, fdt, mtd_answer, tree
 import pytest
 
 from zlktr_services import unit
-from zlktr_services.delivery import kexec, slot
+from zlktr_services.delivery import kexec, nand_io, slot
 from zlktr_services.util import store as stores
 from zlktr_services.util.hashing import sha256
 
@@ -143,6 +143,15 @@ def controller(monkeypatch, store):
 STOCK = b'\x5a' * RAW
 FIT = with_blocks(STOCK, {0: 0x11, 1: 0x22, 2: 0x33, BLOCKS - 1: 0xff})
 ECC = b'\x11' * G.erase + b'\x22' * G.erase + b'\x33' * G.erase + b'\xff' * (SIZE - 3 * G.erase)
+
+
+def test_what_was_there_is_on_the_disk_before_the_first_erase(tmp_path, controller, kept, monkeypatch):
+    path, seen = package(tmp_path / 'install', STOCK, FIT, ECC), []
+    controller(STOCK, ecc_for={sha256(FIT): ECC})
+    block = nand_io.write_block
+    monkeypatch.setattr(nand_io, 'write_block', lambda *a, **o: (seen.append(kept(next((stores.store() / 'slots').iterdir()))), block(*a, **o))[1])
+    slot.write(path, 'install', say=lambda line: None)
+    assert {p.name for p in seen[0]} == {'kernel_b-before.raw', 'manifest.json'}
 
 
 @pytest.mark.parametrize('letter', ['a', 'b'])

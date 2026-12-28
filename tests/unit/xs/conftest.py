@@ -12,6 +12,7 @@ import pytest
 
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
+from zlktr_services.util import keep
 from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
@@ -34,6 +35,7 @@ def host_of(processors, tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(keep, '_sync', lambda fd: None)      # a test's files need not outlive the power
     path = tmp_path / 'store'
     path.mkdir()
     monkeypatch.setenv('XS_STORE', str(path))
@@ -176,3 +178,24 @@ def fits(tmp_path_factory):
             made[label] = source / 'package'
         return made[label]
     return fit
+
+
+@pytest.fixture
+def kept(monkeypatch):
+    """`kept(directory)`: refused unless every file there was kept whole, on the disk with its directory's names, by now."""
+    synced, whole, names = {}, keep.whole, keep.names
+
+    def note(path, data, mode=None):
+        whole(path, data, mode)
+        synced[path] = bytes(data)
+        return path
+    listed = set()
+    monkeypatch.setattr(keep, 'whole', note)
+    monkeypatch.setattr(keep, 'names', lambda directory: (listed.add(Path(directory)), names(directory))[1])
+
+    def check(directory):
+        files = [p for p in Path(directory).rglob('*') if p.is_file()]
+        assert files and all(synced.get(p) == p.read_bytes() for p in files), (files, list(synced))
+        assert Path(directory).parent in listed, 'the directory itself could be lost'
+        return files
+    return check
