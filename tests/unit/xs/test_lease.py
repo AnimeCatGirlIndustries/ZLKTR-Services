@@ -164,7 +164,7 @@ def test_what_happened_is_in_the_journal():
     entries = journal.tail(10)
     assert [entry['verb'] for entry in entries] == ['lease taken', 'lease refused']
     assert entries[0]['resource'] == 'kernel-build' and entries[0]['pid'] == first.pid
-    assert entries[1]['held_by'][0]['pid'] == first.pid and 'token' not in entries[1]['held_by'][0]
+    assert entries[1]['reason'] == 'held' and entries[1]['held_by'][0]['pid'] == first.pid and 'token' not in entries[1]['held_by'][0]
 
 
 def test_resource_names():
@@ -587,7 +587,7 @@ def test_a_run_takes_the_places_it_opened_when_the_host_s_processors_change(tmp_
             os.close(fd)
 
 
-def test_every_refusal_in_the_journal_says_its_reason():
+def test_an_xs_verb_refused_a_lease_says_its_reason_in_the_journal():
     with lease.taken('unit', 'first'):
         other = subprocess.run([sys.executable, '-c', 'from zlktr_services import lease\n'
                                 'try:\n    lease.taken("unit", "second").__enter__()\nexcept lease.Held:\n    pass'])
@@ -607,13 +607,19 @@ def test_no_run_asks_for_a_quiet_host(words):
     assert lease.holders('emulator') == [] and journal.tail(1) == before
 
 
-@pytest.mark.parametrize('words', [(), ('--sole',)], ids=['one place', 'every place'])
-def test_a_run_starts_whatever_the_host_s_load(words):
+@pytest.mark.parametrize('words, places', [((), '1'), (('--sole',), '1 2')], ids=['one place', 'every place'])
+def test_a_run_starts_whatever_the_host_s_load_and_beside_a_build(words, places):
+    build = held('build')
     program = ('import os, sys\nfrom zlktr_services import cli\nos.getloadavg = lambda: (99.0, 99.0, 99.0)\n'
                'sys.exit(cli.main(sys.argv[1:]))')
-    ran = subprocess.run([sys.executable, '-c', program, 'lease', 'run', 'emulator', *words, '--for', 'x', '--', sys.executable, '-c', 'print("ran")'],
-                         capture_output=True, text=True, timeout=HUNG_SECONDS)
+    try:
+        ran = subprocess.run([sys.executable, '-c', program, 'lease', 'run', 'emulator', *words, '--for', 'x', '--', sys.executable, '-c', 'print("ran")'],
+                             capture_output=True, text=True, timeout=HUNG_SECONDS)
+    finally:
+        stop(build)
     assert (ran.returncode, ran.stdout) == (0, 'ran\n'), ran.stderr
+    entry = journal.tail(1)[0]
+    assert (entry['verb'], entry['resource'], entry['slot']) == ('lease taken', 'emulator', places)
 
 
 @pytest.mark.parametrize('inner', [False, True], ids=['taken', 'under a token'])
@@ -623,3 +629,10 @@ def test_a_command_s_producer_ends_with_its_reader(inner):
     under = XS + ['lease', 'run', 'build', '--for', 'x', '--']
     ran = subprocess.run((under if inner else []) + under + command, capture_output=True, text=True, timeout=HUNG_SECONDS)
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, '0\n', '')
+
+
+def test_a_command_s_file_over_its_size_limit_ends_the_writer(tmp_path):
+    """The other signal Python ignores: the writer would go on with an error instead."""
+    writer = f'ulimit -f 1; exec dd if=/dev/zero of={tmp_path / "file"} bs=4096 count=8'
+    ran = subprocess.run(XS + ['lease', 'run', 'build', '--for', 'x', '--', 'sh', '-c', writer], capture_output=True, text=True, timeout=HUNG_SECONDS)
+    assert ran.returncode == -signal.SIGXFSZ, ran.stderr

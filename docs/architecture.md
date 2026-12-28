@@ -49,8 +49,7 @@ other programs call that path directly. `uv run xs COMMAND --help` lists each co
 
 Every command ends with one of these exit statuses: 0 done; 1 refused (something `xs` does not do, or
 stopped before doing, printed as `REFUSED: why`); 2 failed; 3 the controller did not answer; 75 not
-started: a lease is held by another, a disk has too little room, or the host is not quiet
-([leases](#leases)).
+started: a lease is held by another or a disk has too little room ([leases](#leases)).
 
 ### The store and the journal
 
@@ -142,6 +141,9 @@ passed over: a load whose reading of the boot environment runs out goes on witho
 What has been seen: one kexec load ran out its 180 s (2026-11-18, the store's journal). The journal cannot show the
 rest, since most commands write no failure to it. No log the loader's cases kept from 2026-12-21 to
 2026-12-27 has one; the longest connection and login they measured on an emulated machine was 6.0 s.
+Reads can take far longer: on 2026-12-25, on the host's clock at a load of 7.5 to 8.2, a loader case's reads over
+SSH took 2 to 55 s each against under 3 s in a passing run, with the machine itself keeping time. The disk was
+suspected and not shown.
 
 `xs` cannot count these on the machine's clock: it reaches a machine only by SSH, as it does the unit, and the
 machine's clock is read over the emulator's monitor. A runner that has the monitor can bound the whole of `xs` on it.

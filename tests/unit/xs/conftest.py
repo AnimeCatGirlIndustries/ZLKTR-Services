@@ -68,7 +68,7 @@ def taken(process):
 
 def host_of(processors, tmp_path, monkeypatch):
     """A host of so many processors, whatever this one has, for this process and those it starts: the emulator's
-    places and the load limit follow it. All of them read the free bytes of every disk from the file `free`, 100 GB
+    places follow it. All of them read the free bytes of every disk from the file `free`, 100 GB
     until a test writes another figure (`disk`). Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
     do from 3.13 only."""
     directory = tmp_path / 'host'
