@@ -414,3 +414,8 @@ off the flash and said `update`; the update to `e472c9f9` saved the system volum
 same; the restore of its save put the old system back (the next update saved the same contents); a second update,
 then the release image mounted `system` read-only from the chip and ran the supervisor, which mounted `config` and
 `data` and unmounted them at the switch-off.
+A failed update on the emulator (2026-12-27, `tests/emulator/flashroot_run.py`, from recovery `5673a1b1` with root
+`8c56fed1`, `f0eb4c54` over `2521eee2`): the volume's write was cut half way and UBI held the volume as an interrupted
+update. The restore put `system` back byte for byte with `config` and `data` unchanged, on the same controller with no
+restart, and on another started on the same chip after the first was stopped at the cut. A failed install and a failed
+snapshot restore have been undone in the unit tests only.

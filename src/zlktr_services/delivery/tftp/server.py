@@ -203,7 +203,11 @@ def changes(source, settle=5.0, clock=time.monotonic):
     started, seen = fingerprint(), {'print': None, 'since': None}
 
     def idle(active):
-        now = fingerprint()
+        try:
+            now = fingerprint()
+        except FileNotFoundError:           # git takes a file away before it puts the new one there: still changing
+            seen['print'] = None
+            return False
         if now == started:
             seen['print'] = None
             return False

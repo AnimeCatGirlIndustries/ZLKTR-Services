@@ -2,6 +2,7 @@
 """The TFTP server against a client on localhost: the protocol over bytes a test gives it, then the catalog's
 selection as `xs serve` serves it."""
 import json
+from pathlib import Path
 import socket
 import struct
 import threading
@@ -308,3 +309,25 @@ def test_a_server_with_no_store_is_refused_at_its_start(monkeypatch):
     monkeypatch.delenv('XS_STORE', raising=False)
     with pytest.raises(Refused, match='XS_STORE is not set'):
         cli.serve(argparse.Namespace(address='127.0.0.1', port=0))
+
+
+def test_a_file_replaced_while_the_code_is_looked_at_is_a_change_not_the_servers_end(tmp_path, monkeypatch):
+    """git takes a file away and puts the new one there: a look between the two finds a name with no file."""
+    now, code = [0.0], tmp_path / 'code.py'
+    code.write_text('one')
+    idle = serve.changes(tmp_path, settle=5, clock=lambda: now[0])
+    stat = Path.stat
+
+    def gone(path, **options):
+        if path == code:
+            raise FileNotFoundError(2, 'No such file or directory', str(path))
+        return stat(path, **options)
+    code.write_text('the second')
+    assert not idle(0)
+    now[0] = 6.0
+    with monkeypatch.context() as during:
+        during.setattr(Path, 'stat', gone)
+        assert not idle(0)                      # not settled, whatever was seen before it
+    assert not idle(0)
+    now[0] = 11.0
+    assert idle(0)
