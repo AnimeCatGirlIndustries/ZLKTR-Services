@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The one way xs keeps a file that something later depends on: on the disk whole, or not there under its name. A save
 of what is on the controller is kept so before anything is written over it."""
-import contextlib
+import errno
 import fcntl
 import os
 from pathlib import Path
@@ -10,9 +10,12 @@ from pathlib import Path
 def _sync(fd):
     """The file's bytes on the disk itself: macOS's fsync leaves them in the drive's own memory, F_FULLFSYNC does not."""
     if hasattr(fcntl, 'F_FULLFSYNC'):
-        with contextlib.suppress(OSError):          # a filesystem without it: fsync is what there is
+        try:
             fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
             return
+        except OSError as failure:                  # a filesystem without it: fsync is what there is
+            if failure.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOTTY, errno.EINVAL):
+                raise
     os.fsync(fd)
 
 
@@ -30,6 +33,7 @@ def whole(path, data, mode=None):
     name is there too."""
     path = Path(path)
     new = path.with_name(path.name + '.new')
+    new.unlink(missing_ok=True)          # one a dead command left, perhaps read-only
     with open(new, 'wb') as file:
         file.write(data)
         file.flush()

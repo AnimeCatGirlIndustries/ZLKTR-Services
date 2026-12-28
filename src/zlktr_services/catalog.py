@@ -103,6 +103,7 @@ def _publish(stage, directory):
     if directory.exists():
         shutil.rmtree(directory)
     os.rename(stage, directory)
+    keep.names(directory.parent)
 
 
 def _image(name, entry):

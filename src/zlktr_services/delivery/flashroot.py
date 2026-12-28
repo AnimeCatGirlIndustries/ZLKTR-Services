@@ -158,11 +158,30 @@ def failed(verb, failure, result, out, key, what, **fields):
     return Refused(result['error'])
 
 
+def finish(out, result):
+    """The record as the run ended. One that cannot be written leaves the record from before the first write, and does
+    not hide why a write failed."""
+    try:
+        render.write(out / 'result.json', result)
+    except OSError:
+        if 'error' not in result:
+            raise
+
+
+def idle():
+    """Refused while a command that writes the flash runs on the controller: a connection that was lost leaves it there."""
+    running = unit.text(shell('pidof', *WRITERS) + ' || true')
+    require(not running, 'a write to the flash is still running on the controller: wait until it ends, then run this again')
+
+
 def attached(number):
     """The UBI devices the running kernel has on mtd`number`."""
     names = unit.text('ls /sys/class/ubi 2>/dev/null || true').split()
     return [name for name in names if '_' not in name and name.startswith('ubi')
             and unit.text(shell('cat', f'/sys/class/ubi/{name}/mtd_num') + ' 2>/dev/null || true') == str(number)]
+
+
+WRITERS = ('ubiformat', 'ubiattach', 'ubiupdatevol', 'flash_erase', 'nandwrite')
 
 
 def tools():
@@ -289,7 +308,7 @@ def install(entry, say=print):
         if held:
             remote.tidy(shell(use['ubidetach'], '-m', found.number))
         remote.tidy(shell('rm', '-rf', STAGE))
-        render.write(out / 'result.json', result)
+        finish(out, result)
     return result
 
 
@@ -383,7 +402,7 @@ def update(entry, say=print):
         if held:
             remote.tidy(shell(use['ubidetach'], '-m', found.number))
         remote.tidy(shell('rm', '-rf', STAGE))
-        render.write(out / 'result.json', result)
+        finish(out, result)
     return result
 
 
@@ -395,6 +414,7 @@ def recorded(saved, name):
     require((directory / 'result.json').exists(), f'{directory / name} has no record beside it (result.json): the run stopped before '
             'its first write to the flash, or was made by an xs that wrote its record last')
     record = json.loads((directory / 'result.json').read_text())
+    require((directory / name).exists(), f'{directory} holds no save: that run wrote nothing to the flash')
     data = (directory / name).read_bytes()
     digest = sha256(data)
     require(record.get('saved_sha256' if name == 'system.bin' else 'before_sha256') == digest,
@@ -405,6 +425,7 @@ def recorded(saved, name):
     found = table[record['partition']]
     require((found.offset, found.size, found.erase) == (record['offset'], record['bytes'], record['erase']) and found.writable is not False,
             f'{found.device} is not the writable partition this was saved from')
+    idle()
     require(not attached(found.number), f'UBI is attached to {found.device}: start the controller, again if need be, on the recovery image, which attaches nothing')
     return record, data, digest, found
 
@@ -536,6 +557,7 @@ def restore_snapshot(directory, say, plan=False):
     found = device.running(located=True).get('ubi')
     require(found is not None, 'the controller shows no partition named ubi: its kernel has another table')
     require(found.writable is not False, f'the running kernel keeps {found.device} read-only')
+    idle()
     require(not attached(found.number), f'UBI is attached to {found.device}: start the controller, again if need be, on the recovery image, which attaches nothing')
     use = writer_tools()
     data, source = snapshot_span(directory, found, bad_now(found, use))
@@ -557,7 +579,7 @@ def restore_snapshot(directory, say, plan=False):
     except Exception as failure:
         raise failed('snapshot restore', failure, result, out, 'before_sha256', 'the partition') from failure
     finally:
-        render.write(out / 'result.json', result)
+        finish(out, result)
     return digest
 
 

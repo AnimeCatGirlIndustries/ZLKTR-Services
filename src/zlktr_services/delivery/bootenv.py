@@ -157,9 +157,11 @@ def write(block, say=print):
         unit.run(shell('nandwrite', '-p', target, staged['env.bin']), timeout=60)
         say('4. wrote the new block')
         after = read()
-    except unit.Unreachable as failure:
+    except Exception as failure:
         journal.failed('bootenv write FAILED', error=str(failure), saved=relative(kept))
         raise Refused(f'{failure}; the environment may be erased. {back}') from failure
+    except KeyboardInterrupt as stopped:
+        raise KeyboardInterrupt(f'stopped; the environment may be erased. {back}') from stopped
     finally:
         remote.tidy(shell('rm', '-rf', STAGE))
     if after != block:

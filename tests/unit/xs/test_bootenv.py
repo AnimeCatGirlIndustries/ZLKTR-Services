@@ -130,6 +130,23 @@ def test_a_write_that_fails_once_the_erase_is_sent_names_the_block_that_was_ther
     assert bootenv.decode(bootenv.read()) == bootenv.decode(bootenv.encode(EARLIER))
 
 
+@pytest.mark.parametrize('stop, seen', [(ValueError('the env partition has 1 bad block'), Refused), (BrokenPipeError(32, 'Broken pipe'), Refused),
+                                        (KeyboardInterrupt(), KeyboardInterrupt)])
+def test_whatever_stops_a_write_after_the_erase_names_the_block_that_was_there(controller, store, monkeypatch, stop, seen):
+    made, erased = controller(EARLIER), []
+    answer = made.run
+
+    def run(command, *args, **options):
+        if erased and command.startswith('nandwrite'):
+            raise stop
+        if command.startswith('/usr/bin/flash_erase'):
+            erased.append(command)
+        return answer(command, *args, **options)
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(seen, match='Do not power the controller off.*xs bootenv write --file'):
+        bootenv.write(bootenv.encode(EARLIER | {'bootdelay': '3'}), say=lambda text: None)
+
+
 def test_what_was_there_is_on_the_disk_before_the_erase(controller, store, kept, monkeypatch):
     made, seen = controller(EARLIER), []
     answer = made.run

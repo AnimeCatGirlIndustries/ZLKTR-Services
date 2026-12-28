@@ -88,10 +88,11 @@ class Controller:
         self.limits = {}            # each command's time limit
         self.program_ffs, self.old_nandwrite, self.programmed = program_ffs, old_nandwrite, set()
         good = table['ubi'][2] - bad * ERASE if 'ubi' in table else 0
-        self.flash = laid_out(good) if layout else b'\x5a' * good
+        # each page its own content, so that one put back elsewhere shows, and every seventh erased
+        self.flash = laid_out(good) if layout else b''.join(b'\xff' * 2048 if n % 7 == 6 else struct.pack('<I', n + 1) * 512 for n in range(good // 2048))
         # a laid-out chip's volumes: their names, sizes and contents as UBI reads them
         self.sizes = [SYSTEM_LEBS * LEB, CONFIG_LEBS * LEB, DATA_LEBS * LEB] if layout else [SYSTEM, CONFIG, DATA]
-        self.contents = [ubifs(8192).ljust(self.sizes[0], b'\xff'), b'config'.ljust(self.sizes[1], b'\xff'),
+        self.contents = [(ubifs(8192) + bytes(range(1, 252)) * ((self.sizes[0] - 16384) // 251)).ljust(self.sizes[0], b'\xff'), b'config'.ljust(self.sizes[1], b'\xff'),
                          b'data'.ljust(self.sizes[2], b'\xff')] if layout else []
         if layout:
             self.volumes = ['system', 'config', 'data']
@@ -283,7 +284,8 @@ def test_a_restore_that_programs_the_erased_pages_is_refused(controller, tmp_pat
     (saved / 'before.bin').write_bytes(made.flash)
     record = json.loads((saved / 'result.json').read_text()) | {'before_sha256': sha256(made.flash)}
     (saved / 'result.json').write_text(json.dumps(record))
-    with pytest.raises(Refused, match='2 pages of /dev/mtd5 read 0xFF through ECC but are programmed'):
+    blank = sum(made.flash[at:at + 2048] == b'\xff' * 2048 for at in range(0, len(made.flash), 2048))
+    with pytest.raises(Refused, match=f'{blank} pages of /dev/mtd5 read 0xFF through ECC but are programmed'):
         flashroot.restore(saved, say=lambda line: None)
 
 
@@ -525,6 +527,76 @@ def test_what_was_there_and_its_record_are_on_the_disk_before_the_first_write(co
     monkeypatch.setattr(unit, 'run', run)
     write(volume(tmp_path / 'v'), say=lambda line: None)
     assert seen == [names]
+
+
+def failed_update(controller, tmp_path, store, monkeypatch):
+    """A stand-in whose update failed at its volume's write, and the save's directory."""
+    made = controller(layout=True)
+    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: gone_at(made, 'ubiupdatevol', command, *a, **o))
+    with pytest.raises(Refused, match='xs flashroot restore'):
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+    monkeypatch.setattr(unit, 'run', made.run)
+    return made, next((store / 'flashroot').iterdir())
+
+
+def gone_at(made, tool, command, *args, **options):
+    if f'/{tool} /' in command:
+        raise unit.Unreachable('the controller did not answer within 600 s')
+    return Controller.run(made, command, *args, **options)
+
+
+@pytest.mark.parametrize('answer, why', [('pidof', 'still running on the controller'), ('ls /sys/class/ubi', 'UBI is attached')])
+def test_a_restore_waits_for_a_write_left_running_and_for_no_attached_partition(controller, tmp_path, store, monkeypatch, answer, why):
+    made, saved = failed_update(controller, tmp_path, store, monkeypatch)
+    before = list(made.contents)
+    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: b'ubi0' if command.startswith(answer) else made.run(command, *a, **o))
+    with pytest.raises(Refused, match=why):
+        flashroot.restore(saved, say=lambda line: None)
+    assert made.contents == before
+
+
+def test_a_volume_restore_that_leaves_anything_after_the_save_is_refused(controller, tmp_path, store, monkeypatch):
+    made, saved = failed_update(controller, tmp_path, store, monkeypatch)
+
+    def run(command, *args, **options):
+        answer = made.run(command, *args, **options)
+        if '/ubiupdatevol /' in command:
+            made.contents[0] = made.contents[0][:-1] + b'\x00'
+        return answer
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(Refused, match='does NOT read back whole'):
+        flashroot.restore(saved, say=lambda line: None)
+
+
+def test_a_partition_restore_whose_bytes_come_back_otherwise_is_refused(controller, tmp_path, store, monkeypatch):
+    made = controller()
+    flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
+
+    def run(command, *args, **options):
+        answer = made.run(command, *args, **options)
+        if '/nandwrite ' in command and command.endswith(' -'):
+            made.flash = made.flash[ERASE:] + made.flash[:ERASE]
+        return answer
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(Refused, match='read'):
+        flashroot.restore(next((store / 'flashroot').iterdir()), say=lambda line: None)
+
+
+def test_a_disk_full_at_the_last_record_does_not_hide_the_failure_or_the_save(controller, tmp_path, store, monkeypatch):
+    made = controller(layout=True, corrupt=True)
+    before, write, count = made.contents[0], flashroot.render.write, [0]
+
+    def full(path, data):
+        count[0] += 1
+        if count[0] > 1:
+            raise OSError(28, 'No space left on device')
+        write(path, data)
+    monkeypatch.setattr(flashroot.render, 'write', full)
+    with pytest.raises(Refused, match='does NOT read back.*xs flashroot restore'):
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+    made.corrupt = False
+    flashroot.restore(next((store / 'flashroot').iterdir()), say=lambda line: None)
+    assert made.contents[0] == before
 
 
 def killed(work):

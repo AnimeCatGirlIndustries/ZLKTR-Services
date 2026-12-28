@@ -8,6 +8,7 @@ import json
 import os
 import time
 
+from zlktr_services.util.errors import Refused
 from zlktr_services.util.store import store, who
 
 NAME = 'journal.jsonl'
@@ -27,7 +28,7 @@ def record(verb, **fields):
 
 def failed(verb, **fields):
     """The entry for something that failed. A journal that cannot be written is passed over: what is said is the failure."""
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, Refused):
         record(verb, **fields)
 
 
