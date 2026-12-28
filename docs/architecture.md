@@ -107,32 +107,42 @@ with room enough. It also puts files in the controller's RAM and checks each one
 
 #### Time limits
 
-Every limit here is on this computer's clock and is sized for the controller itself. An emulated machine
-keeps its own clock and can run at a fraction of the host's pace, so on one a limit can run out while nothing is wrong
-(the umbrella's development guide, "Emulator time", row 12). A command that runs out ends `xs` with "the controller did not
-answer within N s"; it is not tried again, and what it started on the controller may still be running there.
+What `xs` allows the controller over SSH. Every limit is on this computer's clock and is sized for the
+controller itself. An emulated machine keeps its own clock and can run at a fraction of the host's pace, so on
+one a limit can run out while nothing is wrong (the umbrella's development guide, "Emulator time", row 12).
 
 | What | Limit | Where |
 |---|---|---|
 | Making a connection | 8 s | `unit.py`, `OPTIONS` |
-| The shared connection with no answer to its keep-alive | 6 s (3 of 2 s), then it is dropped and the command on it fails | `unit.py`, `SHARED` |
-| A command with no limit of its own: reading state, hashing a staged file, removing one | 30 s | `unit.run` |
+| `xs`'s own shared connection with no answer | about 8 s: three checks 2 s apart, given up at the next | `unit.py`, `SHARED` |
 | Putting a file in RAM | 60 s, and a second for each 100,000 bytes | `remote.py`, `stage` |
-| The deck program started again | 20 s | `program.py`, `START_SECONDS` |
-| The controller back after a kexec load | 180 s, each try 10 s | `kexec.py`, `START_SECONDS` |
+| The deck program started again | 20 s, looked at each second | `program.py`, `START_SECONDS` |
+| The controller back after a kexec load | 180 s, tried every 3 s, each try 10 s | `kexec.py`, `START_SECONDS` |
 | Reading the device tree; loading the kernel for kexec | 60 s | `device.py`, `kexec.py` |
 | A dump of a loader or kernel partition | 120 s raw, 180 s corrected | `nand_io.py` |
 | The writer, for one erase block; waiting for one left running | 120 s; 120 s and 30 more | `nand_io.py`, `WRITER_SECONDS` |
 | The boot environment: read; erase; write | 120 s; 60 s; 60 s | `bootenv.py` |
-| The flash root: dump, format or write the partition | 1,800 s | `flashroot.py` |
+| The flash root: dump, erase, format or write the partition | 1,800 s | `flashroot.py` |
 | The flash root: a volume written; read or hashed whole | 600 s; 900 s | `flashroot.py`, `VOLUME_READ_SECONDS` |
-| The flash root: attach; detach; make a volume | 300 s; 120 s; 60 s | `flashroot.py` |
+| The flash root: attach; make a volume; detach at the end | 300 s; 60 s; 120 s | `flashroot.py` |
+| Every other command, the detach after a failure among them | 30 s | `unit.run` |
 
-The store's journal holds no run that ended on one of them (read 2026-12-27; a runner's own results are not in it). The tightest on an
-emulated machine are the keep-alive's 6 s,
-the connection's 8 s and the program's 20 s. `xs` cannot count them on the machine's clock: it reaches a machine only by SSH,
-as it does the unit, and the machine's clock is read over the emulator's monitor. A runner that has the monitor
-bounds the whole of `xs` on that clock.
+`XS_UNIT_SSH` replaces the whole SSH command line, so the first two apply under it only if it names them. The
+emulator runs in `tests/emulator` name the first and not the second. The tightest on an emulated machine are
+then the connection's 8 s, a kexec try's 10 s and the program's 20 s.
+
+When a command runs out, `xs` stops with "the controller did not answer within N s" and does not try it again; what it
+started on the controller may still be running there. The exit status is 3, but 1 from `flashroot update` and from a
+restore of the whole partition, which say what state the flash is in. A connection that is lost says "on the controller, ...
+failed". The kexec wait and the program's start have their own messages (exit 3 and exit 1). One is
+passed over: a load whose reading of the boot environment runs out goes on without the Ethernet address.
+
+What has been seen: one kexec load ran out its 180 s (2026-11-18, the store's journal). The journal cannot show the
+rest, since most commands write no failure to it. No log the loader's cases kept from 2026-12-21 to
+2026-12-27 has one; the longest connection and login they measured on an emulated machine was 6.0 s.
+
+`xs` cannot count these on the machine's clock: it reaches a machine only by SSH, as it does the unit, and the
+machine's clock is read over the emulator's monitor. A runner that has the monitor can bound the whole of `xs` on it.
 
 ## Leases
 
