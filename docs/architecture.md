@@ -170,22 +170,20 @@ in this project takes it.
 - The emulator has a place for each of half the host's processors, rounded up (four on eight processors), so
   that many emulated controllers can run at once; each run takes a free place. The figure is for machines on
   the counted clock, which take one host thread each; its measurement is beside the rule in `lease.py`. A
-  machine on the host's clock takes four threads, so it takes every place: `--sole`, or `--timed` when its
-  cases assert a time.
+  machine on the host's clock takes four threads, so it takes every place: `--sole`.
   Machines in every place beside a full build cost time: each took about twice as long, and no result changed
   in the one sample taken. So the
-  ten minutes the umbrella allows a targeted check are judged on a host with no full build beside it. The
-  load average they leave can also refuse a `--timed` run that follows them, until it has fallen.
+  ten minutes the umbrella allows a targeted check are judged on a host with no full build beside it. No run
+  is refused for the host's load, and none waits for it.
 - Every `xs` on a host has to count the same places, so do not set `PYTHON_CPU_COUNT`, which Python takes
   for the processors. An `xs` from before this rule counts two, and nothing in the store tells it otherwise.
   Until every checkout has the rule:
-  - its `--sole` and `--timed` hold places 1 and 2 only and are not alone when a newer `xs` has given out a
-    third; only the load limit or a build that is not paused may still stop its timed run;
+  - its `--sole` holds places 1 and 2 only and is not alone when a newer `xs` has given out a third;
   - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: a
     newer run may have taken the place since, and a later run would then be given the same place;
   - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;
   - on a host of one or two processors, which has one place, it can start a second machine, and a newer
-    `--sole` or `--timed` is not alone beside that one.
+    `--sole` is not alone beside that one.
 - A run of the emulator, `build` or `kernel-build` is not started on a disk with too little room, so that a
   full disk stops a start and not a run. What each needs is `ROOM` in `lease.py` (5 GB for a machine, 8 GB for
   a build), with what the figures come from. The disks are those with `TMPDIR`, `/tmp`, the store and the
@@ -194,43 +192,18 @@ in this project takes it.
   disk, what it has free and what is needed. Waiting does not make room: a caller that repeats a run on 75
   stops at that line. `unit` is never asked, nor is a command under a lease its caller holds. A disk that
   cannot be read is passed over, and said when `run` is called. What the check does not see: a disk that fills after the start,
-  a timed run's wait for a quiet host included, and work started without a lease. `status` does not ask it.
-- A timed run, one whose cases assert a time, takes the emulator with `--timed`. That is `--sole`, and then,
-  holding every place, it starts only on a quiet host. First, no build that is not paused holds `build`, the
-  wide builds' lease that the umbrella's `tools/wide` takes. A timed case failed beside a build capped at two
-  jobs and passed alone (2026-12-25), so a job cap is not asked about: the build's holder watches the
-  emulator's lease, stops its command while any holder there has `timed`, and then says so with
-  `xs lease note build paused=1`. Before it resumes it takes the key out with `paused=` and then looks at the
-  emulator's lease once more: a timed run that started on the note it has just removed is still there. Any value means
-  paused. Services cannot see whether the command really stopped; and a `paused` whose process is gone is not
-  believed, since nothing is left to keep the build stopped. Every holder of `build` has to do this, or each
-  timed run beside it is refused. Second, the host's 1-minute load is under the limit: a figure for each
-  processor (`LOAD_PER_PROCESSOR` in `lease.py`, 1.0, a first figure from one workstation and not a measured
-  threshold) times the host's processors. How busy the disks are is not read: no figure for it is both cheap
-  and the same on macOS and Linux.
-  It waits `TIMED_WAIT_SECONDS` (120) at most, shown by `status` as waiting for a quiet host, then gives the
-  emulator back and exits 75 with nothing run. The cost is the emulator held idle for up to that wait;
-  waiting before taking it would let another machine start in between. Without `--timed` the load is never
-  read. Under a holder's token a timed command goes through only when that holder is itself timed; inside
-  any other lease it would be neither alone nor asked the load, and it is refused (exit 2).
+  and work started without a lease. `status` does not ask it.
 - Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`
-  entry say why: `reason` is `held` (with `held_by` and `waiting`), `disk` (with `free` and
-  `needed`, in bytes), `load` (with `load` and `limit`) or `build` (with `held_by`). A refusal for the
-  disk is 75 even where that disk is so full that neither its entry nor its line can be written. A timed run that starts has the reading it started on as `load` in its
-  `lease taken` entry. A load that cannot be read ends the run as a failure (exit 2), nothing run.
-  The gate cannot see load that arrives after the start.
+  entry say why: `reason` is `held` (with `held_by` and `waiting`) or `disk` (with `free` and
+  `needed`, in bytes). A refusal for the disk is 75 even where that disk is so full that neither its entry
+  nor its line can be written. Older entries can also have the reasons `load` and `build`, and a `load` in
+  `lease taken`: from an option that waited for a quiet host, taken out on 2026-12-28.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
   further commands under the same lease.
 - `xs lease note RESOURCE KEY=VALUE...` changes the notes of the lease the command runs under, the ones
   `status` shows with the holder; `KEY=` takes a key out. Only a command carrying that lease's token does
   it (exit 2 otherwise), and a hold gives its caller none. Note changes are made one at a time, and a note
   holds 65536 bytes at most. The journal has a `lease note` entry.
-- `xs lease load --json` prints the load a timed run would read now and the limit it starts under, as
-  `{"load": x, "limit": y, "processors": n, "wait": s}`; `wait` is the longest a timed run holds the emulator
-  before it starts or gives it back (`TIMED_WAIT_SECONDS`). It takes no lease, reads no store and exits 0,
-  or 2 with nothing on standard output when the load cannot be read. A
-  runner writes the load into its result at a run's start and end and adds `wait` to how long it waits for
-  a machine, so the limit and the bound are stated only here.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
   its holder or `free`, then who waits. With a resource named its exit status is 0 when a run now would be
   given a place and 75 when it would be refused one: every place held, or anyone waiting, since a waiter is ahead

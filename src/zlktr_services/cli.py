@@ -23,19 +23,17 @@
     xs kernel plan|install|restore a|b PACKAGE                   one kernel slot, from the recovery image
     xs flashroot plan|install|update VOLUME | restore SAVED [--plan]   the root on the controller's own flash
 
-    xs lease run RESOURCE --for WHAT [--wait SECONDS] [--sole|--timed] [--note KEY=VALUE]... -- COMMAND...
-    xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS] [--sole|--timed]
+    xs lease run RESOURCE --for WHAT [--wait SECONDS] [--sole] [--note KEY=VALUE]... -- COMMAND...
+    xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS] [--sole]
     xs lease release RESOURCE
     xs lease note RESOURCE KEY=VALUE...      under `lease run`: change the holder's notes; KEY= takes one out
     xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
-    xs lease load [--json]                   the host's 1-minute load, the limit a timed run starts under, its longest wait
 
 Another program calls the installed script, `.venv/bin/xs` of this checkout, with no `uv run` in front:
 `uv run` stays as a parent of what it starts, and `lease run` must be the command it becomes.
 """
 import argparse
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -62,12 +60,11 @@ def lease_run(args):
         notes[key] = value
     if not args.command:
         raise SystemExit('lease run: a command follows --')
-    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole,
-              timed=args.timed)
+    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole)
 
 
 def lease_hold(args):
-    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole, timed=args.timed)
+    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole)
     print(f'{args.resource} held: {lease.describe(note)}')
     return 0
 
@@ -114,21 +111,6 @@ def lease_status(args):
             lines, free = lease.report(name)
             print('\n'.join(lines))
     return 0 if free or not args.resource else lease.HELD
-
-
-def lease_load(args):
-    """The host's load as a timed run reads it, and the limit it starts under: for a runner's result, so no
-    runner restates the limit. Takes no lease and reads no store."""
-    count = lease.processors()
-    reading = {'load': lease.load(), 'limit': lease.limit(count), 'processors': count, 'wait': lease.TIMED_WAIT_SECONDS}
-    if not math.isfinite(reading['load']):
-        raise ValueError(f"the host's load reads as {reading['load']}: not a number to compare")
-    if args.json:
-        print(render.document(reading), end='')
-    else:
-        print(f"load {reading['load']:.2f}, a timed run starts under {reading['limit']:.2f} ({reading['processors']} processors) "
-              f"and waits {reading['wait']:g} s at most for it")
-    return 0
 
 
 def image_add(args):
@@ -507,14 +489,13 @@ def parser():
 
     verbs = groups.add_parser('lease', help='one holder at a time for an exclusive resource').add_subparsers(dest='verb', required=True)
 
-    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when nothing was run: it is held, a disk has too little room, or for --timed the host is not quiet')
+    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when nothing was run: it is held, or a disk has too little room')
     run.add_argument('resource')
     run.add_argument('--for', dest='purpose', required=True, help='what the resource is wanted for')
     run.add_argument('--wait', type=float, default=0, metavar='SECONDS', help='ask for this long before giving up')
     run.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='shown with the holder, e.g. its run directory')
     run.add_argument('--until', type=float, help=argparse.SUPPRESS)
     run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
-    run.add_argument('--timed', action='store_true', help='the emulator for a run that asserts a time: alone, and only once the host is quiet')
     run.set_defaults(action=lease_run)
 
     hold = verbs.add_parser('hold', help='hold the lease across commands, for at most N minutes')
@@ -523,7 +504,6 @@ def parser():
     hold.add_argument('--minutes', type=float, required=True)
     hold.add_argument('--wait', type=float, default=0, metavar='SECONDS')
     hold.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
-    hold.add_argument('--timed', action='store_true', help='as for run')
     hold.set_defaults(action=lease_hold)
 
     note = verbs.add_parser('note', help="change the notes of the lease this command runs under: what status shows with its holder")
@@ -540,15 +520,12 @@ def parser():
     status.add_argument('--json', action='store_true')
     status.set_defaults(action=lease_status)
 
-    loaded = verbs.add_parser('load', help="the host's 1-minute load and the limit a timed run starts under")
-    loaded.add_argument('--json', action='store_true')
-    loaded.set_defaults(action=lease_load)
     return top
 
 
 # What every verb exits with: 0 done; 1 refused (nothing changed, or stopped before changing anything, its text says
 # why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 nothing was run: a lease
-# another holds, or from `lease run` a disk with too little room or, for a timed run, a host that is not quiet.
+# another holds, or from `lease run` a disk with too little room.
 EXIT = {'refused': 1, 'failed': 2, 'unreachable': 3, 'held': lease.HELD}
 
 

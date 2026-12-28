@@ -585,3 +585,41 @@ def test_a_run_takes_the_places_it_opened_when_the_host_s_processors_change(tmp_
     finally:
         for _slot, fd in files:
             os.close(fd)
+
+
+def test_every_refusal_in_the_journal_says_its_reason():
+    with lease.taken('unit', 'first'):
+        other = subprocess.run([sys.executable, '-c', 'from zlktr_services import lease\n'
+                                'try:\n    lease.taken("unit", "second").__enter__()\nexcept lease.Held:\n    pass'])
+        assert other.returncode == 0
+    assert [(entry['verb'], entry.get('reason')) for entry in journal.tail(2)] == [('lease taken', None), ('lease refused', 'held')]
+
+
+@pytest.mark.parametrize('words', [
+    ('run', 'emulator', '--timed', '--for', 'x', '--', sys.executable, '-c', 'print("ran")'),
+    ('hold', 'emulator', '--timed', '--for', 'x', '--minutes', '1'),
+    ('load',), ('load', '--json')], ids=' '.join)
+def test_no_run_asks_for_a_quiet_host(words):
+    """A usage error, never the 75 of a busy host, so nobody's loop asks again: nothing is run, held or recorded."""
+    before = journal.tail(1)
+    refused = subprocess.run(XS + ['lease', *words], capture_output=True, text=True, timeout=HUNG_SECONDS)
+    assert refused.returncode == 2 and refused.stdout == '' and 'usage: xs' in refused.stderr
+    assert lease.holders('emulator') == [] and journal.tail(1) == before
+
+
+@pytest.mark.parametrize('words', [(), ('--sole',)], ids=['one place', 'every place'])
+def test_a_run_starts_whatever_the_host_s_load(words):
+    program = ('import os, sys\nfrom zlktr_services import cli\nos.getloadavg = lambda: (99.0, 99.0, 99.0)\n'
+               'sys.exit(cli.main(sys.argv[1:]))')
+    ran = subprocess.run([sys.executable, '-c', program, 'lease', 'run', 'emulator', *words, '--for', 'x', '--', sys.executable, '-c', 'print("ran")'],
+                         capture_output=True, text=True, timeout=HUNG_SECONDS)
+    assert (ran.returncode, ran.stdout) == (0, 'ran\n'), ran.stderr
+
+
+@pytest.mark.parametrize('inner', [False, True], ids=['taken', 'under a token'])
+def test_a_command_s_producer_ends_with_its_reader(inner):
+    """Python ignores a broken pipe, and an ignored signal outlives the exec: the command would write on."""
+    command = ['sh', '-c', '(n=0; while [ $n -lt 200000 ]; do echo $n; n=$((n+1)); done; echo wrote on >&2) | head -1']
+    under = XS + ['lease', 'run', 'build', '--for', 'x', '--']
+    ran = subprocess.run((under if inner else []) + under + command, capture_output=True, text=True, timeout=HUNG_SECONDS)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, '0\n', '')

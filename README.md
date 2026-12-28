@@ -65,9 +65,7 @@ published builds or emulator. Use full NAND geometry for writer and layout quali
 **Writing an incorrect image can brick the controller.** Preserve the stock flash and
 verify a restore path before deployment. Most NAND writes require a recovery image.
 See [network setup](docs/network.md) and [leases](AGENTS.md#leases-and-live-installations).
-A run that asserts a time takes the emulator with `xs lease run emulator --timed`: alone, and only on a
-quiet host. The load limit, the wait, the wide builds' `build` lease and what exit 75 means are in
-[the lease section](docs/architecture.md#leases).
+What exit 75 means is in [the lease section](docs/architecture.md#leases).
 
 Call `.venv/bin/xs` directly from other programs. The store and the build store are named
 once for the machine, not per checkout, and `xs` finds them itself. See
@@ -79,8 +77,9 @@ change to the format of the store, of a lease note or of a journal entry stays r
 checkouts, or it lands in every checkout at once. Services agrees to the umbrella's
 [Kernel work in a worktree](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#kernel-work-in-a-worktree):
 a checkout whose environment is not synced is refused by the tools that use it, which name
-`uv sync --locked`, and Services' part of its rows on timed runs, the `build` lease and the emulator
-taken alone is in the [lease section](docs/architecture.md#leases).
+`uv sync --locked`, and Services' part
+of its rows on the `build` lease and the emulator's places is in the
+[lease section](docs/architecture.md#leases).
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or
 settings (`build/`, `unit/`), nor any address, serial number or Ethernet address of a controller or a network.
