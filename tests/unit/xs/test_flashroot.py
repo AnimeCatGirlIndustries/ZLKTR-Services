@@ -84,6 +84,7 @@ class Controller:
         self.table, self.writable, self.attached, self.bad, self.corrupt = table, writable, attached, bad, corrupt
         self.recovery, self.tools, self.unsteady, self.dumps, self.meddle = recovery, set(tools), unsteady, 0, meddle
         self.files, self.commands, self.volumes, self.up = {}, [], [], False
+        self.limits = {}            # each command's time limit
         self.program_ffs, self.old_nandwrite, self.programmed = program_ffs, old_nandwrite, set()
         good = table['ubi'][2] - bad * ERASE if 'ubi' in table else 0
         self.flash = laid_out(good) if layout else b'\x5a' * good
@@ -99,6 +100,7 @@ class Controller:
 
     def run(self, command, data=None, timeout=30, check=True, **_):
         self.commands.append(command)
+        self.limits[command] = timeout
         words = command.split()
         if command.startswith('cat /proc/mtd'):
             return mtd_answer(self.table, flags='0x400' if self.writable else '0x0', bad=str(self.bad))
@@ -237,6 +239,14 @@ def test_install_saves_first_then_lays_out_and_reads_back(controller, tmp_path, 
     saved = next((store / 'flashroot').iterdir())
     assert (saved / 'before.bin').stat().st_size == TABLE['ubi'][2] - 2 * ERASE
     assert json.loads((saved / 'result.json').read_text())['passed']
+
+
+def test_every_read_of_a_whole_volume_has_the_same_time(controller, tmp_path, store):
+    for entry, write, options in (('new', flashroot.install, {}), ('laid-out', flashroot.update, {'layout': True})):
+        c = controller(**options)
+        write(volume(tmp_path / entry), say=lambda line: None)
+        reads = {command: limit for command, limit in c.limits.items() if command.startswith(('head -c', 'sha256sum /dev/ubi0_', 'cat /dev/ubi0_'))}
+        assert reads and set(reads.values()) == {flashroot.VOLUME_READ_SECONDS}, reads
 
 
 def test_a_read_back_that_differs_stops_and_names_the_way_back(controller, tmp_path, store):

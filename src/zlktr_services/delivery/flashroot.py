@@ -41,6 +41,7 @@ from zlktr_services.util.render import shell
 from zlktr_services.util.store import relative, run_directory
 
 KIND = 'system-volume'
+VOLUME_READ_SECONDS = 900     # a whole volume read or hashed on the controller
 STAGE = '/tmp/xs-flashroot'
 # The UBIFS image: its first node is the superblock (fs/ubifs/ubifs-media.h)
 UBIFS_MAGIC, UBIFS_SB_NODE = 0x06101831, 6
@@ -261,7 +262,8 @@ def install(entry, say=print):
         sizes = [int(unit.text(shell('cat', f'/sys/class/ubi/ubi0_{i}/data_bytes'))) for i in range(len(volumes))]
         for (name, size), have in zip(volumes, sizes, strict=True):
             require(not size or have >= size, f'the {name} volume is {have} bytes, less than {size}')
-        back = unit.text(shell('head', '-c', len(data), f'/dev/ubi0_{index}') + ' | sha256sum').split()[0]
+        back = unit.text(shell('head', '-c', len(data), f'/dev/ubi0_{index}') + ' | sha256sum',
+                         timeout=VOLUME_READ_SECONDS).split()[0]
         require(back == digest, 'the system volume does NOT read back as the image: the partition is laid out but its root is wrong; '
                 f'write the image again, or put the partition back: xs flashroot restore {out}')
         result['volume_bytes'] = {name: have for (name, _), have in zip(volumes, sizes, strict=True)}
@@ -281,7 +283,7 @@ def install(entry, say=print):
 
 def volume_hash(node):
     """A UBI volume's whole contents' sha256, read on the controller."""
-    return unit.text(shell('sha256sum', node), timeout=900).split()[0]
+    return unit.text(shell('sha256sum', node), timeout=VOLUME_READ_SECONDS).split()[0]
 
 
 def attach(found, use, volumes, sizes=None):
@@ -312,7 +314,7 @@ def rewrite(found, use, volumes, index, image, length, digest, say, save=None):
         record['saved_sha256'] = save_volume(save, node, say)
     unit.run(shell(use['ubiupdatevol'], node, image), timeout=600)
     say(f'   wrote the {volumes[index][0]} volume by volume update')
-    back = unit.text(shell('head', '-c', length, node) + ' | sha256sum', timeout=900).split()[0]
+    back = unit.text(shell('head', '-c', length, node) + ' | sha256sum', timeout=VOLUME_READ_SECONDS).split()[0]
     require(back == digest, f'the {volumes[index][0]} volume does NOT read back as written')
     after = {name: volume_hash(f'/dev/ubi0_{i}') for i, name in others}
     require(after == record['kept'], f'{", ".join(n for n in after if after[n] != record["kept"][n])} changed while only '
@@ -326,7 +328,7 @@ def save_volume(path, node, say):
     sha256."""
     reads = []
     for _ in range(2):
-        data = unit.run(shell('cat', node), timeout=900)
+        data = unit.run(shell('cat', node), timeout=VOLUME_READ_SECONDS)
         reads.append(sha256(data))
     require(reads[0] == reads[1], f'two reads of {node} differ ({reads[0][:12]}, {reads[1][:12]}): nothing is written '
             'to a volume whose contents cannot be read the same twice')
