@@ -167,3 +167,11 @@ def test_a_refusal_whose_line_cannot_be_written_is_still_75(disk, tmp_path, erro
     refused = subprocess.run(['sh', '-c', f'ulimit -f 0; exec "$@" {error}', str(tmp_path / 'error'), *XS, 'lease', 'run', 'emulator',
                               '--for', 'a test', '--', *SAY], stdout=subprocess.PIPE, text=True)
     assert (refused.returncode, refused.stdout) == (lease.HELD, '')
+
+
+@pytest.mark.parametrize('error', ['2>"$0"', '2>&-'])
+def test_a_refused_hold_whose_line_cannot_be_written_is_still_75(disk, tmp_path, error):
+    disk(0)
+    refused = subprocess.run(['sh', '-c', f'ulimit -f 0; exec "$@" {error}', str(tmp_path / 'error'), *XS, 'lease', 'hold', 'emulator',
+                              '--for', 'a test', '--minutes', '1'], stdout=subprocess.PIPE, text=True)
+    assert (refused.returncode, refused.stdout) == (lease.HELD, '')

@@ -119,10 +119,10 @@ def short(resource, directories, say=None):
 
 def _tell(text):
     """One line on standard error, past Python's buffer: a line that cannot be written, its file on a full disk, is
-    lost and does not change the exit status, as one left in the buffer would."""
+    lost and does not change the exit status, as one left in the buffer would. What is not text is escaped."""
     with suppress(OSError):
         if sys.stderr is not None:
-            os.write(sys.stderr.fileno(), (text + '\n').encode())
+            os.write(sys.stderr.fileno(), (text + '\n').encode(errors='backslashreplace'))
 
 
 def _refuse_short(resource, purpose, say, found):
@@ -588,7 +588,7 @@ def hold(resource, purpose, minutes, wait=0, sole=False, timed=False):
             if note.get('pid') == child.pid and 'starting' not in note:
                 return note
         if child.poll() is not None:
-            sys.stderr.write(child.stderr.read().decode())
+            _tell(child.stderr.read().decode().rstrip('\n'))
             sys.exit(child.returncode or 1)
         time.sleep(0.05)
 

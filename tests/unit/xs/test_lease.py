@@ -62,6 +62,17 @@ def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
         stop(first)
 
 
+@pytest.mark.parametrize('wait', [[], ['--wait', '0.2']])
+def test_a_holder_whose_purpose_is_not_text_is_still_named_and_the_refusal_is_75(wait):
+    first = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', b'caf\xe9', '--'] + SLEEP)
+    try:
+        until(lambda: lease.holder('kernel-build'))
+        refused = xs('lease', 'run', 'kernel-build', '--for', 'another', *wait, '--', *PRINT_PID)
+        assert refused.returncode == lease.HELD and 'kernel-build is held: unnamed, for caf\\udce9' in refused.stderr
+    finally:
+        stop(first)
+
+
 def test_a_lease_ends_with_its_process_however_it_dies():
     first = held('kernel-build')
     os.kill(first.pid, signal.SIGKILL)
