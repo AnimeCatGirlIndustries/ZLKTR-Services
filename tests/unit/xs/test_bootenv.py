@@ -109,6 +109,27 @@ def test_a_read_back_that_differs_stops_with_the_saved_block_named(controller):
     assert 'xs bootenv write --file' in str(stopped.value)
 
 
+@pytest.mark.parametrize('at', ['/usr/bin/flash_erase', 'nandwrite', 'nanddump'])
+def test_a_write_that_fails_once_the_erase_is_sent_names_the_block_that_was_there(controller, store, monkeypatch, at):
+    made, erased = controller(EARLIER), []
+    answer = made.run
+
+    def run(command, *args, **options):
+        if command.startswith('/usr/bin/flash_erase'):
+            erased.append(command)
+        if erased and command.startswith(at):
+            raise unit.Unreachable('the controller did not answer within 60 s')
+        return answer(command, *args, **options)
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(Refused, match='within 60 s.*xs bootenv write --file') as failed:
+        bootenv.write(bootenv.encode(EARLIER | {'bootdelay': '3'}), say=lambda text: None)
+    kept = str(failed.value).rsplit(' ', 1)[-1]
+    monkeypatch.setattr(unit, 'run', answer)
+    with open(kept, 'rb') as saved:
+        bootenv.write(saved.read(), say=lambda text: None)
+    assert bootenv.decode(bootenv.read()) == bootenv.decode(bootenv.encode(EARLIER))
+
+
 def test_what_was_there_is_on_the_disk_before_the_erase(controller, store, kept, monkeypatch):
     made, seen = controller(EARLIER), []
     answer = made.run

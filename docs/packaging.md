@@ -274,6 +274,7 @@ Writing, arming and restart are separate unit-leased operations.
 | Catalog/selection, TFTP | `catalog.py`, `delivery/tftp/server.py` |
 | What the controller is and runs, its RAM scratch, staging checked by hash | `delivery/remote.py` |
 | Read-only load plan, kexec, the hand-over through the supervisor's restart | `delivery/kexec.py` |
+| A failed flash root update and its restore on emulated machines it starts | `tests/emulator/flashroot_run.py` |
 | FIT and utility-to-recovery kexec on an emulated machine it starts | `tests/emulator/kexec_run.py`, `tests/emulator/load.py` |
 | nand-boot package admission, against its loader contract | `image/bootloader.py`, `image/loader.py` |
 | Capture; loader copy plan and step writer, arming and restart | `delivery/bootloader.py` |
@@ -360,7 +361,11 @@ utility and release images attach it and the deck mounts `config` and `data`; no
 partition is not blank (stock's settings, program and display data, two of them UBI), and an attach alone would take
 stock's volume for its own, so the install starts by formatting the whole partition with `ubiformat`, which keeps the
 erase counters it can read. Before that it saves the partition's good blocks through ECC (`nanddump --bb=skipbad`),
-read twice and refused unless both reads are the same, under `store/flashroot/<stamp>/before.bin`, with the record of where they came from in `result.json`, which is on disk before the first write, an update's too, so a write that fails or loses the controller leaves a save that restores. The way back
+read twice and refused unless both reads are the same, under `store/flashroot/<stamp>/before.bin`, with the record of where they came from in `result.json`. Every save `xs`
+makes before a write to the NAND, and the record that names it, is on the disk whole before the first write
+(`util/keep.py`), so a write that fails, a controller that is gone or a computer that loses its power leaves a save
+that restores. After a failure the restore runs on the same controller; if it says UBI is attached, or the
+controller no longer answers, start it on the recovery image again first. The way back
 takes only such a recorded save: the file must be the one the record names, and the running kernel must have the
 partition where it was saved from, with the same bad blocks; it writes the save back with `nandwrite`, which skips the
 same bad blocks, streamed over SSH (at 230 MiB it does not fit the controller's RAM). It leaves every page of all

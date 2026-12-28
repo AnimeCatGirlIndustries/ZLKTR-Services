@@ -125,7 +125,7 @@ one a limit can run out while nothing is wrong (the umbrella's development guide
 | The flash root: dump, erase, format or write the partition | 1,800 s | `flashroot.py` |
 | The flash root: a volume written; read or hashed whole | 600 s; 900 s | `flashroot.py`, `VOLUME_READ_SECONDS` |
 | The flash root: attach; make a volume; detach at the end | 300 s; 60 s; 120 s | `flashroot.py` |
-| Every other command, the detach after a failure among them | 30 s | `unit.run` |
+| Every other command but `xs unit`'s own, which has none; the detach after a failure among them | 30 s | `unit.run` |
 
 `XS_UNIT_SSH` replaces the whole SSH command line, so the first two apply under it only if it names them. The
 emulator runs in `tests/emulator` name the first and not the second. The tightest on an emulated machine are
@@ -133,9 +133,9 @@ then the connection's 8 s, a kexec try's 10 s and the program's 20 s.
 
 When a command runs out, `xs` stops with "the controller did not answer within N s" and does not try it again; what it
 started on the controller may still be running there. What clears up after a write is tried and its own failure
-passed over, so the message is why the write failed. The exit status is 3, but 1 from `flashroot update` and from a
-restore of the whole partition, which say what state the flash is in. A connection that is lost says "on the controller, ...
-failed". The kexec wait and the program's start have their own messages (exit 3 and exit 1). One is
+passed over, so the message is why the write failed. The exit status is 3, but 1 from `bootenv write`, `flashroot install`, `flashroot
+update` and the restore of a whole-NAND snapshot, which name the command that puts their save back. A connection that is
+lost says "on the controller, ... failed". The kexec wait and the program's start have their own messages (exit 3 and exit 1). One is
 passed over: a load whose reading of the boot environment runs out goes on without the Ethernet address.
 
 What has been seen: one kexec load ran out its 180 s (2026-11-18, the store's journal). The journal cannot show the
@@ -406,6 +406,9 @@ cases and keeps failed cases for one run. Use `--durations=10` to identify slow 
 - `bootloader.py` and `slot.py` run in the boot loader project's suites, which start the emulator from its
   boot ROM and keep one cut-and-resume per package kind.
 - `flashroot.py` runs against a machine started on a recovery image with a copy of a NAND chip.
+- `flashroot_run.py` starts its machines itself, on a copy of a laid-out chip: an update cut half way through the
+  volume's write, once with the controller still answering and once with it gone, each undone by `xs flashroot
+  restore` and every volume compared with what it held before.
 
 ## What is proven, and what is not
 

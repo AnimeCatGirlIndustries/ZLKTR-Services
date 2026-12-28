@@ -150,16 +150,21 @@ def write(block, say=print):
     staged = remote.stage(STAGE, {'env.bin': block})
     say(f'2. the new block is in the controller\'s RAM, checked; the erase is {eraser}')
     journal.record('bootenv write', before=sha256(before), after=sha256(block), saved=relative(kept), eraser=eraser)
-    unit.run(shell(eraser, '-q', target, 0, 1), timeout=60)
-    say('3. erased the environment\'s block')
-    unit.run(shell('nandwrite', '-p', target, staged['env.bin']), timeout=60)
-    say('4. wrote the new block')
-    after = read()
-    remote.tidy(shell('rm', '-rf', STAGE))
+    back = f'Do not power the controller off. Write the saved block back: xs bootenv write --file {kept}'
+    try:
+        unit.run(shell(eraser, '-q', target, 0, 1), timeout=60)
+        say('3. erased the environment\'s block')
+        unit.run(shell('nandwrite', '-p', target, staged['env.bin']), timeout=60)
+        say('4. wrote the new block')
+        after = read()
+    except unit.Unreachable as failure:
+        journal.failed('bootenv write FAILED', error=str(failure), saved=relative(kept))
+        raise Refused(f'{failure}; the environment may be erased. {back}') from failure
+    finally:
+        remote.tidy(shell('rm', '-rf', STAGE))
     if after != block:
-        journal.record('bootenv write FAILED', read_back=sha256(after), saved=relative(kept))
-        raise Refused('the environment does NOT read back as written. Do not power the controller off. '
-                      f'Write the saved block back: xs bootenv write --file {kept}')
+        journal.failed('bootenv write FAILED', read_back=sha256(after), saved=relative(kept))
+        raise Refused(f'the environment does NOT read back as written. {back}')
     journal.record('bootenv written', after=sha256(block))
     say('5. read back and compared: the controller holds the new environment')
     return kept
