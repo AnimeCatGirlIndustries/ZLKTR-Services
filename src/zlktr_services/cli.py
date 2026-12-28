@@ -195,6 +195,15 @@ def export_tftp(args):
     return 0
 
 
+def starts(argv):
+    """Whether this checkout's code, as it is now, imports and takes these arguments."""
+    check = 'import sys; from zlktr_services import cli; cli.parser().parse_args(sys.argv[1:])'
+    try:
+        return subprocess.run([sys.executable, '-c', check, *argv], capture_output=True).returncode == 0
+    except OSError:             # the environment is being made again: no interpreter yet
+        return False
+
+
 def serve(args):
     def record(entry):
         # the client's address is never written
@@ -212,15 +221,16 @@ def serve(args):
         now = f'the selected image is refused ({refusal})'
     print(f'serving {catalog.BOOT} on port {args.port}: {now}, from the store {where}', flush=True)
     # When this checkout's code changes, the server starts again as the same process (so macOS's Local
-    # Network permission still applies), once nothing is being sent and only if the new code imports.
+    # Network permission still applies), once nothing is being sent and only if the new code imports and takes
+    # this server's arguments.
     source = Path(server.__file__).resolve().parents[2]
-    changed = server.changes(source)
+    changed = server.changes(source, (Path(sys.argv[0]), Path(sys.executable)))
 
     def idle(active):
         if not changed(active):
             return False
-        if subprocess.run([sys.executable, '-c', 'import zlktr_services.cli'], capture_output=True).returncode:
-            print('the changed code does not import; still serving with the code this server started with', flush=True)
+        if not starts(sys.argv[1:]):
+            print('the changed code does not start with these arguments; still serving with the code this server started with', flush=True)
             return False
         return True
 

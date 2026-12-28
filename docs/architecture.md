@@ -314,9 +314,10 @@ access violation, which the boot loader does not retry: it goes on to its NAND s
 Every transfer is written to the journal as a `tftp transfer` entry: the name, whether it passed, the
 bytes and their SHA-256, the blocks and how many were sent again, or why it was refused. The client's address is never written. When this
 checkout's code changes, the server restarts itself as the same process once the files have stayed the same for 5 s,
-nothing is being sent and only if the new code imports; that keeps macOS's local network permission
+nothing is being sent and only if the new code imports and takes the server's arguments; that keeps macOS's local network permission
 ([network.md](network.md#macos-local-network-permission)). So the checkout it runs from can be fast-forwarded and
-synced under it, and it then runs the new code; nobody has to stop or start it.
+synced under it, and it then runs the new code; nobody has to stop or start it. It ends only if the new code
+imports and then refuses to serve; its last line says why.
 
 `xs export-tftp DIR` writes the selected image under the same name, with a manifest, for an emulated
 controller's TFTP.

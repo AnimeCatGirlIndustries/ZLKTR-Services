@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from zlktr_services import catalog
+from zlktr_services import catalog, cli
 from zlktr_services.delivery.tftp import server as serve
 from zlktr_services.util.hashing import sha256
 
@@ -331,3 +331,40 @@ def test_a_file_replaced_while_the_code_is_looked_at_is_a_change_not_the_servers
     assert not idle(0)
     now[0] = 11.0
     assert idle(0)
+
+
+@pytest.mark.parametrize('why', [FileNotFoundError(2, 'gone'), NotADirectoryError(20, 'a file where a directory was')])
+def test_the_first_look_waits_for_a_file_being_replaced(tmp_path, monkeypatch, why):
+    """A server that has just started again can meet the next pull."""
+    (tmp_path / 'code.py').write_text('one')
+    stat, left = Path.stat, [3]
+
+    def gone(path, **options):
+        if path.name == 'code.py' and left[0]:
+            left[0] -= 1
+            raise why
+        return stat(path, **options)
+    monkeypatch.setattr(Path, 'stat', gone)
+    idle = serve.changes(tmp_path)
+    assert left == [0] and not idle(0)
+
+
+def test_what_the_server_starts_again_with_counts_as_its_code(tmp_path):
+    (tmp_path / 'src').mkdir()
+    script, now = tmp_path / 'xs', [0.0]
+    script.write_text('the script')
+    idle = serve.changes(tmp_path / 'src', (script,), settle=5, clock=lambda: now[0])
+    script.unlink()
+    now[0] = 6.0
+    assert not idle(0)                          # taken away: a start would find none
+    script.write_text('the script, written again')
+    assert not idle(0)
+    now[0] = 11.0
+    assert idle(0)
+
+
+def test_the_server_starts_again_only_with_code_that_takes_its_arguments(monkeypatch, tmp_path):
+    assert cli.starts(['serve', '--port', '16969'])
+    assert not cli.starts(['serve', '--an-argument-no-longer-taken'])
+    monkeypatch.setattr(cli.sys, 'executable', str(tmp_path / 'python'))
+    assert not cli.starts(['serve'])            # the environment is being made again

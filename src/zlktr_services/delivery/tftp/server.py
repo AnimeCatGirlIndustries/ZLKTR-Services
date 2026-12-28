@@ -195,20 +195,23 @@ def selection():
     return find
 
 
-def changes(source, settle=5.0, clock=time.monotonic):
+def changes(source, also=(), settle=5.0, clock=time.monotonic):
     """A function for `serve`'s idle: True once the server's own code has changed, stayed the same for `settle`
-    seconds, and no transfer is running. So a server started once picks up every change to it."""
+    seconds, and no transfer is running. So a server started once picks up every change to it. `also`: the files
+    beside the code that it starts again with. A file met as it is replaced (git and uv take the old one away first)
+    is code still changing."""
     def fingerprint():
-        return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in Path(source).rglob('*.py'))
-    started, seen = fingerprint(), {'print': None, 'since': None}
+        try:
+            return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in (*Path(source).rglob('*.py'), *also))
+        except OSError:
+            return None
+    while (started := fingerprint()) is None:
+        time.sleep(0.05)
+    seen = {'print': None, 'since': None}
 
     def idle(active):
-        try:
-            now = fingerprint()
-        except FileNotFoundError:           # git takes a file away before it puts the new one there: still changing
-            seen['print'] = None
-            return False
-        if now == started:
+        now = fingerprint()
+        if now is None or now == started:
             seen['print'] = None
             return False
         if now != seen['print']:
