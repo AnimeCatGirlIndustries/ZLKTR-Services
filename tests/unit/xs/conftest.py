@@ -14,7 +14,7 @@ import pytest
 
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
-from zlktr_services.util import keep
+from zlktr_services.util import journal, keep
 from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
@@ -28,14 +28,42 @@ SLEEP = [sys.executable, '-c', 'import time; time.sleep(600)']
 LONG_WAIT = '600'
 
 
-def until(condition, *processes):
-    """Wait for `condition()`. `processes`: those it depends on; one that has ended fails the test at once, with what it said."""
+STARTED = []                                 # the running test's processes
+
+
+def start(command, **options):
+    """A process beside the test: `until` watches it, and it is killed when the test ends, however that ends."""
+    process = subprocess.Popen(command, **options)
+    STARTED.append(process)
+    return process
+
+
+@pytest.fixture(autouse=True)
+def nothing_left():
+    yield
+    while STARTED:
+        process = STARTED.pop()
+        process.kill()
+        process.wait()
+
+
+def until(condition):
+    """Wait for `condition()`. A process of the test's that ends meanwhile, or had ended and nobody had waited for it,
+    fails the test at once with what it said: what is waited for may have been its to do."""
     deadline = time.monotonic() + HUNG_SECONDS
+    watched = [process for process in STARTED if process.returncode is None]
     while not condition():
-        for process in processes:
-            assert process.poll() is None, f'ended with {process.returncode}: {process.stderr.read() if process.stderr else ""}'
+        for process in watched:
+            if process.poll() is not None and not condition():          # asked again: it may have done it and ended since
+                said = process.stderr.read() if process.stderr else 'its stderr is the test\'s own'
+                pytest.fail(f'{process.args} ended with {process.returncode}: {said}')
         assert time.monotonic() < deadline, 'hung'
         time.sleep(0.02)
+
+
+def taken(process):
+    """Whether a lease run has its lease and has said so in the journal, the last it does before its command."""
+    return any(entry['verb'] == 'lease taken' and entry['pid'] == process.pid for entry in journal.tail(20))
 
 
 def host_of(processors, tmp_path, monkeypatch):

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import threading
 
-from conftest import XS
+from conftest import HUNG_SECONDS, XS, start
 import pytest
 
 from zlktr_services import catalog
@@ -202,11 +202,11 @@ def test_a_change_waits_for_a_reader(fits, store):
     """A reader holds the catalog and the file of one moment: a rename waits until it has both."""
     xs('image', 'add', 'one', str(fits()))
     with catalog._lock(fcntl.LOCK_SH):
-        renaming = subprocess.Popen(XS + ['image', 'rename', 'one', 'two'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        renaming = start(XS + ['image', 'rename', 'one', 'two'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         with pytest.raises(subprocess.TimeoutExpired):
             renaming.wait(1)
         assert catalog.read()['images'].keys() == {'one'} and (store / 'images' / 'one' / 'boot.img').is_file()
-    assert renaming.wait(10) == 0 and catalog.read()['images'].keys() == {'two'}
+    assert renaming.wait(HUNG_SECONDS) == 0 and catalog.read()['images'].keys() == {'two'}
 
 
 def test_the_selection_is_read_whole_while_it_is_renamed_and_replaced(fits):

@@ -59,6 +59,7 @@ ODD = PAYLOAD + b'the end'
 def serving(monkeypatch):
     """`serving(find)`: (port, records) of a server answering from `find`, stopped when the test ends."""
     monkeypatch.setattr(serve, 'RETRY_SECONDS', 0.2)
+    monkeypatch.setattr(serve, 'RETRIES', round(HUNG_SECONDS / 0.2))         # it gives up no sooner than the client
     stops = []
 
     def start(find):

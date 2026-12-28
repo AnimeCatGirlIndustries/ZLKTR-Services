@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from conftest import HUNG_SECONDS, LONG_WAIT, SLEEP, XS, host_of, until
+from conftest import HUNG_SECONDS, LONG_WAIT, SLEEP, XS, host_of, start, taken, until
 import pytest
 
 from zlktr_services import lease
@@ -18,14 +18,14 @@ PRINT_PID = [sys.executable, '-c', 'import os; print(os.getpid())']
 
 
 def xs(*words, **options):
-    return subprocess.run(XS + list(words), capture_output=True, text=True, **options)
+    return subprocess.run(XS + list(words), capture_output=True, text=True, timeout=HUNG_SECONDS, **options)
 
 
 def held(resource, *extra, environment=None):
     """A lease run of a long sleep, started and seen to hold."""
-    process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a test', *extra, '--'] + SLEEP,
+    process = start(XS + ['lease', 'run', resource, '--for', 'a test', *extra, '--'] + SLEEP,
                                env=environment, stderr=subprocess.PIPE)
-    until(lambda: lease.holder(resource) is not None, process)
+    until(lambda: taken(process))
     return process
 
 
@@ -36,7 +36,7 @@ def stop(process):
 
 def test_run_becomes_the_command():
     # the launcher keeps this process: its pid, its signals and its exit status must be the command's
-    process = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', 'a test', '--'] + PRINT_PID, stdout=subprocess.PIPE, text=True)
+    process = start(XS + ['lease', 'run', 'kernel-build', '--for', 'a test', '--'] + PRINT_PID, stdout=subprocess.PIPE, text=True)
     out, _ = process.communicate()
     assert int(out) == process.pid
     assert xs('lease', 'run', 'kernel-build', '--for', 'a test', '--', sys.executable, '-c', 'raise SystemExit(7)').returncode == 7
@@ -60,9 +60,9 @@ def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
 
 @pytest.mark.parametrize('wait', [[], ['--wait', '0.2']])
 def test_a_holder_whose_purpose_is_not_text_is_still_named_and_the_refusal_is_75(wait):
-    first = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', b'caf\xe9', '--'] + SLEEP)
+    first = start(XS + ['lease', 'run', 'kernel-build', '--for', b'caf\xe9', '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('kernel-build'))
+        until(lambda: taken(first))
         refused = xs('lease', 'run', 'kernel-build', '--for', 'another', *wait, '--', *PRINT_PID)
         assert refused.returncode == lease.HELD and 'kernel-build is held: unnamed, for caf\\udce9' in refused.stderr
     finally:
@@ -79,7 +79,7 @@ def test_a_lease_ends_with_its_process_however_it_dies():
 
 def test_wait_takes_the_lease_when_it_comes_free():
     first = held('kernel-build')
-    second = subprocess.Popen(XS + ['lease', 'run', 'kernel-build', '--for', 'next', '--wait', LONG_WAIT, '--'] + PRINT_PID,
+    second = start(XS + ['lease', 'run', 'kernel-build', '--for', 'next', '--wait', LONG_WAIT, '--'] + PRINT_PID,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     # it says it waits, once; only then is the first let go, however slow this machine is at the moment
     assert 'waiting for kernel-build' in second.stderr.readline()
@@ -128,11 +128,11 @@ def test_status_shows_holders_and_never_the_token():
 
 def test_hold_and_release(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'a session')
-    taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '1')
+    taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '60')
     assert taken.returncode == 0 and 'unit held: a session, for a capture' in taken.stdout and 'until' in taken.stdout
     note = lease.holder('unit')
     try:
-        assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '1').returncode == lease.HELD
+        assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '60').returncode == lease.HELD
         # another session does not release it
         other = xs('lease', 'release', 'unit', env=os.environ | {'ZLKTR_HOLDER': 'someone else'})
         assert other.returncode == 1 and 'another holder' in other.stderr and lease.holder('unit') is not None
@@ -175,8 +175,8 @@ def test_resource_names():
 
 def holding(count, *extra):
     """A lease run of a long sleep on the emulator, seen to hold, once `count` emulator slots are held."""
-    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a test', *extra, '--'] + SLEEP, stderr=subprocess.PIPE)
-    until(lambda: len(lease.holders('emulator')) >= count, process)
+    process = start(XS + ['lease', 'run', 'emulator', '--for', 'a test', *extra, '--'] + SLEEP, stderr=subprocess.PIPE)
+    until(lambda: len(lease.holders('emulator')) >= count)
     return process
 
 
@@ -238,9 +238,9 @@ def test_a_resource_with_one_place_is_shown_as_before():
 
 def waiting(count, *extra):
     """A lease run of a long sleep on the emulator that waits, seen in the queue once `count` wait."""
-    process = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a waiter', '--wait', LONG_WAIT, *extra, '--'] + SLEEP,
+    process = start(XS + ['lease', 'run', 'emulator', '--for', 'a waiter', '--wait', LONG_WAIT, *extra, '--'] + SLEEP,
                                stderr=subprocess.PIPE)
-    until(lambda: len(lease.waiters('emulator')) >= count, process)
+    until(lambda: len(lease.waiters('emulator')) >= count)
     return process
 
 
@@ -426,13 +426,15 @@ def test_a_free_lock_that_others_are_reading_is_not_called_held(store):
     (store / 'leases').mkdir(parents=True)
     (store / 'leases' / 'unit.lock').write_text(json.dumps({'holder': 'old', 'purpose': 'a finished run', 'pid': 999999, 'started': 0}))
     # the readers are an earlier revision's: each takes the lock whole for an instant, as a holder would
-    probe = ('import fcntl, os, sys, time\nend = time.monotonic() + 4\nwhile time.monotonic() < end:\n'
+    probe = ('import fcntl, os, sys\nprint(flush=True)\nwhile True:\n'
              '    fd = os.open(sys.argv[1], os.O_RDONLY)\n'
              '    try:\n        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n    except BlockingIOError:\n        pass\n'
              '    os.close(fd)\n')
     loop = [sys.executable, '-c', probe, str(store / 'leases' / 'unit.lock')]
-    readers = [subprocess.Popen(loop) for _ in range(4)]
+    readers = [start(loop, stdout=subprocess.PIPE) for _ in range(4)]
     try:
+        for reader in readers:
+            assert reader.stdout.readline() == b'\n'                    # it is reading
         end = time.monotonic() + 3
         while time.monotonic() < end:
             lines, free = lease.report('unit')
@@ -463,7 +465,7 @@ def test_a_command_that_cannot_be_given_its_directories_takes_no_lease(monkeypat
 
 def queued(resource, *extra):
     """A run queued for a resource, seen in its queue."""
-    process = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', LONG_WAIT, *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
+    process = start(XS + ['lease', 'run', resource, '--for', 'a waiter', '--wait', LONG_WAIT, *extra, '--'] + SLEEP, stderr=subprocess.DEVNULL)
     until(lambda: any(note['pid'] == process.pid for note in lease.waiters(resource)))
     return process
 
@@ -471,7 +473,7 @@ def queued(resource, *extra):
 @pytest.mark.parametrize('resource, extra, slots', [('unit', [], [None]), ('emulator', ['--sole'], [1, 2])])
 def test_a_place_whose_file_was_removed_is_not_given_twice(resource, extra, slots):
     # the waiter has the files open when they are removed; it must end up holding the ones the next run opens
-    first = subprocess.Popen(XS + ['lease', 'run', resource, '--for', 'first', *extra, '--'] + SLEEP)
+    first = start(XS + ['lease', 'run', resource, '--for', 'first', *extra, '--'] + SLEEP)
     processes = [first]
     try:
         until(lambda: len(lease.holders(resource)) == len(slots))
@@ -491,7 +493,7 @@ def test_a_place_whose_file_was_removed_is_not_given_twice(resource, extra, slot
 
 
 def test_a_waiter_does_not_pass_a_holder_whose_file_was_removed():
-    first = subprocess.Popen(XS + ['lease', 'run', 'unit', '--for', 'first', '--'] + SLEEP)
+    first = start(XS + ['lease', 'run', 'unit', '--for', 'first', '--'] + SLEEP)
     second = None
     try:
         until(lambda: lease.holder('unit') is not None)

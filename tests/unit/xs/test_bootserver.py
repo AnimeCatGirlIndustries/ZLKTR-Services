@@ -85,6 +85,7 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         client.sendto(asking(), ('127.0.0.1', port))
         reply, _ = client.recvfrom(2048)
         assert boot.FIXED.unpack_from(reply)[9] == bytes((127, 0, 0, 1))
+        until(lambda: records)                     # written just after the answer is sent
         assert records == [{'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}]
     finally:
         stop.set()
@@ -134,8 +135,8 @@ def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(mon
         answered = {'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}
         # the first answer's record failed and is recorded as a failure; reading the interfaces then
         # failed once, also recorded; the second question was answered and recorded all the same
+        until(lambda: answered in records[2:])
         assert records[0] == answered and records[1] == {'passed': False, 'error': 'OSError: the journal is full'}
-        assert answered in records[2:]
         assert 'boot server: a turn failed, still answering: OSError: the journal is full' in said
         assert worker.is_alive()
     finally:

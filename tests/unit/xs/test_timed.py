@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """A timed run: the emulator alone, and only on a host quiet enough for a time to mean something."""
+import fcntl
 import json
 import os
 import signal
@@ -7,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from conftest import HUNG_SECONDS, LONG_WAIT, SLEEP, XS, until
+from conftest import HUNG_SECONDS, LONG_WAIT, SLEEP, XS, start, taken, until
 import pytest
 
 from zlktr_services import lease
@@ -17,7 +18,7 @@ PRINT_PID = [sys.executable, '-c', 'import os; print(os.getpid())']
 
 
 def xs(*words):
-    return subprocess.run(XS + list(words), capture_output=True, text=True)
+    return subprocess.run(XS + list(words), capture_output=True, text=True, timeout=HUNG_SECONDS)
 
 
 def timed(load, *words, wait=1.0, command=PRINT_PID, popen=False):
@@ -27,8 +28,8 @@ def timed(load, *words, wait=1.0, command=PRINT_PID, popen=False):
                'sys.exit(cli.main(sys.argv[1:]))')
     argv = [sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', *words, '--', *command]
     if popen:
-        return subprocess.Popen(argv, stderr=subprocess.PIPE, text=True)
-    return subprocess.run(argv, capture_output=True, text=True)
+        return start(argv, stderr=subprocess.PIPE, text=True)
+    return subprocess.run(argv, capture_output=True, text=True, timeout=HUNG_SECONDS)
 
 
 def stop(process):
@@ -81,9 +82,9 @@ def test_while_it_waits_for_the_load_it_holds_the_emulator():
 
 
 def test_a_held_place_refuses_a_timed_run_naming_the_holder_and_that_is_its_reason():
-    first = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--for', 'a machine', '--'] + SLEEP)
+    first = start(XS + ['lease', 'run', 'emulator', '--for', 'a machine', '--'] + SLEEP)
     try:
-        until(lambda: len(lease.holders('emulator')) == 1)
+        until(lambda: taken(first))
         refused = timed(0.1)
         assert refused.returncode == lease.HELD and 'emulator is held: slot 1: unnamed, for a machine' in refused.stderr
         entry = journal.tail(1)[0]
@@ -95,13 +96,13 @@ def test_a_held_place_refuses_a_timed_run_naming_the_holder_and_that_is_its_reas
 def building(*words, then='import time; time.sleep(600)'):
     """A build under the `build` lease that runs `xs lease note build WORDS` and then the Python `then`."""
     program = f'import subprocess, sys\nsubprocess.run({XS!r} + ["lease", "note", "build", *sys.argv[1:]], check=True)\n{then}'
-    return subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=4', '--', sys.executable, '-c', program, *words])
+    return start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=4', '--', sys.executable, '-c', program, *words])
 
 
 def test_a_build_that_is_not_paused_makes_it_wait_whatever_its_job_cap():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: taken(build))
         refused = timed(0.1, wait=1.0)
         assert refused.returncode == lease.HELD and refused.stdout == ''
         assert 'a build that is not paused holds build: unnamed, for a wide build' in refused.stderr
@@ -131,9 +132,9 @@ def test_a_paused_build_lets_it_start_and_one_resumed_does_not():
 
 
 def test_the_build_is_asked_before_the_load():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: taken(build))
         refused = timed(99.0, wait=1.0)
         assert refused.returncode == lease.HELD and journal.tail(1)[0]['reason'] == 'build'
     finally:
@@ -158,8 +159,8 @@ def test_a_paused_note_whose_process_is_gone_is_not_believed(tmp_path):
 
 
 def test_a_build_that_ends_within_the_bound_lets_it_start():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a short build', '--'] + SLEEP)
-    until(lambda: lease.holder('build') is not None)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a short build', '--'] + SLEEP)
+    until(lambda: taken(build))
     run = timed(0.1, wait=600.0, popen=True)
     try:
         # it waits on the build, saying so, and starts once the build has ended
@@ -177,9 +178,9 @@ def test_the_note_follows_the_reason_when_it_changes(tmp_path):
     program = ('import os, sys\nfrom zlktr_services import cli, lease\n'
                f'lease.load = lambda: 0.1 if os.path.exists({str(flag)!r}) else 99.0\nlease.TIMED_WAIT_SECONDS = 600\n'
                'sys.exit(cli.main(sys.argv[1:]))')
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a build', '--'] + SLEEP)
-    until(lambda: lease.holder('build') is not None)
-    run = subprocess.Popen([sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', '--', *PRINT_PID],
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a build', '--'] + SLEEP)
+    until(lambda: taken(build))
+    run = start([sys.executable, '-c', program, 'lease', 'run', 'emulator', '--timed', '--for', 'a timing', '--', *PRINT_PID],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         until(lambda: any(note.get('starting') == 'waiting for a quiet host (build)' for note in lease.holders('emulator')))
@@ -250,7 +251,7 @@ def launch(monkeypatch, load, wait):
 def test_a_timed_hold_is_a_timed_sole_lease(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'a-session')
     launch(monkeypatch, 0.1, 1.0)
-    note = lease.hold('emulator', 'a sitting', 1, timed=True)
+    note = lease.hold('emulator', 'a sitting', 60, timed=True)
     try:
         assert note['timed'] is True and note['sole'] is True and 'starting' not in note
         assert len(lease.holders('emulator')) == lease.slots()['emulator']
@@ -312,9 +313,9 @@ def noted(*words, token=None):
 
 
 def test_a_holder_changes_its_own_notes_and_nothing_else_of_its_note():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: taken(build))
         before = lease.holder('build')
         done = noted('paused=1', 'tree=/tmp/a=b', token=before['token'])
         assert done.returncode == 0, done.stderr
@@ -335,9 +336,9 @@ def test_a_holder_changes_its_own_notes_and_nothing_else_of_its_note():
 
 def test_only_the_holder_s_own_command_changes_a_note():
     assert noted('paused=1').returncode == 2
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: taken(build))
         before = lease.holder('build')
         for refused in (noted('paused=1'), noted('paused=1', token='0' * 32)):
             assert refused.returncode == 2 and 'works under no lease of build' in refused.stderr
@@ -353,7 +354,7 @@ def test_only_the_holder_s_own_command_changes_a_note():
 
 def test_a_sole_holder_s_note_changes_in_every_place():
     program = f'import subprocess, time\nsubprocess.run({XS!r} + ["lease", "note", "emulator", "area=deck"], check=True)\ntime.sleep(600)'
-    holder = subprocess.Popen(XS + ['lease', 'run', 'emulator', '--sole', '--for', 'both', '--', sys.executable, '-c', program])
+    holder = start(XS + ['lease', 'run', 'emulator', '--sole', '--for', 'both', '--', sys.executable, '-c', program])
     try:
         until(lambda: [note['notes'] for note in lease.holders('emulator')] == [{'area': 'deck'}] * 2)
     finally:
@@ -361,13 +362,13 @@ def test_a_sole_holder_s_note_changes_in_every_place():
 
 
 def test_note_changes_made_at_once_are_all_kept():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'pad=' + 'x' * 400, '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'pad=' + 'x' * 400, '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: taken(build))
         token = lease.holder('build')['token']
         environment = os.environ | {'XS_LEASE_BUILD': token}
         for _ in range(3):
-            calls = [subprocess.Popen(XS + ['lease', 'note', 'build', f'k{n}=1', *(['pad='] if n % 2 else ['pad=' + 'y' * 900])],
+            calls = [start(XS + ['lease', 'note', 'build', f'k{n}=1', *(['pad='] if n % 2 else ['pad=' + 'y' * 900])],
                                       env=environment, stdout=subprocess.DEVNULL) for n in range(8)]
             assert [call.wait() for call in calls] == [0] * 8
             note = lease.holder('build')
@@ -378,9 +379,9 @@ def test_note_changes_made_at_once_are_all_kept():
 
 
 def test_a_note_too_long_to_be_read_back_is_refused_and_the_note_stays():
-    build = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
     try:
-        until(lambda: lease.holder('build') is not None)
+        until(lambda: taken(build))
         before = lease.holder('build')
         refused = noted('big=' + 'x' * 70000, token=before['token'])
         assert refused.returncode == 2 and '65536' in refused.stderr
@@ -392,8 +393,8 @@ def test_a_note_too_long_to_be_read_back_is_refused_and_the_note_stays():
 def test_a_change_that_meets_the_end_of_its_lease_does_not_replace_the_next_holder_s_note(monkeypatch):
     # the first holder ends and a second takes the lease while the change has the note read: the second's own
     # note is written after the change, because both write under the one lock
-    first = subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'first', '--'] + SLEEP)
-    until(lambda: lease.holder('build') is not None)
+    first = start(XS + ['lease', 'run', 'build', '--for', 'first', '--'] + SLEEP)
+    until(lambda: taken(first))
     token = lease.holder('build')['token']
     monkeypatch.setenv('XS_LEASE_BUILD', token)
     read, started = lease._note, []
@@ -402,9 +403,18 @@ def test_a_change_that_meets_the_end_of_its_lease_does_not_replace_the_next_hold
         held = read(lock)
         if not started:
             stop(first)
-            started.append(subprocess.Popen(XS + ['lease', 'run', 'build', '--for', 'second', '--wait', LONG_WAIT, '--'] + SLEEP))
-            time.sleep(1.0)
+            started.append(start(XS + ['lease', 'run', 'build', '--for', 'second', '--wait', LONG_WAIT, '--'] + SLEEP))
+            until(locked)
+            time.sleep(1.0)                                      # time for its note, were nothing in its way
         return held
+
+    def locked():
+        with open(lease.path('build')) as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
 
     monkeypatch.setattr(lease, '_note', handed_over)
     try:
