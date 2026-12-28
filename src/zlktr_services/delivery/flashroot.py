@@ -244,6 +244,7 @@ def install(entry, say=print):
         image = remote.stage(STAGE, {'system.img': data})['system.img']
         say('2. the partition as it is, saved before anything is written')
         result['before_sha256'] = save(out / 'before.bin', use['nanddump'], found, say)
+        render.write(out / 'result.json', result)
         journal.record('flashroot install', device=found.device, image=digest, before=result['before_sha256'])
         steps = [
             ('format the whole partition, keeping the erase counters', shell(use['ubiformat'], found.device, '-y', '-q'), 1800),
@@ -276,7 +277,7 @@ def install(entry, say=print):
         journal.record('flashroot install FAILED', error=str(failure), steps=result['steps'])
         raise
     finally:
-        unit.run(shell('rm', '-rf', STAGE), check=False)
+        remote.tidy(shell('rm', '-rf', STAGE))
         render.write(out / 'result.json', result)
     return result
 
@@ -300,18 +301,19 @@ def attach(found, use, volumes, sizes=None):
     return have
 
 
-def rewrite(found, use, volumes, index, image, length, digest, say, save=None):
-    """With the partition attached and checked: the other volumes hashed, the volume at `index` saved first when `save`
-    names a file, `image` (staged on the controller) written into it by volume update, the volume read back (its first
-    `length` bytes against `digest`), the other volumes hashed again and refused unless the same. Returns the record's
-    fields."""
+def rewrite(found, use, volumes, index, image, length, digest, say, record, out=None):
+    """With the partition attached and checked: the other volumes hashed, the volume at `index` saved first when `out`
+    names a directory (`system.bin` there, and the record in `result.json`, before anything is written), `image` (staged on the controller) written into it by volume update, the volume read back (its first
+    `length` bytes against `digest`), the other volumes hashed again and refused unless the same. Its
+    findings go into `record`."""
     node, others = f'/dev/ubi0_{index}', [(i, name) for i, (name, _) in enumerate(volumes) if i != index]
-    record = {'kept': {name: volume_hash(f'/dev/ubi0_{i}') for i, name in others}}
+    record['kept'] = {name: volume_hash(f'/dev/ubi0_{i}') for i, name in others}
     say(f'   {", ".join(record["kept"])} hashed before anything is written')
-    if save:
+    if out:
         require(unit.text(shell('cat', f'/sys/class/ubi/ubi0_{index}/upd_marker')) == '0',
                 f'the {volumes[index][0]} volume holds an interrupted update: nothing in it to save; put a save back with xs flashroot restore')
-        record['saved_sha256'] = save_volume(save, node, say)
+        record['saved_sha256'] = save_volume(out / 'system.bin', node, say)
+        render.write(out / 'result.json', record)
     unit.run(shell(use['ubiupdatevol'], node, image), timeout=600)
     say(f'   wrote the {volumes[index][0]} volume by volume update')
     back = unit.text(shell('head', '-c', length, node) + ' | sha256sum', timeout=VOLUME_READ_SECONDS).split()[0]
@@ -320,7 +322,6 @@ def rewrite(found, use, volumes, index, image, length, digest, say, save=None):
     require(after == record['kept'], f'{", ".join(n for n in after if after[n] != record["kept"][n])} changed while only '
             f'the {volumes[index][0]} volume was written')
     say(f'   read back; {", ".join(after)} unchanged')
-    return record
 
 
 def save_volume(path, node, say):
@@ -359,7 +360,7 @@ def update(entry, say=print):
         result['volume_bytes'] = attach(found, use, volumes, {v['name']: v['bytes'] for v in review['found_volumes']})
         journal.record('flashroot update', device=found.device, image=digest)
         say(f'3. the {layout["volume"]} volume as it is, saved; then the image into it alone')
-        result |= rewrite(found, use, volumes, index, image, len(data), digest, say, save=out / 'system.bin')
+        rewrite(found, use, volumes, index, image, len(data), digest, say, result, out)
         unit.run(shell(use['ubidetach'], '-m', found.number), timeout=120)
         held = False
         result['passed'] = True
@@ -373,8 +374,8 @@ def update(entry, say=print):
         raise Refused(result['error']) from failure
     finally:
         if held:
-            unit.run(shell(use['ubidetach'], '-m', found.number), check=False)
-        unit.run(shell('rm', '-rf', STAGE), check=False)
+            remote.tidy(shell(use['ubidetach'], '-m', found.number))
+        remote.tidy(shell('rm', '-rf', STAGE))
         render.write(out / 'result.json', result)
     return result
 
@@ -434,14 +435,14 @@ def restore_volume(directory, say, plan=False):
     try:
         attach(found, use, volumes, record['volume_bytes'])
         say('1. attached; the volumes are named and sized as the update found them')
-        rewrite(found, use, volumes, index, staged, len(image), sha256(image), say)
+        rewrite(found, use, volumes, index, staged, len(image), sha256(image), say, {})
         require(volume_hash(f'/dev/ubi0_{index}') == digest, 'the system volume does NOT read back whole as the save; run the restore again')
         unit.run(shell(use['ubidetach'], '-m', found.number), timeout=120)
         held = False
     finally:
         if held:
-            unit.run(shell(use['ubidetach'], '-m', found.number), check=False)
-        unit.run(shell('rm', '-rf', STAGE), check=False)
+            remote.tidy(shell(use['ubidetach'], '-m', found.number))
+        remote.tidy(shell('rm', '-rf', STAGE))
     journal.record('flashroot volume restored', device=found.device, saved=digest)
     say('2. detached: the system volume reads back whole as the save')
     return digest
@@ -539,6 +540,7 @@ def restore_snapshot(directory, say, plan=False):
     try:
         say('1. the partition as it is, saved before anything is written')
         result['before_sha256'] = save(out / 'before.bin', use['nanddump'], found, say)
+        render.write(out / 'result.json', result)
         journal.record('flashroot snapshot restore', device=found.device, snapshot=relative(directory), before=result['before_sha256'])
         write_partition(found, use, data, digest, say, first=2)
         result['passed'] = True

@@ -372,6 +372,50 @@ def test_update_saves_the_system_volume_then_writes_it_alone(controller, tmp_pat
     assert (saved / 'system.bin').read_bytes() == before and result['saved_sha256'] == sha256(before)
 
 
+def gone(made, after):
+    """The controller answers nothing more once a command that starts with `after` has been sent."""
+    answer, lost = made.run, []
+
+    def run(command, *args, **options):
+        if lost:
+            raise unit.Unreachable('the controller did not answer within 30 s')
+        if command.startswith(after) and '--version' not in command:
+            lost.append(command)
+            record = json.loads((next((stores.store() / 'flashroot').iterdir()) / 'result.json').read_text())
+            assert 'saved_sha256' in record or 'before_sha256' in record, 'the save is on record before the first write'
+            raise unit.Unreachable('the controller did not answer within 600 s')
+        return answer(command, *args, **options)
+    return run
+
+
+@pytest.mark.parametrize('fault', ['reads back differently', 'stops answering'])
+def test_an_update_that_fails_after_its_save_leaves_a_save_that_restores(controller, tmp_path, store, monkeypatch, fault):
+    made = controller(layout=True, corrupt=fault == 'reads back differently')
+    before = made.contents[0]
+    if fault == 'stops answering':
+        monkeypatch.setattr(unit, 'run', gone(made, '/usr/sbin/ubiupdatevol'))
+    with pytest.raises(Refused, match='does NOT read back|did not answer within 600 s') as failed:
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+    saved = next((store / 'flashroot').iterdir())
+    assert f'xs flashroot restore {saved}' in str(failed.value)
+    again = controller(layout=True)
+    again.contents[0] = b'half written'.ljust(len(before), b'\xff')
+    flashroot.restore(saved, say=lambda line: None)
+    assert again.contents[0] == before
+
+
+def test_an_install_that_loses_the_controller_leaves_a_save_that_restores(controller, tmp_path, store, monkeypatch):
+    made = controller()
+    before = made.flash
+    monkeypatch.setattr(unit, 'run', gone(made, '/usr/sbin/ubiformat'))
+    with pytest.raises(unit.Unreachable, match='within 600 s'):
+        flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
+    again = controller()
+    again.flash = b'\x00' * len(before)
+    flashroot.restore(next((store / 'flashroot').iterdir()), say=lambda line: None)
+    assert again.flash == before
+
+
 def test_update_refuses_when_another_volume_changed(controller, tmp_path, store):
     made = controller(layout=True, meddle=True)
     with pytest.raises(Refused, match='config changed while only the system volume was written') as stopped:

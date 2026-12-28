@@ -109,6 +109,19 @@ def test_a_read_back_that_differs_stops_with_the_saved_block_named(controller):
     assert 'xs bootenv write --file' in str(stopped.value)
 
 
+def test_a_controller_gone_at_the_clearing_up_does_not_hide_that_the_block_is_wrong(controller, monkeypatch):
+    made = controller(EARLIER, corrupt=True)
+    answer = made.run
+
+    def run(command, *args, **options):
+        if command == f'rm -rf {bootenv.STAGE}':
+            raise unit.Unreachable('the controller did not answer within 30 s')
+        return answer(command, *args, **options)
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(Refused, match='Do not power the controller off'):
+        bootenv.write(bootenv.encode(FACTORY), say=lambda text: None)
+
+
 def test_a_kernel_that_keeps_the_partition_read_only_is_refused_before_anything_is_saved_or_sent(controller, store):
     unit_ = controller(EARLIER, writable=False)
     with pytest.raises(Refused, match='read-only'):

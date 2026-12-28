@@ -155,7 +155,7 @@ def write(block, say=print):
     unit.run(shell('nandwrite', '-p', target, staged['env.bin']), timeout=60)
     say('4. wrote the new block')
     after = read()
-    unit.run(shell('rm', '-rf', STAGE), check=False)
+    remote.tidy(shell('rm', '-rf', STAGE))
     if after != block:
         journal.record('bootenv write FAILED', read_back=sha256(after), saved=relative(kept))
         raise Refused('the environment does NOT read back as written. Do not power the controller off. '

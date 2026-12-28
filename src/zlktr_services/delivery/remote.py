@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What every delivery asks of the controller before it changes anything: what it is, what it runs, its RAM
 scratch, and files put there and checked whole before anything uses them."""
+import contextlib
 import hashlib
 
 from zlktr_services import unit
@@ -41,6 +42,14 @@ def holds(path, data):
     if check is None:
         raise Refused('the controller has neither sha256sum nor md5sum: what arrives there cannot be checked')
     return found[0] == check(data).hexdigest()
+
+
+def tidy(*commands):
+    """Run what clears up on the controller after a write, whatever came of the write. A controller that no longer
+    answers is passed over: what is said is why the write failed."""
+    for command in commands:
+        with contextlib.suppress(unit.Unreachable):
+            unit.run(command, check=False)
 
 
 def stage(directory, files, *, clear=True, executable=()):

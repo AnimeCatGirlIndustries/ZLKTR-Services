@@ -132,7 +132,8 @@ emulator runs in `tests/emulator` name the first and not the second. The tightes
 then the connection's 8 s, a kexec try's 10 s and the program's 20 s.
 
 When a command runs out, `xs` stops with "the controller did not answer within N s" and does not try it again; what it
-started on the controller may still be running there. The exit status is 3, but 1 from `flashroot update` and from a
+started on the controller may still be running there. What clears up after a write is tried and its own failure
+passed over, so the message is why the write failed. The exit status is 3, but 1 from `flashroot update` and from a
 restore of the whole partition, which say what state the flash is in. A connection that is lost says "on the controller, ...
 failed". The kexec wait and the program's start have their own messages (exit 3 and exit 1). One is
 passed over: a load whose reading of the boot environment runs out goes on without the Ethernet address.
