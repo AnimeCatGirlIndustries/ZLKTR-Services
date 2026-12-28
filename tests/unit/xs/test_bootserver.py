@@ -82,7 +82,7 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         until(lambda: said)
         assert said == [f'boot server: answering a loader on {name} as 127.0.0.1']
         client.sendto(asking(vendor=b'PXEClient'), ('127.0.0.1', port))
-        client.sendto(asking(), ('127.0.0.1', port))
+        client.sendto(asking(kind=boot.DHCP_REQUEST), ('127.0.0.1', port))
         reply, _ = client.recvfrom(2048)
         assert boot.FIXED.unpack_from(reply)[9] == bytes((127, 0, 0, 1))
         until(lambda: records)                     # written just after the answer is sent
@@ -90,8 +90,8 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         stop.set()
         worker.join(HUNG_SECONDS)
         client.close()
-    # all it will ever write: the other client's question came first and has none
-    assert records == [{'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}]
+    # all it will ever write: the other client's question, a discovery, came first and has none
+    assert records == [{'interface': name, 'server': '127.0.0.1', 'to': 'a request', 'passed': True}]
 
 
 def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(monkeypatch):
