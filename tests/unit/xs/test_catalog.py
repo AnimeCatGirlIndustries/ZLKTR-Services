@@ -247,3 +247,10 @@ def test_fetch_gives_the_bytes_that_were_added_or_refuses(fits, store):
     tamper(store / 'images' / 'one' / 'boot.img', (fits('b') / 'boot.itb').read_bytes())      # a good image, but another
     with pytest.raises(Refused, match='not the file that was added'):
         catalog.fetch('one')
+
+
+def test_an_images_directory_is_on_the_disk_under_its_name_before_the_catalog_names_it(store, monkeypatch):
+    stage, seen = catalog._incoming(), []
+    monkeypatch.setattr(catalog.keep, 'names', lambda directory: seen.append((directory, (store / 'images' / 'one').is_dir())))
+    catalog._publish(stage, store / 'images' / 'one')
+    assert seen == [(store / 'images', True)]

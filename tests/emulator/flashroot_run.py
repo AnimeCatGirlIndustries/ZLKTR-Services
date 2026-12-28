@@ -49,15 +49,14 @@ def volumes(names):
 
 def fail(entry, then):
     """Update from `entry`, its volume's write cut half way and `then()` called there. The save's directory."""
-    whole = unit.run
+    whole, wanted = unit.run, flashroot.system_volume(entry)[0]
 
     def run(command, *args, **options):
         words = command.split()
         if not (words[0].endswith('/ubiupdatevol') and words[1:2] == ['/dev/ubi0_0']):
             return whole(command, *args, **options)
         tool, node, image = words
-        size = int(unit.text('wc -c < ' + shell(image)))
-        whole(f'head -c {size // 2} {shell(image)} | {shell(tool, node, "-s", size, "-")}', timeout=600, check=False)
+        whole(f'head -c {len(wanted) // 2} {shell(image)} | {shell(tool, node, "-s", len(wanted), "-")}', timeout=600, check=False)
         require(unit.text('cat /sys/class/ubi/ubi0_0/upd_marker') == '1', 'the write was not left half done')
         then()
         raise unit.Unreachable(CUT)
@@ -69,8 +68,7 @@ def fail(entry, then):
             print(f'the update failed as it should: {failed}', flush=True)
             saved = max((store.store() / 'flashroot').iterdir())
             require(f'xs flashroot restore {saved}' in str(failed), 'the failure does not name its way back')
-            image = flashroot.system_volume(entry)[0]
-            require((saved / 'system.bin').read_bytes()[:len(image)] != image, 'the chip already held the image: name another')
+            require((saved / 'system.bin').read_bytes()[:len(wanted)] != wanted, 'the chip already held the image: name another')
             return saved
     raise SystemExit('the update passed although its write was cut')
 

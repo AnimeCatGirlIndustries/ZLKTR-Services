@@ -168,10 +168,14 @@ def finish(out, result):
             raise
 
 
-def idle():
-    """Refused while a command that writes the flash runs on the controller: a connection that was lost leaves it there."""
-    running = unit.text(shell('pidof', *WRITERS) + ' || true')
-    require(not running, 'a write to the flash is still running on the controller: wait until it ends, then run this again')
+RUNNING = 'a write to the flash is still running on the controller: wait until it ends, then run this again'
+
+
+def running():
+    """Whether a command that writes the flash runs on the controller: a connection that was lost leaves it there."""
+    said = unit.text('command -v pidof >/dev/null || echo none; ' + shell('pidof', *WRITERS) + ' || true')
+    require(said != 'none', 'the running system has no pidof: a write left running there cannot be seen')
+    return bool(said)
 
 
 def attached(number):
@@ -207,6 +211,8 @@ def blockers(layout, data=None):
     found = partition(layout)
     if found.writable is False:
         problems.append(f'the running kernel keeps {found.device} read-only')
+    if running():
+        problems.append(RUNNING)
     held = attached(found.number)
     if held:
         problems.append(f'UBI is attached to {found.device} ({", ".join(held)}): start the controller, again if need be, on the recovery image, which attaches nothing')
@@ -425,7 +431,7 @@ def recorded(saved, name):
     found = table[record['partition']]
     require((found.offset, found.size, found.erase) == (record['offset'], record['bytes'], record['erase']) and found.writable is not False,
             f'{found.device} is not the writable partition this was saved from')
-    idle()
+    require(not running(), RUNNING)
     require(not attached(found.number), f'UBI is attached to {found.device}: start the controller, again if need be, on the recovery image, which attaches nothing')
     return record, data, digest, found
 
@@ -557,7 +563,7 @@ def restore_snapshot(directory, say, plan=False):
     found = device.running(located=True).get('ubi')
     require(found is not None, 'the controller shows no partition named ubi: its kernel has another table')
     require(found.writable is not False, f'the running kernel keeps {found.device} read-only')
-    idle()
+    require(not running(), RUNNING)
     require(not attached(found.number), f'UBI is attached to {found.device}: start the controller, again if need be, on the recovery image, which attaches nothing')
     use = writer_tools()
     data, source = snapshot_span(directory, found, bad_now(found, use))

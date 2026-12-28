@@ -545,7 +545,7 @@ def gone_at(made, tool, command, *args, **options):
     return Controller.run(made, command, *args, **options)
 
 
-@pytest.mark.parametrize('answer, why', [('pidof', 'still running on the controller'), ('ls /sys/class/ubi', 'UBI is attached')])
+@pytest.mark.parametrize('answer, why', [('command -v pidof', 'still running on the controller'), ('ls /sys/class/ubi', 'UBI is attached')])
 def test_a_restore_waits_for_a_write_left_running_and_for_no_attached_partition(controller, tmp_path, store, monkeypatch, answer, why):
     made, saved = failed_update(controller, tmp_path, store, monkeypatch)
     before = list(made.contents)
@@ -553,6 +553,20 @@ def test_a_restore_waits_for_a_write_left_running_and_for_no_attached_partition(
     with pytest.raises(Refused, match=why):
         flashroot.restore(saved, say=lambda line: None)
     assert made.contents == before
+
+
+@pytest.mark.parametrize('answer, said, why', [('command -v pidof', b'812', 'still running on the controller'), ('command -v pidof', b'none', 'has no pidof'),
+                                               ('ls /sys/class/ubi', b'ubi0', 'UBI is attached')])
+@pytest.mark.parametrize('write', ['install', 'update', 'snapshot restore'])
+def test_no_write_starts_beside_one_left_running_or_on_an_attached_partition(controller, tmp_path, store, monkeypatch, write, answer, said, why):
+    made = controller(layout=write == 'update')
+    work = {'install': lambda: flashroot.install(volume(tmp_path / 'v'), say=lambda line: None),
+            'update': lambda: flashroot.update(volume(tmp_path / 'v'), say=lambda line: None),
+            'snapshot restore': lambda: flashroot.restore(snapshot(tmp_path / 's', chip_with([1] * (TABLE['ubi'][2] // ERASE))), say=lambda line: None)}[write]
+    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: said if command.startswith(answer) else made.run(command, *a, **o))
+    with pytest.raises(Refused, match=why):
+        work()
+    assert not any(writes(command) for command in made.commands)
 
 
 def test_a_volume_restore_that_leaves_anything_after_the_save_is_refused(controller, tmp_path, store, monkeypatch):
