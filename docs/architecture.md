@@ -193,7 +193,7 @@ in this project takes it.
   a refusal exits 75 at once, whatever `--wait` says, with one line that begins `not started:` and names the
   disk, what it has free and what is needed. Waiting does not make room: a caller that repeats a run on 75
   stops at that line. `unit` is never asked, nor is a command under a lease its caller holds. A disk that
-  cannot be read is said and passed over. What the check does not see: a disk that fills after the start,
+  cannot be read is passed over, and said when `run` is called. What the check does not see: a disk that fills after the start,
   a timed run's wait for a quiet host included, and work started without a lease. `status` does not ask it.
 - A timed run, one whose cases assert a time, takes the emulator with `--timed`. That is `--sole`, and then,
   holding every place, it starts only on a quiet host. First, no build that is not paused holds `build`, the
@@ -215,8 +215,8 @@ in this project takes it.
   any other lease it would be neither alone nor asked the load, and it is refused (exit 2).
 - Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`
   entry say why: `reason` is `held` (with `held_by` and `waiting`), `disk` (with `free` and
-  `needed`, in bytes), `load` (with `load` and `limit`) or `build` (with `held_by`). On a full disk the
-  entry can be missing; the line and the status are the same. A timed run that starts has the reading it started on as `load` in its
+  `needed`, in bytes), `load` (with `load` and `limit`) or `build` (with `held_by`). A refusal for the
+  disk is 75 even where that disk is so full that neither its entry nor its line can be written. A timed run that starts has the reading it started on as `load` in its
   `lease taken` entry. A load that cannot be read ends the run as a failure (exit 2), nothing run.
   The gate cannot see load that arrives after the start.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start

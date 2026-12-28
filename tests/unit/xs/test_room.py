@@ -135,3 +135,35 @@ def test_each_disk_the_work_writes_to_is_read_once_and_the_fullest_is_named(tmp_
     assert sorted(read) == [1, 2, 3]
     free[2], free[3] = 50, 50
     assert lease.short('emulator', directories) is None
+
+
+def test_the_second_look_reads_the_same_disks_as_the_first(monkeypatch):
+    asked = []
+    monkeypatch.setattr(lease, 'short', lambda resource, directories, say=None: asked.append((resource, dict(directories))))
+
+    def become(*_):
+        raise SystemExit(0)
+    monkeypatch.setattr(os, 'execvpe', become)
+    with pytest.raises(SystemExit):
+        lease.run('emulator', 'a test', ['true'])
+    stores = {name: os.environ[name] for name in ('XS_STORE', 'ZLKTR_BUILD_DIR')}
+    assert asked == [('emulator', stores)] * 2
+
+
+def test_a_directory_that_is_not_there_is_said_and_the_other_disks_still_count(disk, tmp_path, monkeypatch):
+    monkeypatch.setenv('TMPDIR', str(tmp_path / 'gone'))
+    ran = run('emulator')
+    assert ran.stdout == 'ran\n'
+    line, = ran.stderr.splitlines()
+    assert f'the room on the disk with {tmp_path / "gone"} cannot be read' in line
+    disk(1)
+    assert run('emulator').returncode == lease.HELD
+
+
+@pytest.mark.parametrize('error', ['2>"$0"', '2>&-'])
+def test_a_refusal_whose_line_cannot_be_written_is_still_75(disk, tmp_path, error):
+    """No file of this command can grow, its standard error and the journal included, as on a disk with nothing left."""
+    disk(0)
+    refused = subprocess.run(['sh', '-c', f'ulimit -f 0; exec "$@" {error}', str(tmp_path / 'error'), *XS, 'lease', 'run', 'emulator',
+                              '--for', 'a test', '--', *SAY], stdout=subprocess.PIPE, text=True)
+    assert (refused.returncode, refused.stdout) == (lease.HELD, '')

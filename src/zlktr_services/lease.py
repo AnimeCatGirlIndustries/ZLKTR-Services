@@ -17,7 +17,7 @@ once is its own business.
 A lease keeps sessions that cooperate from colliding. The holder's name is an environment variable
 anyone can set; it is not a guard against a session that lies.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import fcntl
 import json
 import os
@@ -115,6 +115,14 @@ def short(resource, directories, say=None):
     left, directory = min(free, default=(None, None))
     needed = ROOM[resource] * GB
     return None if left is None or left >= needed else (directory, left, needed)
+
+
+def _tell(text):
+    """One line on standard error, past Python's buffer: a line that cannot be written, its file on a full disk, is
+    lost and does not change the exit status, as one left in the buffer would."""
+    with suppress(OSError):
+        if sys.stderr is not None:
+            os.write(sys.stderr.fileno(), (text + '\n').encode())
 
 
 def _refuse_short(resource, purpose, say, found):
@@ -463,7 +471,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
     Under a holder's token a timed command goes through only when that holder is itself timed: inside any other
     lease it would be neither alone nor asked the load, so it is refused.
     """
-    say = say or (lambda text: sys.stderr.write(text + '\n'))
+    say = say or _tell
     if timed and resource != TIMED:
         raise ValueError(f'--timed is for the {TIMED}: its runs are the ones that assert a time on this host')
     sole = sole or timed

@@ -3,6 +3,7 @@
 import copy
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -21,8 +22,8 @@ XS = [sys.executable, '-m', 'zlktr_services.cli']
 
 def host_of(processors, tmp_path, monkeypatch):
     """A host of so many processors, whatever this one has, for this process and those it starts: the emulator's
-    places and the load limit follow it. Those it starts read the free bytes of every disk from the file `free`
-    beside it, 100 GB until a test writes another figure (`disk`). Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
+    places and the load limit follow it. All of them read the free bytes of every disk from the file `free`, 100 GB
+    until a test writes another figure (`disk`). Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
     do from 3.13 only."""
     directory = tmp_path / 'host'
     directory.mkdir(exist_ok=True)
@@ -37,6 +38,7 @@ def host_of(processors, tmp_path, monkeypatch):
     others = [entry for entry in os.environ.get('PYTHONPATH', '').split(os.pathsep) if entry and entry != str(directory)]
     monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(directory), *others]))
     monkeypatch.setattr(os, 'cpu_count', lambda: processors)
+    monkeypatch.setattr(shutil, 'disk_usage', lambda path: shutil._ntuple_diskusage(0, 0, int(free.read_text())))
 
 
 @pytest.fixture(autouse=True)

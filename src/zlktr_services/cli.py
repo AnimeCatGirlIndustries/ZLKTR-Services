@@ -507,7 +507,7 @@ def parser():
 
     verbs = groups.add_parser('lease', help='one holder at a time for an exclusive resource').add_subparsers(dest='verb', required=True)
 
-    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when nothing was run: it is held, or for --timed the host is not quiet')
+    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when nothing was run: it is held, a disk has too little room, or for --timed the host is not quiet')
     run.add_argument('resource')
     run.add_argument('--for', dest='purpose', required=True, help='what the resource is wanted for')
     run.add_argument('--wait', type=float, default=0, metavar='SECONDS', help='ask for this long before giving up')
@@ -548,7 +548,7 @@ def parser():
 
 # What every verb exits with: 0 done; 1 refused (nothing changed, or stopped before changing anything, its text says
 # why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 nothing was run: a lease
-# another holds, or for a timed run a host that is not quiet (as `lease run` does).
+# another holds, or from `lease run` a disk with too little room or, for a timed run, a host that is not quiet.
 EXIT = {'refused': 1, 'failed': 2, 'unreachable': 3, 'held': lease.HELD}
 
 
