@@ -251,7 +251,7 @@ def launch(monkeypatch, load, wait):
 def test_a_timed_hold_is_a_timed_sole_lease(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'a-session')
     launch(monkeypatch, 0.1, 1.0)
-    note = lease.hold('emulator', 'a sitting', 60, timed=True)
+    note = lease.hold('emulator', 'a sitting', 10, timed=True)
     try:
         assert note['timed'] is True and note['sole'] is True and 'starting' not in note
         assert len(lease.holders('emulator')) == lease.slots()['emulator']
@@ -309,7 +309,7 @@ def test_a_build_runs_unless_its_note_says_paused(notes):
 
 def noted(*words, token=None):
     environment = {key: value for key, value in os.environ.items() if key != 'XS_LEASE_BUILD'} | ({'XS_LEASE_BUILD': token} if token else {})
-    return subprocess.run(XS + ['lease', 'note', 'build', *words], capture_output=True, text=True, env=environment)
+    return subprocess.run(XS + ['lease', 'note', 'build', *words], capture_output=True, text=True, env=environment, timeout=HUNG_SECONDS)
 
 
 def test_a_holder_changes_its_own_notes_and_nothing_else_of_its_note():

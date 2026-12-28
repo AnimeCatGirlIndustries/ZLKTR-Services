@@ -128,11 +128,11 @@ def test_status_shows_holders_and_never_the_token():
 
 def test_hold_and_release(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'a session')
-    taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '60')
+    taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '10')
     assert taken.returncode == 0 and 'unit held: a session, for a capture' in taken.stdout and 'until' in taken.stdout
     note = lease.holder('unit')
     try:
-        assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '60').returncode == lease.HELD
+        assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '10').returncode == lease.HELD
         # another session does not release it
         other = xs('lease', 'release', 'unit', env=os.environ | {'ZLKTR_HOLDER': 'someone else'})
         assert other.returncode == 1 and 'another holder' in other.stderr and lease.holder('unit') is not None
@@ -426,7 +426,8 @@ def test_a_free_lock_that_others_are_reading_is_not_called_held(store):
     (store / 'leases').mkdir(parents=True)
     (store / 'leases' / 'unit.lock').write_text(json.dumps({'holder': 'old', 'purpose': 'a finished run', 'pid': 999999, 'started': 0}))
     # the readers are an earlier revision's: each takes the lock whole for an instant, as a holder would
-    probe = ('import fcntl, os, sys\nprint(flush=True)\nwhile True:\n'
+    # (ended by the test; and by themselves should the whole run be killed, since they never rest)
+    probe = (f'import fcntl, os, sys, time\nprint(flush=True)\nend = time.monotonic() + {HUNG_SECONDS}\nwhile time.monotonic() < end:\n'
              '    fd = os.open(sys.argv[1], os.O_RDONLY)\n'
              '    try:\n        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n    except BlockingIOError:\n        pass\n'
              '    os.close(fd)\n')

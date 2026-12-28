@@ -86,11 +86,12 @@ def test_a_question_on_an_interface_is_answered_with_the_address_the_host_has_th
         reply, _ = client.recvfrom(2048)
         assert boot.FIXED.unpack_from(reply)[9] == bytes((127, 0, 0, 1))
         until(lambda: records)                     # written just after the answer is sent
-        assert records == [{'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}]
     finally:
         stop.set()
         worker.join(HUNG_SECONDS)
         client.close()
+    # all it will ever write: the other client's question came first and has none
+    assert records == [{'interface': name, 'server': '127.0.0.1', 'to': 'a discovery', 'passed': True}]
 
 
 def test_a_record_that_fails_is_said_and_the_next_question_is_still_answered(monkeypatch):
