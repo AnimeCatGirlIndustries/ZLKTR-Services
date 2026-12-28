@@ -34,6 +34,9 @@ from zlktr_services.util.errors import Refused, require  # noqa: E402
 from zlktr_services.util.render import shell  # noqa: E402
 
 
+CUT = 'the write was cut half way'
+
+
 def volumes(names):
     """{name: sha256} of the flash root's volumes, or None for one an interrupted update left unreadable."""
     found, use = device.running(located=True)['ubi'], flashroot.tools()
@@ -54,18 +57,21 @@ def fail(entry, then):
         if not (words[0].endswith('/ubiupdatevol') and words[1:2] == ['/dev/ubi0_0']):
             return whole(command, *args, **options)
         tool, node, image = words
-        size = int(unit.text(shell('stat', '-c', '%s', image)))
+        size = int(unit.text('wc -c < ' + shell(image)))
         whole(f'head -c {size // 2} {shell(image)} | {shell(tool, node, "-s", size, "-")}', timeout=600, check=False)
         require(unit.text('cat /sys/class/ubi/ubi0_0/upd_marker') == '1', 'the write was not left half done')
         then()
-        raise unit.Unreachable('the write was cut half way')
+        raise unit.Unreachable(CUT)
     with patch.object(unit, 'run', run):
         try:
             flashroot.update(entry)
         except Refused as failed:
+            require(CUT in str(failed), f'the update failed before its cut: {failed}')
             print(f'the update failed as it should: {failed}', flush=True)
             saved = max((store.store() / 'flashroot').iterdir())
             require(f'xs flashroot restore {saved}' in str(failed), 'the failure does not name its way back')
+            image = flashroot.system_volume(entry)[0]
+            require((saved / 'system.bin').read_bytes()[:len(image)] != image, 'the chip already held the image: name another')
             return saved
     raise SystemExit('the update passed although its write was cut')
 
@@ -108,6 +114,7 @@ def main():
         def first(stop):
             before = volumes(names)
             require(None not in before.values(), 'the chip starts with an interrupted update')
+            require(unit.text('command -v pidof || true'), 'the recovery image has no pidof: a restore could not see a write left running')
             saved = fail(args.image, lambda: None)
             broken = volumes(names)
             require(broken == before | {names[0]: None}, f'after the cut the volumes are {broken}')
