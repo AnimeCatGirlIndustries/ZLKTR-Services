@@ -33,7 +33,6 @@ from zlktr_services.util import store  # noqa: E402
 from zlktr_services.util.errors import Refused, require  # noqa: E402
 from zlktr_services.util.render import shell  # noqa: E402
 
-
 CUT = 'the write was cut half way'
 
 
