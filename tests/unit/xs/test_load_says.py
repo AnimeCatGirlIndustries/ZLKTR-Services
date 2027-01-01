@@ -245,16 +245,17 @@ def test_a_load_that_failed_takes_nothing_from_the_one_that_runs(controller, ima
     controller()
     at = earlier(3600)
     earlier(61, 'load', image=image, who='linux')
-    failed = earlier(60, 'load FAILED', image=image, who='linux')
+    failed = earlier(60, 'load FAILED', image=image, who='linux', handed_over=False)
     assert kexec.running() == f'{OLD}, loaded by deck at {at}; the last load, of {image}, was by linux at {failed} (load FAILED)'
 
 
+@pytest.mark.parametrize('more', [{'handed_over': True}, {}])           # an older xs says nothing of it
 @pytest.mark.parametrize('who', ['deck', 'linux'])
-def test_an_image_that_answers_late_is_the_last_loads(controller, who):
+def test_an_image_that_answers_late_is_the_last_loads(controller, who, more):
     controller()
     earlier(3600, who=who)
     earlier(301, 'load', who='linux')
-    at = earlier(120, 'load FAILED', who='linux', handed_over=True)
+    at = earlier(120, 'load FAILED', who='linux', **more)
     assert kexec.running() == f'{OLD}, loaded by linux at {at}'
 
 
