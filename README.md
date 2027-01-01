@@ -80,9 +80,9 @@ Services agrees to three parts of the umbrella's guide:
 [Kernel work in a worktree](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#kernel-work-in-a-worktree):
 a checkout whose environment is not synced is refused by the tools that use it, which name
 `uv sync --locked`;
-[Wide builds](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#wide-builds), for the
-`build` lease; and [Emulator time](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#emulator-time),
-for the emulator's places. What Services does for the last two is in the
+[Wide builds](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#wide-builds), which
+take no lease; and [Emulator time](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#emulator-time),
+for the emulator's places. What Services does for those is in the
 [lease section](docs/architecture.md#leases).
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or

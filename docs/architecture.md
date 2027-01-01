@@ -194,9 +194,9 @@ at once with a job cap.
   build store. They are read when `run` is called and again when its turn comes, before the command starts;
   a refusal exits 75 at once, whatever `--wait` says, with one line that begins `not started:` and names the
   disk, what it has free and what is needed. Waiting does not make room: a caller that repeats a run on 75
-  stops at that line. A resource with no figure, `unit` among them, is never asked, nor is a command under a lease its caller holds. A disk that
-  cannot be read is passed over, and said when `run` is called. What the check does not see: a disk that fills after the start,
-  and work started without a lease. `status` does not ask it.
+  stops at that line. A resource with no figure, `unit` among them, is never asked, nor is a command under a
+  lease its caller holds. A disk that cannot be read is passed over, and said when `run` is called. What the
+  check does not see: a disk that fills after the start, and work started without a lease. `status` does not ask it.
 - Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`
   entry say why: `reason` is `held` (with `held_by` and `waiting`) or `disk` (with `free` and
   `needed`, in bytes). A refusal for the disk is 75 even where that disk is so full that neither its entry
@@ -224,7 +224,8 @@ at once with a job cap.
 The commands that change or run something on the controller take the `unit` lease themselves: `xs load`,
 `xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`, `xs flashroot
 install/update/restore` and `xs bootenv write`. Reading the controller takes no lease: the read-only `plan` of each
-writer, `xs bootloader capture`, `xs load --plan`, `xs unit` and `xs bootenv show` run without one.
+writer, `xs bootloader capture`, `xs load --plan`, `xs unit status` and `xs bootenv show` run without one.
+`xs unit ssh` takes none either, whatever is done in it: for a change made that way, take `unit` by hand.
 
 A lease keeps cooperating sessions apart. The holder's name is an environment variable anyone can set, so it
 is not a security boundary.

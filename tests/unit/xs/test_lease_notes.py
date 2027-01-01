@@ -28,7 +28,7 @@ def noted(*words, token=None):
 
 
 def test_a_holder_changes_its_own_notes_and_nothing_else_of_its_note():
-    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'jobs=2', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a test', '--note', 'jobs=2', '--'] + SLEEP)
     try:
         until(lambda: taken(build))
         before = lease.holder('build')
@@ -51,7 +51,7 @@ def test_a_holder_changes_its_own_notes_and_nothing_else_of_its_note():
 
 def test_only_the_holder_s_own_command_changes_a_note():
     assert noted('stage=1').returncode == 2
-    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a test', '--'] + SLEEP)
     try:
         until(lambda: taken(build))
         before = lease.holder('build')
@@ -77,7 +77,7 @@ def test_a_sole_holder_s_note_changes_in_every_place():
 
 
 def test_note_changes_made_at_once_are_all_kept():
-    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--note', 'pad=' + 'x' * 400, '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a test', '--note', 'pad=' + 'x' * 400, '--'] + SLEEP)
     try:
         until(lambda: taken(build))
         token = lease.holder('build')['token']
@@ -94,7 +94,7 @@ def test_note_changes_made_at_once_are_all_kept():
 
 
 def test_a_note_too_long_to_be_read_back_is_refused_and_the_note_stays():
-    build = start(XS + ['lease', 'run', 'build', '--for', 'a wide build', '--'] + SLEEP)
+    build = start(XS + ['lease', 'run', 'build', '--for', 'a test', '--'] + SLEEP)
     try:
         until(lambda: taken(build))
         before = lease.holder('build')

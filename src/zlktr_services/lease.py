@@ -46,7 +46,7 @@ POLL_SECONDS = 0.5
 # Resources with more than one place: each slot is its own lock, `leases/RESOURCE.N.lock`. A run takes
 # whichever is free; `sole` takes all of them or none.
 # The emulator's places are half the host's processors, rounded up: a machine on the counted clock takes one host
-# thread, and the other half is what a capped build takes. Measured on the owner's workstation (eight processors,
+# thread, and the other half is left to builds. Measured on the owner's workstation (eight processors,
 # 2026-12-26) with nothing else running: four counted machines at once ran 39 of the kernel's cases, all passing,
 # in 240 to 253 s each against 182 and 198 s for two at once and 220 s for one alone; one sample for each count, no
 # deck machine among them. Beside a cold build at four jobs the four took 476 to 480 s each, every case passing, at a

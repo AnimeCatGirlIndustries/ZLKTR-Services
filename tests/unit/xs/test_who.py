@@ -51,12 +51,12 @@ def test_a_component_on_its_own_is_named_too(worktree, monkeypatch):
 @pytest.mark.parametrize('name, shown', [('deck', 'deck'), ('', 'an unnamed session in deck-work')])
 def test_status_says_which_session_runs_what_on_which_component(worktree, monkeypatch, name, shown):
     monkeypatch.setenv('ZLKTR_HOLDER', name)
-    holder = start(XS + ['lease', 'run', 'build', '--for', 'zig build check', '--', *SLEEP], cwd=worktree / 'zlktr-xz')
+    holder = start(XS + ['lease', 'run', 'build', '--for', 'a test', '--', *SLEEP], cwd=worktree / 'zlktr-xz')
     until(lambda: taken(holder))
     status = subprocess.run(XS + ['lease', 'status', 'build'], capture_output=True, text=True, timeout=HUNG_SECONDS)
-    assert status.stdout.startswith(f'build: {shown} on zlktr-xz, for zig build check, since ')
+    assert status.stdout.startswith(f'build: {shown} on zlktr-xz, for a test, since ')
     entry = journal.tail(1)[0]
-    assert (entry['who'], entry['component'], entry['purpose']) == (shown, 'zlktr-xz', 'zig build check')
+    assert (entry['who'], entry['component'], entry['purpose']) == (shown, 'zlktr-xz', 'a test')
     assert getpass.getuser() not in json.dumps([entry['who'], status.stdout.split(',')[0]])
 
 
