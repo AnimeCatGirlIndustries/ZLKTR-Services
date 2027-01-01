@@ -171,6 +171,14 @@ def test_install_writes_exactly_the_packages_blocks_and_nothing_else(tmp_path, c
         f'{name}-after.raw', f'{name}-before.raw', 'manifest.json', 'result.json']
 
 
+def test_a_slot_is_not_written_on_a_controller_that_is_not_clean(tmp_path, controller, monkeypatch):
+    unit_ = controller(STOCK)
+    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['the deck program is running'])
+    with pytest.raises(ValueError, match='^the deck program is running$'):
+        slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
+    assert unit_.writes == [] and unit_.files == {}
+
+
 def test_a_package_for_the_other_slot_is_refused_before_the_controller_is_asked(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, ECC, letter='a')
     unit_ = controller(STOCK, letter='a')

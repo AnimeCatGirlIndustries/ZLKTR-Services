@@ -503,3 +503,27 @@ def test_a_running_release_is_refused_with_nothing_written(tmp_path, controller,
     with pytest.raises(ValueError, match='writing a loader requires the recovery image'):
         delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
     assert unit.writes == [] and unit.files == {}
+
+
+@pytest.mark.parametrize('asked, answer, why', [
+    ('cat /proc/device-tree/model', 'Pioneer DJ XDJ-XZ', 'the package is for emulator, the controller is hardware'),
+    ('/sbin/mtd-block-write --version', 'mtd-block-write v0', 'the bounded raw MTD writer is required'),
+    ('i=0; while pidof', 'running', 'is still running on the controller'),
+    ('sha256sum /sbin/mtd-block-write', '0' * 64 + '  x', 'mtd-block-write differs from qualified input'),
+    ('sha256sum /sbin/recovery-reboot', '0' * 64 + '  x', 'recovery-reboot differs from qualified input'),
+    ('cat /sys/class/reboot-mode', 'normal', 'secondary reboot mode unavailable')])
+def test_a_recovery_that_is_not_as_the_write_needs_it_is_refused_with_nothing_written(tmp_path, controller, monkeypatch, asked, answer, why):
+    unit = controller(STOCK)
+    run = unit.run
+    monkeypatch.setattr(delivery.unit, 'run', lambda command, *rest, **named: (answer + '\n').encode() if command.startswith(asked) else run(command, *rest, **named))
+    with pytest.raises(ValueError, match=why):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert unit.writes == [] and unit.files == {}
+
+
+def test_a_loader_is_not_written_on_a_controller_that_is_not_clean(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+    monkeypatch.setattr(delivery.kexec, 'clean_runtime', lambda: ['storage mounted at /mnt'])
+    with pytest.raises(ValueError, match='^storage mounted at /mnt$'):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert unit.writes == [] and unit.files == {}
