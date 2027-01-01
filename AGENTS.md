@@ -33,8 +33,9 @@ xs lease release RESOURCE
 xs lease note RESOURCE KEY=VALUE   # under `lease run`: change the holder's notes
 ```
 
-- `unit` covers changes and commands on the controller. `xs load` and `xs bootenv write`
-  acquire it automatically. Hardware work, deployment, restarts and each NAND write
+- `unit` covers changes to the controller. Reading it takes no lease and no asking, as long
+  as it takes nothing from a running program and clears nothing. `xs load` and
+  `xs bootenv write` acquire the lease automatically. Hardware work, deployment, restarts and each NAND write
   require explicit direction. Leases only coordinate access.
 - `kernel-build` is exclusive. `emulator` grants a slot for each of half the host's
   processors (four on eight) via `XS_LEASE_SLOT`, for machines on the counted clock.
