@@ -17,11 +17,9 @@ root, which an attaching utility image mounts, so the handoff must release its v
 import argparse
 import json
 from pathlib import Path
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import load  # noqa: E402
-import machine  # noqa: E402
+import load
+import machine
 
 
 def main():

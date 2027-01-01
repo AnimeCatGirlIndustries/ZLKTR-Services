@@ -11,10 +11,10 @@ The secondary restart after an install is tests/emulator/bootloader.py's `restar
 import argparse
 import json
 from pathlib import Path
-from unittest.mock import patch
 
-from zlktr_services import unit
-from zlktr_services.delivery import remote, slot
+import machine
+
+from zlktr_services.delivery import slot
 
 
 def main():
@@ -24,10 +24,7 @@ def main():
     parser.add_argument('operation', choices=('plan', 'install', 'restore'))
     parser.add_argument('path', type=Path)
     args = parser.parse_args()
-    ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
-    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
-        if remote.target() != 'emulator':
-            raise ValueError('kernel slot regression requires QEMU')
+    with machine.controller(args.port):
         result = slot.plan(args.path) if args.operation == 'plan' else slot.write(args.path, args.operation)
     args.out.write_text(json.dumps(result, indent=2) + '\n')
 

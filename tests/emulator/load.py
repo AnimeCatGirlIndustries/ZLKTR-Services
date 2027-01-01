@@ -11,8 +11,10 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import machine
+
 from zlktr_services import unit
-from zlktr_services.delivery import kexec, remote
+from zlktr_services.delivery import kexec
 from zlktr_services.image import payload
 from zlktr_services.util.hashing import sha256
 
@@ -24,11 +26,8 @@ START_SECONDS = 900
 def loads(port, images):
     """Load each image in turn on the emulated machine at `port` with the production path; each must come back as a
     recovery image with a new boot id and a clean runtime. Returns one record per load."""
-    ssh = ['ssh', '-S', 'none', '-p', str(port), *unit.OPTIONS, 'root@127.0.0.1']
     results = []
-    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh), patch.object(kexec, 'START_SECONDS', START_SECONDS):
-        if remote.target() != 'emulator':
-            raise ValueError('load regression requires the QEMU XDJ-XZ model')
+    with machine.controller(port), patch.object(kexec, 'START_SECONDS', START_SECONDS):
         for path in images:
             image = payload.read(path)
             before = unit.text('cat /proc/sys/kernel/random/boot_id')

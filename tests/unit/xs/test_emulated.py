@@ -6,9 +6,10 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import load
+import machine
 import pytest
 
-from tests.emulator import machine
 from zlktr_services.delivery import kexec
 
 TREE = '/dts-v1/;\n/ { aliases { ethernet0 = "/soc/ethernet@2188000"; }; soc { ethernet@2188000 { }; }; };\n'
@@ -63,10 +64,22 @@ def test_a_machine_that_stops_in_the_middle_of_an_answer_is_asked_again(tmp_path
     assert len(asked) > 1
 
 
+def test_only_an_emulated_controller_is_taken_for_one(monkeypatch):
+    own = machine.unit.ssh
+    monkeypatch.setattr(machine.remote, 'target', lambda: 'emulator')
+    with machine.controller(7):
+        assert machine.unit.ssh(named=True, fresh=True) == machine.ssh(7)
+    assert machine.unit.ssh is own
+    monkeypatch.setattr(machine.remote, 'target', lambda: 'hardware')
+    with pytest.raises(SystemExit, match='no emulated controller'):
+        with machine.controller(7):
+            raise AssertionError('the block ran')
+    assert machine.unit.ssh is own
+
+
 def test_a_load_on_an_emulated_controller_has_longer_than_the_controllers_limit(monkeypatch):
-    from tests.emulator import load
     limits = []
-    monkeypatch.setattr(load.remote, 'target', lambda: 'emulator')
+    monkeypatch.setattr(machine.remote, 'target', lambda: 'emulator')
     monkeypatch.setattr(load.payload, 'read', lambda path: SimpleNamespace(data=b'', image_id='x'))
     monkeypatch.setattr(load.unit, 'text', lambda command, **options: 'boot')
     monkeypatch.setattr(kexec, 'plan', lambda data: dict(ready=True))

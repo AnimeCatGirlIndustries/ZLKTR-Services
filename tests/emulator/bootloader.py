@@ -10,10 +10,10 @@ for copy 1; the loader copy is the one the nand-boot package names.
 import argparse
 import json
 from pathlib import Path
-from unittest.mock import patch
 
-from zlktr_services import unit
-from zlktr_services.delivery import bootloader, remote
+import machine
+
+from zlktr_services.delivery import bootloader
 
 
 def main():
@@ -25,10 +25,7 @@ def main():
     parser.add_argument('operation', choices=('capture', 'plan', 'install', 'restore', 'arm', 'restart'))
     parser.add_argument('path', type=Path)
     args = parser.parse_args()
-    ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
-    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
-        if remote.target() != 'emulator':
-            raise ValueError('bootloader regression requires QEMU')
+    with machine.controller(args.port):
         if args.operation in ('install', 'restore'):
             result = bootloader.write(args.path, args.operation, writer=args.writer)
         else:

@@ -11,10 +11,10 @@ flash-root table, on a copy of a NAND file (a copy: the machine writes it).
 import argparse
 import json
 from pathlib import Path
-from unittest.mock import patch
 
-from zlktr_services import unit
-from zlktr_services.delivery import flashroot, remote
+import machine
+
+from zlktr_services.delivery import flashroot
 
 
 def main():
@@ -25,10 +25,7 @@ def main():
     parser.add_argument('path', type=Path)
     parser.add_argument('--plan', action='store_true', help='a restore up to its first write')
     args = parser.parse_args()
-    ssh = ['ssh', '-S', 'none', '-p', str(args.port), *unit.OPTIONS, 'root@127.0.0.1']
-    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
-        if remote.target() != 'emulator':
-            raise ValueError('the flash-root regression requires QEMU')
+    with machine.controller(args.port):
         if args.operation == 'plan':
             result = flashroot.plan(args.path)
         elif args.operation == 'install':

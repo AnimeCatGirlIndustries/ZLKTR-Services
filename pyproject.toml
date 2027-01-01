@@ -37,6 +37,7 @@ python-preference = "only-managed"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
+pythonpath = ["tests/emulator"]
 cache_dir = ".cache/pytest"
 tmp_path_retention_policy = "failed"
 tmp_path_retention_count = 1

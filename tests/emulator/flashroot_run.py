@@ -20,18 +20,16 @@ import json
 import os
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import machine  # noqa: E402
+import machine
 
-from zlktr_services import unit  # noqa: E402
-from zlktr_services.delivery import device, flashroot, remote  # noqa: E402
-from zlktr_services.util import store  # noqa: E402
-from zlktr_services.util.errors import Refused, require  # noqa: E402
-from zlktr_services.util.render import shell  # noqa: E402
+from zlktr_services import unit
+from zlktr_services.delivery import device, flashroot
+from zlktr_services.util import store
+from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.render import shell
 
 CUT = 'the write was cut half way'
 
@@ -95,9 +93,7 @@ def main():
             console = args.out.with_name(f'{args.out.name}.{name}.console.log')
             with machine.started(command, args.kernel, args.initrd, console, chip) as (port, stop):
                 # the saves are the run's own, not this host's store's
-                with patch.object(unit, 'ssh', lambda named=False, fresh=False: machine.ssh(port)), \
-                        patch.dict(os.environ, {store.STORE_VARIABLE: str(own)}):
-                    require(remote.target() == 'emulator', 'the run writes a chip: only an emulated one')
+                with machine.controller(port), patch.dict(os.environ, {store.STORE_VARIABLE: str(own)}):
                     return work(stop)
 
         def restored(case, before, saved):

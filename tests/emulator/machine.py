@@ -9,9 +9,10 @@ import signal
 import subprocess
 import tempfile
 import time
+from unittest.mock import patch
 
 from zlktr_services import unit
-from zlktr_services.delivery import kexec
+from zlktr_services.delivery import kexec, remote
 from zlktr_services.util import store
 
 ADDRESS = bytes.fromhex('020000000001')
@@ -35,6 +36,16 @@ def emulator(tag):
 def ssh(port):
     """The SSH command line to the machine whose forward is `port`."""
     return ['ssh', '-S', 'none', '-p', str(port), *unit.OPTIONS, 'root@127.0.0.1']
+
+
+@contextlib.contextmanager
+def controller(port):
+    """The delivery code's controller is the machine whose SSH forward is `port`, for the block; refused when what
+    answers there is no emulated one, since the programs here write chips."""
+    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh(port)):
+        if remote.target() != 'emulator':
+            raise SystemExit('what answers on this port is no emulated controller: nothing was done')
+        yield
 
 
 def up(run, launched):
