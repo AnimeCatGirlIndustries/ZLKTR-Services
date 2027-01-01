@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 
-from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.errors import require
 from zlktr_services.util.hashing import sha256
 from zlktr_services.util.store import build
 
@@ -79,15 +79,6 @@ def region(contract, name):
     """(addr, size) of a memory region the loader uses."""
     found = contract['memory'][name]
     return found['addr'], found['size']
-
-
-def agrees(contract, declared):
-    """Refused unless an image tree's partitions ({label: (offset, size)}) have the loader's compiled-in ones where the
-    loader has them: a loader reads its environment and starts slots at fixed places."""
-    for label, place in partitions(contract).items():
-        if tuple(declared.get(label, ())) != place:
-            raise Refused(f'the loader has {label} at {place[0]:#x}, {place[1]:#x} bytes; the image\'s tree has '
-                          + (f'{declared[label][0]:#x}, {declared[label][1]:#x} bytes' if label in declared else 'no such partition'))
 
 
 def of(record):

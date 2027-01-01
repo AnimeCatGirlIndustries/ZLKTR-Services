@@ -34,6 +34,11 @@ def held(resource, *extra, environment=None):
     return process
 
 
+def holder(resource):
+    """The note of whoever holds a resource with one place, or None when it is free."""
+    return next(iter(lease.holders(resource)), None)
+
+
 def stop(process):
     process.kill()
     process.wait()
@@ -51,7 +56,7 @@ def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'the first session')
     first = held('kernel-build', '--note', 'run=/somewhere/run-1')
     try:
-        note = lease.holder('kernel-build')
+        note = holder('kernel-build')
         assert (note['resource'], note['holder'], note['purpose'], note['pid']) == ('kernel-build', 'the first session', 'a test', first.pid)
         assert note['notes'] == {'run': '/somewhere/run-1'} and note['started'] <= time.time() and note['starter']
         second = xs('lease', 'run', 'kernel-build', '--for', 'another', '--', *PRINT_PID)
@@ -78,7 +83,7 @@ def test_a_lease_ends_with_its_process_however_it_dies():
     first = held('kernel-build')
     os.kill(first.pid, signal.SIGKILL)
     first.wait()
-    assert lease.holder('kernel-build') is None
+    assert holder('kernel-build') is None
     assert xs('lease', 'run', 'kernel-build', '--for', 'next', '--', *PRINT_PID).returncode == 0
 
 
@@ -135,14 +140,14 @@ def test_hold_and_release(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'a session')
     taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '10')
     assert taken.returncode == 0 and f'unit held: a session on {COMPONENT}, for a capture' in taken.stdout and 'until' in taken.stdout
-    note = lease.holder('unit')
+    note = holder('unit')
     try:
         assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '10').returncode == lease.HELD
         # another session does not release it
         other = xs('lease', 'release', 'unit', env=os.environ | {'ZLKTR_HOLDER': 'someone else'})
-        assert other.returncode == 1 and 'another holder' in other.stderr and lease.holder('unit') is not None
+        assert other.returncode == 1 and 'another holder' in other.stderr and holder('unit') is not None
         assert xs('lease', 'release', 'unit').stdout == 'unit released\n'
-        assert lease.holder('unit') is None
+        assert holder('unit') is None
         assert xs('lease', 'release', 'unit').stdout == 'unit was free\n'
     finally:
         try:
@@ -344,7 +349,7 @@ def test_a_lease_kept_by_what_its_command_started_says_the_command_is_gone(store
         assert f'that process is gone and one it started still holds the lease: lsof {lock} names it' in shown.stdout
     finally:
         os.kill(child, signal.SIGKILL)
-    until(lambda: lease.holder('unit') is None)
+    until(lambda: holder('unit') is None)
     # the note stays in the file and means nothing: nothing was cleared, and nothing needs to be
     assert json.loads(lock.read_text())['purpose'] == 'a test'
     assert xs('lease', 'status', 'unit').stdout == 'unit: free\n'
@@ -502,7 +507,7 @@ def test_a_waiter_does_not_pass_a_holder_whose_file_was_removed():
     first = start(XS + ['lease', 'run', 'unit', '--for', 'first', '--'] + SLEEP)
     second = None
     try:
-        until(lambda: lease.holder('unit') is not None)
+        until(lambda: holder('unit') is not None)
         second = queued('unit')
         lease.path('unit').unlink()
         time.sleep(1.5)

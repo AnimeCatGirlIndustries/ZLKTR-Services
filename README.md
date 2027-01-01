@@ -24,7 +24,6 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 | `src/zlktr_services/util/` | Shared pieces: the store, the journal, hashing, refusals, the one renderer for JSON, shell and device-tree text |
 | `stock/` | Builds of the vendor's Linux 3.0 kernel, for observing the original software: [stock/README.md](stock/README.md) |
 | `tools/` | Capture tools for the stock software and its screen, and a small MII register reader |
-| `probes/` | A TFTP client for the controller, used to measure transfers |
 | `tests/unit/` | The unit tests: no controller, no emulator |
 | `tests/emulator/` | The delivery paths run against an emulated controller: the kexec regression and the failed flash root update start their own (`kexec_run.py`, `flashroot_run.py`); the loader and slot paths run in the boot loader project's suites |
 | `docs/` | The documents below |
@@ -40,7 +39,6 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 | [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock software and of its screen |
 | [docs/sittings.md](docs/sittings.md) | Operator checklist for hardware verification |
 | [docs/plan.md](docs/plan.md) | What works, and what comes next |
-| [docs/controller-lifecycle-plan.md](docs/controller-lifecycle-plan.md) | The controller lifecycle refactoring: its work packages, what is done, and what comes next |
 | [AGENTS.md](AGENTS.md) | How work is done in this repository, and how to take a lease |
 
 ## Build and test
@@ -72,9 +70,8 @@ once for the machine, not per checkout, and `xs` finds them itself. See
 [the store and the journal](docs/architecture.md#the-store-and-the-journal).
 Keep these directories out of cache cleanup.
 
-Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. So a
-change to the format of the store, of a lease note or of a journal entry stays readable by older
-checkouts, or it lands in every checkout at once.
+Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. A format is
+changed outright, with nothing kept for an older checkout: that checkout is brought to `main`.
 
 Services agrees to three parts of the umbrella's guide:
 [Kernel work in a worktree](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#kernel-work-in-a-worktree):

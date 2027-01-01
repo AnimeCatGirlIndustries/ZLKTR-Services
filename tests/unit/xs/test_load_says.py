@@ -70,7 +70,7 @@ def earlier(seconds, verb='loaded', image=OLD, who='deck', device='hardware', **
     """A line of the journal from `seconds` ago."""
     at = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() - seconds))
     with open(store.store() / journal.NAME, 'a') as f:
-        f.write(json.dumps({'at': at, 'who': who, 'verb': verb, 'image': image} | ({'device': device} if device else {}) | more) + '\n')
+        f.write(json.dumps({'at': at, 'who': who, 'verb': verb, 'image': image, 'device': device} | more) + '\n')
     return at
 
 
@@ -233,13 +233,6 @@ def test_what_runs_is_said_without_a_journal_and_without_a_tree(controller, monk
     assert [line.split('image ')[1] for line in capsys.readouterr().out.splitlines()] == [f'{OLD}, started by kexec'] * 2
 
 
-def test_an_older_xs_names_no_kind_of_controller_and_its_load_counts(controller):
-    controller()
-    earlier(3600)
-    at = earlier(60, who='linux', device=None)
-    assert kexec.running() == f'{OLD}, loaded by linux at {at}'
-
-
 @pytest.mark.parametrize('image', [OLD, 'bbbbbbbbbbbb'])
 def test_a_load_that_failed_takes_nothing_from_the_one_that_runs(controller, image):
     controller()
@@ -249,13 +242,12 @@ def test_a_load_that_failed_takes_nothing_from_the_one_that_runs(controller, ima
     assert kexec.running() == f'{OLD}, loaded by deck at {at}; the last load, of {image}, was by linux at {failed} (load FAILED)'
 
 
-@pytest.mark.parametrize('more', [{'handed_over': True}, {}])           # an older xs says nothing of it
 @pytest.mark.parametrize('who', ['deck', 'linux'])
-def test_an_image_that_answers_late_is_the_last_loads(controller, who, more):
+def test_an_image_that_answers_late_is_the_last_loads(controller, who):
     controller()
     earlier(3600, who=who)
     earlier(301, 'load', who='linux')
-    at = earlier(120, 'load FAILED', who='linux', **more)
+    at = earlier(120, 'load FAILED', who='linux', handed_over=True)
     assert kexec.running() == f'{OLD}, loaded by linux at {at}'
 
 

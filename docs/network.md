@@ -14,7 +14,7 @@ sends the host name `xdj-xz`.
 `xs unit ssh` and the other controller verbs find the controller by that name, asked of the
 router ([reaching the controller](architecture.md#reaching-the-controller)). This is the one
 thing still asked of the router, and it needs a router that names its DHCP clients;
-[the plan](network-plan.md#steps), step 2, replaces it with mDNS.
+mDNS is to replace it ([the plan](plan.md#open-integration-work)).
 
 ## macOS Local Network permission
 
@@ -36,10 +36,6 @@ server, which holds nothing about this host or the controller.
 | Where | one socket an interface, UDP 67, bound to that interface; the answer is broadcast from it to UDP 68 |
 | A change of port, lease or interface | followed within 2 s, with no restart: the interfaces are read again and each change is said (`boot server: answering a loader on IF as ADDRESS`) |
 | Record | each answer in the journal as `boot server answer` (interface, the address given, to what); the asking machine's address never |
-
-A loader takes this answer only once it is built to (xz-uboot, the proxyDHCP option): until that
-build is on a unit, the unit's loader reads only the lease's next-server field:
-[the plan](network-plan.md#until-step-1-is-on-the-unit) says what that means.
 
 The answer never stops in silence. A turn in which anything fails (an answer's journal record,
 reading the host's interfaces) is said on the server's console, recorded as `boot server answer`

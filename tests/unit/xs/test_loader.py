@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""A loader build's contract: read only through its manifest, checked, and compared with an image's tree."""
-from conftest import TABLE
+"""A loader build's contract: read only through its manifest, and checked."""
 import pytest
 
 from zlktr_services.image import loader
@@ -29,15 +28,6 @@ def test_a_contract_that_does_not_hold_together_is_refused(tmp_path, loader_buil
     change(contract)
     with pytest.raises(Refused, match=why):
         loader.read(loader_build(tmp_path / 'b', contract))
-
-
-def test_an_image_tree_must_have_the_loaders_partitions_where_it_has_them(contract):
-    table = {label: (offset, size) for label, (_, offset, size) in TABLE.items()}
-    loader.agrees(contract, table)
-    with pytest.raises(Refused, match='the loader has env at 0x400000'):
-        loader.agrees(contract, table | {'env': (0x400000, 0x80000)})
-    with pytest.raises(Refused, match='no such partition'):
-        loader.agrees(contract, {k: v for k, v in table.items() if k != 'kernel_a'})
 
 
 def test_a_package_resolves_its_contract_in_the_store_by_build_and_hash(published):

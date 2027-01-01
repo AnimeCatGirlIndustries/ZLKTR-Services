@@ -15,7 +15,6 @@ standard tools: `nanddump`, `flash_erase` and `nandwrite` (mtd-utils or BusyBox)
 recovery image have them; a system without `flash_erase` is refused before anything is read or saved. The block as it
 was is saved in the store first; writing that file back is the way out.
 """
-from pathlib import Path
 import re
 import struct
 import time
@@ -170,9 +169,3 @@ def write(block, say=print):
     journal.record('bootenv written', after=sha256(block))
     say('5. read back and compared: the controller holds the new environment')
     return kept
-
-
-def newest_saved():
-    """The most recently saved block's file, or None."""
-    files = sorted(Path(store() / 'bootenv').glob('*.bin')) if (store() / 'bootenv').is_dir() else []
-    return files[-1] if files else None

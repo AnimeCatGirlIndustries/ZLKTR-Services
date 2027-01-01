@@ -37,7 +37,7 @@ from zlktr_services.util.store import HOLDER_VARIABLE, environment, place, store
 # sysexits' EX_TEMPFAIL: nothing was started, because another holds the resource or a disk has too little room
 HELD = 75
 NAME = re.compile(r'[a-z][a-z0-9-]*')
-# A reader tests a lock by sharing it for an instant (`holder`), which refuses a taker for that instant, so one
+# A reader tests a lock by sharing it for an instant (`_note`), which refuses a taker for that instant, so one
 # refused attempt is not yet a holder.
 ATTEMPTS, ATTEMPT_SECONDS = 5, 0.02
 POLL_SECONDS = 0.5
@@ -194,12 +194,6 @@ def holders(resource):
     return found
 
 
-def holder(resource):
-    """The note of whoever holds a resource with one place, or None when it is free."""
-    found = holders(resource)
-    return found[0] if found else None
-
-
 # Waiting is first come, first served. A waiter takes a ticket, `leases/RESOURCE.queue/NNNNNNNN`, holding
 # its note, and keeps a lock on it while it waits; only the lowest live ticket tries the resource. A
 # ticket nobody holds a lock on is a dead waiter's, and whoever finds it removes it.
@@ -349,32 +343,13 @@ def _new_note(resource, purpose, notes=None, until=None):
 NOTE_BYTES = 65536
 
 
-@contextmanager
-def _writing():
-    """One writer of notes at a time: a lock on the leases' directory. A holder writes its own note under it, and
-    so does a command changing its holder's notes, which reads, compares and writes under it; a change that
-    straddles the end of a lease is then written before the next holder's own note, never over it."""
-    fd = os.open(path('any').parent, os.O_RDONLY)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
-
-
-def _put(fd, note):
-    """A note's bytes, under `_writing`: the new bytes first, then the length, so a reader never finds the file empty."""
+def _write(fd, note):
+    """Write a holder's note: the new bytes first, then the length, so a reader never finds the file empty."""
     data = json.dumps(note).encode()
     if len(data) > NOTE_BYTES:
         raise ValueError(f'a note of {len(data)} bytes: {NOTE_BYTES} is the most a lease\'s note holds')
     os.pwrite(fd, data, 0)
     os.ftruncate(fd, len(data))
-
-
-def _write(fd, note):
-    """Write a holder's note."""
-    with _writing():
-        _put(fd, note)
 
 
 def _become(command, given):
@@ -502,32 +477,6 @@ def hold(resource, purpose, minutes, wait=0, sole=False):
             _tell(child.stderr.read().decode().rstrip('\n'))
             sys.exit(child.returncode or 1)
         time.sleep(0.05)
-
-
-def annotate(resource, changes):
-    """Change the notes of the lease this process works under: `changes` maps a key to its new value, or to None to
-    take it out. Only the holder's own command does this: it carries the token `run` gave it. The rest of the note
-    stays as it is. Returns the notes as they are now; ValueError when this process works under no such lease."""
-    token = os.environ.get(token_variable(resource))
-    notes = None
-    with _writing():
-        mine = [(lock, held) for _slot, lock in places(resource) for held in [_note(lock)]
-                if token and held is not None and held.get('token') == token]
-        for lock, held in mine:
-            notes = {key: value for key, value in (held.get('notes') or {}).items() if key not in changes}
-            notes |= {key: value for key, value in changes.items() if value is not None}
-            fd = os.open(lock, os.O_RDWR)
-            try:
-                _put(fd, held | {'notes': notes})
-            finally:
-                os.close(fd)
-            pid = held.get('pid')
-    if notes is None:
-        raise ValueError(f'this command works under no lease of {resource}: only a command started by '
-                         f'`xs lease run {resource}` changes that lease\'s notes')
-    journal.record('lease note', resource=resource, pid=pid, set={key: value for key, value in changes.items() if value is not None},
-                   removed=sorted(key for key, value in changes.items() if value is None))
-    return notes
 
 
 def release(resource):

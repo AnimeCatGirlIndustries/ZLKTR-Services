@@ -1,8 +1,5 @@
 # Services capabilities and open work
 
-The [controller lifecycle development plan](controller-lifecycle-plan.md) tracks the release contract,
-admission, update/restoration, portability and emulator-parity work, including acceptance criteria.
-
 ## Works
 
 | Part | Command |
@@ -23,10 +20,11 @@ admission, update/restoration, portability and emulator-parity work, including a
 
 ## Open integration work
 
-- [No device known to the router](network-plan.md): the loader's boot server by proxyDHCP, the
-  controller found by mDNS, kexec from the release image, and a server that cannot refuse in
-  silence. Until its first step is on the unit, the unit cannot network boot: the router names no
-  boot server.
+- The controller found by mDNS: every image announces its own `.local` name and its SSH service, and `xs`
+  asks for that in place of the router's DNS. Done when `xs unit status` works on utility, recovery and
+  release images with a router that names no clients.
+- `xs select` asks the running server for the image and says what it got, so a stopped server, or one that
+  serves another store, is seen at once.
 
 - Exercise exported TFTP trees through the loader and `zlktr-emu boot`. Record
   the exact loader, kernel and root hashes and evaluate the loader result.

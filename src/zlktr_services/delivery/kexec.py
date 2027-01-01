@@ -153,16 +153,15 @@ def plan(image):
 
 def loaded_by(image, device):
     """(the entry of the load that started `image` on this kind of controller, or None; the newest load's entry, or None).
-    An entry of an older `xs` names no kind and may be this one's. Only a load whose hand-over failed started nothing:
-    one that got no answer, the only failure an older `xs` records, may have been answered late."""
+    Only a load whose hand-over failed started nothing: one that got no answer may have been answered late."""
     newest, failed = None, False
     for entry in journal.newest(LOADS):
-        if entry.get('device', device) != device:
+        if entry.get('device') != device:
             continue
         newest = newest or entry
         if entry.get('image') != image:
             continue
-        if entry['verb'] == 'load FAILED' and not entry.get('handed_over', True):
+        if entry['verb'] == 'load FAILED' and not entry.get('handed_over'):
             failed = True
         elif entry['verb'] == 'load' and failed:
             failed = False          # the same load's beginning

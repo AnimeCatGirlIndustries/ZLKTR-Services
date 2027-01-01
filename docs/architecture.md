@@ -162,10 +162,9 @@ at once with a job cap.
 - A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
 - `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
   inherited, so the lease lasts exactly as long as that process. A process that dies holds nothing, and
-  nothing ever has to judge whether a lease is stale. A place's lock file is not removed by hand. A run that
-  had a free place's file open when it was removed takes the one made in its stead, so no two runs get the
-  place; but an `xs` from before this rule keeps the removed one, and the holder of a held place keeps a
-  lock no later run meets, whichever `xs` it has.
+  nothing ever has to judge whether a lease is stale. A place's lock file is not removed by hand: a run that
+  had a free place's file open when it was removed takes the one made in its stead, but the holder of a held
+  place keeps a lock no later run meets.
 - `xs lease hold ... --minutes N` holds a lease across several commands; it ends by itself after N minutes,
   or with `xs lease release`.
 - When another holds it, `run` exits with status 75 and one line naming the holder. With `--wait SECONDS`
@@ -180,14 +179,7 @@ at once with a job cap.
   ten minutes the umbrella allows a targeted check are judged on a host with no full build beside it. No run
   is refused for the host's load, and none waits for it.
 - Every `xs` on a host has to count the same places, so do not set `PYTHON_CPU_COUNT`, which Python takes
-  for the processors. An `xs` from before this rule counts two, and nothing in the store tells it otherwise.
-  Until every checkout has the rule:
-  - its `--sole` holds places 1 and 2 only and is not alone when a newer `xs` has given out a third;
-  - its `status` calls a free place 3 or 4 a leftover file and prints an `rm` for it. Do not run that: a
-    newer run may have taken the place since, and a later run would then be given the same place;
-  - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;
-  - on a host of one or two processors, which has one place, it can start a second machine, and a newer
-    `--sole` is not alone beside that one.
+  for the processors.
 - A run of `emulator` or `kernel-build` is not started on a disk with too little room, so that a
   full disk stops a start and not a run. What each needs is `ROOM` in `lease.py` (5 GB for a machine, 8 GB for
   a kernel build), with what the figures come from. The disks are those with `TMPDIR`, `/tmp`, the store and the
@@ -200,14 +192,9 @@ at once with a job cap.
 - Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`
   entry say why: `reason` is `held` (with `held_by` and `waiting`) or `disk` (with `free` and
   `needed`, in bytes). A refusal for the disk is 75 even where that disk is so full that neither its entry
-  nor its line can be written. Older entries can also have the reasons `load` and `build`, and a `load` in
-  `lease taken`: from an option that waited for a quiet host, taken out on 2026-12-28.
+  nor its line can be written.
 - A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
   further commands under the same lease.
-- `xs lease note RESOURCE KEY=VALUE...` changes the notes of the lease the command runs under, the ones
-  `status` shows with the holder; `KEY=` takes a key out. Only a command carrying that lease's token does
-  it (exit 2 otherwise), and a hold gives its caller none. Note changes are made one at a time, and a note
-  holds 65536 bytes at most. The journal has a `lease note` entry.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
   `free`, or which session holds it, on which component, what it runs and since when; then who waits. The
   component is the directory of the repository the command was started in, `umbrella` for the umbrella's own.
