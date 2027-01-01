@@ -2,6 +2,7 @@
 """Which session does what on which component: the names in `xs lease status` and in the journal."""
 import getpass
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import tempfile
 from conftest import HUNG_SECONDS, SLEEP, XS, start, taken, until
 import pytest
 
+from zlktr_services import lease
 from zlktr_services.util import journal
 from zlktr_services.util.store import place, who
 
@@ -56,3 +58,42 @@ def test_status_says_which_session_runs_what_on_which_component(worktree, monkey
     entry = journal.tail(1)[0]
     assert (entry['who'], entry['component'], entry['purpose']) == (shown, 'zlktr-xz', 'zig build check')
     assert getpass.getuser() not in json.dumps([entry['who'], status.stdout.split(',')[0]])
+
+
+def test_a_worktree_inside_the_main_checkout_is_the_nearer_one(worktree, monkeypatch):
+    inner = worktree / '.claude' / 'worktrees' / 'linux-work'
+    monkeypatch.chdir(laid(inner) / 'zlktr-xz')
+    assert place() == ('zlktr-xz', 'linux-work')
+
+
+def test_a_repository_with_submodules_of_its_own_is_no_umbrella(worktree, monkeypatch):
+    (worktree / 'zlktr-xz' / '.gitmodules').write_text('')
+    monkeypatch.chdir(worktree / 'zlktr-xz')
+    assert place() == ('zlktr-xz', 'deck-work')
+
+
+def test_a_home_directory_kept_in_git_gives_no_name(worktree, monkeypatch):
+    monkeypatch.setattr(Path, 'home', lambda: worktree)
+    monkeypatch.chdir(worktree)
+    assert place() == (None, None) and who() == 'an unnamed session'
+
+
+def test_a_directory_that_is_gone_is_nowhere(worktree, monkeypatch):
+    gone = worktree / 'gone'
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    assert place() == (None, None) and who() == 'an unnamed session'
+    os.chdir(worktree)
+
+
+@pytest.mark.parametrize('note, shown', [({'holder': 'deck'}, 'deck, for'), ({'holder': ''}, 'an unnamed session, for')])
+def test_an_older_checkouts_holder_is_shown_by_what_it_wrote(note, shown):
+    assert lease.describe(note | {'purpose': 'a run', 'pid': 1, 'started': 0}).startswith(shown)
+
+
+def test_a_verbs_own_lease_says_the_component(worktree, monkeypatch):
+    monkeypatch.chdir(worktree / 'zlktr-xz')
+    with lease.taken('unit', 'load x by kexec'):
+        assert lease.described(lease.holders('unit')).startswith('an unnamed session in deck-work on zlktr-xz, for load x by kexec')
+    assert journal.tail(1)[0]['component'] == 'zlktr-xz'

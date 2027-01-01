@@ -126,13 +126,14 @@ def relative(path):
 
 
 def place():
-    """(component, worktree) of the directory a command was started in: the repository's directory name, `umbrella` for
-    the umbrella's own, and the name of the umbrella's worktree it lies in. None for what it is not in."""
+    """(component, worktree) of the directory a command was started in: the name of the repository's directory, `umbrella`
+    for the umbrella's own, and the name of the nearest umbrella worktree around it. None for what it is not in. A home
+    directory that is a repository is passed over: its name is the user's."""
     try:
         here = Path.cwd()
     except FileNotFoundError:
         return None, None
-    roots = [root for root in (here, *here.parents) if (root / '.git').exists()]
+    roots = [root for root in (here, *here.parents) if (root / '.git').exists() and root != Path.home().resolve()]
     umbrella = next((root for root in roots if (root / '.gitmodules').is_file() and (root / 'zlktr-services').is_dir()), None)
     if not roots:
         return None, None

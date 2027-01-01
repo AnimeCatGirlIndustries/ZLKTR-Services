@@ -30,6 +30,7 @@ from zlktr_services.image import fdt, payload, words
 from zlktr_services.util import journal
 from zlktr_services.util.errors import Refused
 from zlktr_services.util.hashing import sha256
+from zlktr_services.util.redact import redact
 from zlktr_services.util.render import shell
 
 STAGE = '/tmp/xs-load'
@@ -150,42 +151,85 @@ def plan(image):
                 ready=not problems, blockers=problems)
 
 
-def running():
-    """One line about what the controller runs: the image's id, how it was started and, for a load, who made it and when."""
+def loaded_by(image, device):
+    """(the entry of the load that started `image` on this kind of controller, or None; the newest load's entry, or None).
+    An entry of an older `xs` names no kind and may be this one's. A load that failed started nothing, as far as it saw."""
+    newest, failed = None, None
+    for entry in journal.newest(LOADS):
+        if entry.get('device', device) != device:
+            continue
+        newest = newest or entry
+        if entry.get('image') != image:
+            continue
+        if entry['verb'] == 'load FAILED':
+            failed = entry['who']
+        elif entry['verb'] == 'load' and entry['who'] == failed:
+            failed = None
+        else:
+            return entry, newest
+    return None, newest
+
+
+def running(device=None):
+    """One line about what the controller runs: the image's id, how it was started and, for a load, which session made it
+    and when, as far as the journal says. `device` is what the controller is (`remote.target`), asked when not given."""
     line = dict(word.partition('=')[::2] for word in remote.words())
     image, source = line.get(words.IMAGE, 'not one of ours'), line.get(words.SOURCE, '?')
-    last = journal.last(LOADS, device=remote.target()) if source == 'kexec' else None
-    if last is None:
-        return f'{image}, started by {source}'
-    whose = f'by {last["who"]} at {last["at"]}'
-    return f'{image}, loaded {whose}' if last['image'] == image else f'{image}, started by {source}; the last load, of {last["image"]}, was {whose}'
+    text = f'{image}, started by {source}'
+    if source != 'kexec':
+        return text
+    try:
+        load, newest = loaded_by(image, device or remote.target())
+    except (Refused, unit.Unreachable, ValueError):      # a kernel that shows no tree, as the stock one
+        return text
+    if load:
+        text = f'{image}, loaded by {load["who"]} at {load["at"]}'
+    if newest and (load is None or (newest.get('image'), newest['who']) != (load.get('image'), load['who'])):
+        text += f'; the last load, of {newest.get("image")}, was by {newest["who"]} at {newest["at"]} ({newest["verb"]})'
+    return text
 
 
 class Ended(SystemExit):
     """A signal ended the command: its status is the one a shell gives for that signal."""
 
 
+ENDING = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
 @contextlib.contextmanager
 def ending():
-    """The signals that end a command quietly raise Ended for the block, once; one its caller ignores stays ignored."""
-    names = [name for name in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(name) != signal.SIG_IGN]
+    """The first signal that ends a command raises in the block, KeyboardInterrupt or Ended, and the ones after it do
+    nothing; one the command's caller ignores stays ignored."""
+    before = {number: handler for number in ENDING if (handler := signal.getsignal(number)) not in (signal.SIG_IGN, None)}
 
     def end(number, _frame):
-        for name in names:
+        for name in before:
             signal.signal(name, signal.SIG_IGN)
-        raise Ended(128 + number)
-    before = {name: signal.signal(name, end) for name in names}
+        raise KeyboardInterrupt if number == signal.SIGINT else Ended(128 + number)
+    try:
+        for number in before:
+            signal.signal(number, end)
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+@contextlib.contextmanager
+def undisturbed():
+    """A signal that ends the command waits for the end of the block: an entry is written, and known to be, or neither."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, ENDING)
     try:
         yield
     finally:
-        for name, handler in before.items():
-            signal.signal(name, handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
 
 def load(image, say=print):
     """Validate, stage in RAM, verify bytes, load, hand over, and verify the returned image and boot ID."""
     item = payload.inspect(image)
-    say(f'the controller runs {running()}')
+    device = remote.target()
+    say(f'the controller runs {running(device)}')
     review = plan(image)
     if not review['ready']:
         raise Refused('; '.join(review['blockers']))
@@ -199,56 +243,59 @@ def load(image, say=print):
     unit.run(shell('kexec', '-l', f'{STAGE}/kernel', f'--dtb={STAGE}/tree', *initrd) + f' --command-line="$(cat {shell(STAGE + "/cmdline")})"', timeout=60)
     if unit.text('cat /sys/kernel/kexec_loaded') != '1':
         raise Refused('kexec did not take the image; nothing was started')
-    try:
-        handed = supervised()
-        problems = [] if handed else clean_runtime()
-        if problems:
-            raise Refused('; '.join(problems))
-    except Exception:
-        remote.tidy('kexec -u')
-        raise
-    device = remote.target()
+    entry = dict(image=wanted, device=device)
+    begun = asked = handed_over = done = False
     with ending():
-        journal.record('load', image=wanted, sha256=sha256(image), hand_over=review['hand_over'], device=device)
         try:
-            return start(wanted, boot_before, handed, say)
-        except unit.Unreachable as failure:
-            journal.failed('load FAILED', image=wanted, device=device, reason=str(failure))
-            raise
-        except BaseException as ended:
-            # the controller may be running it all the same
-            journal.failed('load ended early', image=wanted, device=device, reason=type(ended).__name__ + f' {ended}'.rstrip())
+            handed = supervised()
+            problems = [] if handed else clean_runtime()
+            if problems:
+                raise Refused('; '.join(problems))
+            with undisturbed():
+                journal.record('load', sha256=sha256(image), hand_over=review['hand_over'], **entry)
+                begun = True
+            # detached, so the command returns before the running kernel goes away
+            if handed:
+                say('3. loaded; the supervisor is asked to restart: it stops the program and the services, lets the storage go '
+                    'and restarts into the loaded kernel')
+                command = 'kill -TERM 1'
+            else:
+                say('3. loaded; nothing is mounted that may not cross: kexec -e')
+                command = 'kexec -e'
+            started, asked = time.monotonic(), True
+            unit.run(f"nohup sh -c 'sleep 1; {command}' >/dev/null 2>&1 &")
+            unit.close()        # the shared connection ends with this kernel
+            handed_over = True
+            say('4. started; waiting for it to ask the router for an address and answer by name')
+            now = answer(wanted, boot_before, started)
+            seconds = round(time.monotonic() - started)
+            with undisturbed():
+                journal.record('loaded', seconds=seconds, **entry)
+                done = True
+            say(f'5. {wanted} answers by name, {seconds} s after the start, at an address it took by DHCP')
+            return now
+        except BaseException as why:
+            if begun and not done:
+                # after the hand-over, only no answer is a failure: the controller may run an image whose command was ended
+                failed = isinstance(why, unit.Unreachable if handed_over else Exception)
+                with undisturbed():
+                    journal.failed('load FAILED' if failed else 'load ended early',
+                                   reason=redact(f'{type(why).__name__} {why}'.rstrip()), **entry)
+            if not asked or (isinstance(why, Exception) and not handed_over):
+                remote.tidy('kexec -u')
             raise
 
 
-def start(wanted, boot_before, handed, say):
-    """Hand over to the loaded kernel, and its command line once it answers as `wanted`."""
-    started = time.monotonic()
-    try:
-        # detached, so the command returns before the running kernel goes away
-        if handed:
-            say('3. loaded; the supervisor is asked to restart: it stops the program and the services, lets the storage go '
-                'and restarts into the loaded kernel')
-            unit.run("nohup sh -c 'sleep 1; kill -TERM 1' >/dev/null 2>&1 &")
-        else:
-            say('3. loaded; nothing is mounted that may not cross: kexec -e')
-            unit.run("nohup sh -c 'sleep 1; kexec -e' >/dev/null 2>&1 &")
-        unit.close()        # the shared connection ends with this kernel
-    except Exception:
-        remote.tidy('kexec -u')
-        raise
-    say('4. started; waiting for it to ask the router for an address and answer by name')
+def answer(wanted, boot_before, started):
+    """The command line of the controller once it answers by name as `wanted`, with a new boot id."""
     while time.monotonic() - started < START_SECONDS:
         time.sleep(3)
         try:
             # by name, whatever way the controller was reached before
-            answer = unit.text('cat /proc/sys/kernel/random/boot_id /proc/cmdline', timeout=10, named=True, fresh=True)
+            text = unit.text('cat /proc/sys/kernel/random/boot_id /proc/cmdline', timeout=10, named=True, fresh=True)
         except unit.Unreachable:
             continue
-        boot_id, _, now = answer.partition('\n')
+        boot_id, _, now = text.partition('\n')
         if boot_id.strip() != boot_before and f'{words.IMAGE}={wanted}' in now.split() and SOURCE in now.split():
-            seconds = round(time.monotonic() - started)
-            say(f'5. {wanted} answers by name, {seconds} s after the start, at an address it took by DHCP')
-            journal.record('loaded', image=wanted, seconds=seconds, device=remote.target())
             return now
     raise unit.Unreachable(f'no answer as {wanted} by name within {START_SECONDS} s. A power cycle returns the controller to its boot settings.')

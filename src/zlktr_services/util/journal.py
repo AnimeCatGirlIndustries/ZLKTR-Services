@@ -32,17 +32,23 @@ def failed(verb, **fields):
         record(verb, **fields)
 
 
-def last(verbs, **fields):
-    """The newest entry with one of `verbs` and these `fields`, or None."""
-    path = store() / NAME
-    if not path.is_file():
-        return None
-    for line in reversed(path.read_text().splitlines()):
-        if any(json.dumps(verb) in line for verb in verbs):
+def newest(verbs):
+    """The entries with one of `verbs`, newest first. What cannot be read, a line or the whole journal, is passed over:
+    who did what is told for information, and never stops a command."""
+    try:
+        lines = (store() / NAME).read_bytes().splitlines()
+    except (OSError, Refused):
+        return
+    marks = [json.dumps(verb).encode() for verb in verbs]
+    for line in reversed(lines):
+        if not any(mark in line for mark in marks):
+            continue
+        try:
             entry = json.loads(line)
-            if entry['verb'] in verbs and all(entry.get(key) == value for key, value in fields.items()):
-                return entry
-    return None
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get('verb') in verbs and all(isinstance(entry.get(key), str) for key in ('at', 'who')):
+            yield entry
 
 
 def tail(count):

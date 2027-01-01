@@ -628,8 +628,8 @@ def _last(file):
         note = json.loads(file.read_bytes() or b'{}')
     except ValueError:
         note = None
-    holder = note.get('holder') if isinstance(note, dict) else None
-    return holder if isinstance(holder, str) and holder else 'an unnamed holder'
+    session = (note.get('session') or note.get('holder')) if isinstance(note, dict) else None
+    return session if isinstance(session, str) and session else 'an unnamed session'
 
 
 def report(resource):

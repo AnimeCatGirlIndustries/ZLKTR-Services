@@ -209,11 +209,12 @@ in this project takes it.
   it (exit 2 otherwise), and a hold gives its caller none. Note changes are made one at a time, and a note
   holds 65536 bytes at most. The journal has a `lease note` entry.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
-  `free`, or which session holds it, on which component, what it runs and since when; then who waits. The component
-  is the repository the command was started in, `umbrella` for the umbrella's own. With a resource named its exit status is 0 when a run now would be
-  given a place and 75 when it would be refused one: every place held, or anyone waiting, since a waiter is ahead
-  of a newcomer. A command that carries the holder's token goes through all the same; the status is a
-  newcomer's. Listing every resource always exits 0, and `--json` keeps its shape.
+  `free`, or which session holds it, on which component, what it runs and since when; then who waits. The
+  component is the directory of the repository the command was started in, `umbrella` for the umbrella's own.
+  With a resource named its exit status is 0 when a run now would be given a place and 75 when it would be
+  refused one: every place held, or anyone waiting, since a waiter is ahead of a newcomer. A command that carries
+  the holder's token goes through all the same; the status is a newcomer's. Listing every resource always exits 0,
+  and `--json` keeps its shape.
 - A lock nobody holds is free whatever its file still says, so status never calls a lease stale and never
   changes or removes a lock file (a dead waiter's ticket is removed by whoever finds it, status included).
   Two things it does say: a holder whose process is gone while something it started keeps the lock, with the
@@ -334,11 +335,14 @@ and changes nothing.
    boot id, the image's identity and the kexec source word.
 
 A load says first what the controller runs and, where that was a kexec, which session loaded it and when;
-`xs unit status` says the same. It refuses nothing on that account.
+`xs unit status` says the same. It is what the journal has, for information: nothing is refused on that
+account, and a journal that cannot be read only leaves it out.
 
-The journal has `load` at the hand-over and then one outcome: `loaded`, `load FAILED` with the reason (no answer, or
-the hand-over did not go through), or `load ended early` when the command itself was ended by a signal or lost its
-reader, with the image perhaps running all the same. Only a SIGKILL or the host's own end leaves a `load` with none.
+The journal has `load` at the hand-over and then one outcome: `loaded`, `load FAILED` with the reason (the
+hand-over did not go through, or no answer came), or `load ended early` when a hang-up, an interrupt or a
+termination ended the command, or it lost its reader, with the image perhaps running all the same. A command
+ended in another way (SIGKILL, SIGQUIT, the host's end) leaves a `load` with no outcome, as does a journal that
+cannot be written by then.
 
 `xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and
 asks the running program to stop; the supervisor starts the new one (`src/zlktr_services/delivery/program.py`).
