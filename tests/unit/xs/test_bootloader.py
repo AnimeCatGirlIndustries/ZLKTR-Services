@@ -527,3 +527,20 @@ def test_a_loader_is_not_written_on_a_controller_that_is_not_clean(tmp_path, con
     with pytest.raises(ValueError, match='^storage mounted at /mnt$'):
         delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
     assert unit.writes == [] and unit.files == {}
+
+
+@pytest.mark.parametrize('asked, answer, why', [
+    ('busybox nanddump -n -o', lambda data: bytes([data[0] ^ 1]) + data[1:], 'environment changed during the write'),
+    ('cat /proc/sys/kernel/random/boot_id', lambda data: b'boot-2', 'controller restarted during the write')])
+def test_another_environment_or_a_restart_during_the_write_stops_it_before_the_next_step(tmp_path, controller, monkeypatch, asked, answer, why):
+    unit = controller(STOCK)
+    run = unit.run
+
+    def changed(command, *rest, **named):
+        data = run(command, *rest, **named)
+        about = command.startswith(asked) and (asked.startswith('cat') or command.endswith('/dev/mtd2ro'))
+        return answer(data) if about and len(unit.writes) >= 4 else data
+    monkeypatch.setattr(delivery.unit, 'run', changed)
+    with pytest.raises(ValueError, match=why):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert len(unit.writes) == 4 and all(startable(state, STOCK, NEW_A) for state in unit.states)

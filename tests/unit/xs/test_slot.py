@@ -30,6 +30,7 @@ def contract():
 def loader_store(published):
     assert published == RECORD
 BLOCKS = SIZE // G.erase
+BOOT = b'\0' * G.raw(G.sizes['boot'])         # as the stand-in controller has it
 
 
 def package(directory, before, after, ecc, operation='install', letter='b'):
@@ -44,7 +45,7 @@ def package(directory, before, after, ecc, operation='install', letter='b'):
                     before_sha256=sha256(G.block(before, o)), after_sha256=sha256(G.block(after, o)))
                for o in range(0, SIZE, G.erase) if G.block(before, o) != G.block(after, o)]
     manifest = dict(schema=3, kind='nand-slot', operation=operation, target='emulator', platform='pioneerdj,xdj-xz',
-                    partition=dict(part), contract=RECORD, snapshot={f'{name}_sha256': sha256(before)},
+                    partition=dict(part), contract=RECORD, snapshot={f'{name}_sha256': sha256(before), 'boot_sha256': sha256(BOOT)},
                     files={k: dict(file=n, bytes=len(d), sha256=sha256(d)) for k, (n, d) in files.items()}, actions=actions)
     (directory / 'manifest.json').write_text(json.dumps(manifest))
     return directory
@@ -175,6 +176,52 @@ def test_a_slot_is_not_written_on_a_controller_that_is_not_clean(tmp_path, contr
     unit_ = controller(STOCK)
     monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['the deck program is running'])
     with pytest.raises(ValueError, match='^the deck program is running$'):
+        slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
+    assert unit_.writes == [] and unit_.files == {}
+
+
+def test_a_package_made_from_another_controllers_capture_is_refused(tmp_path, controller):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    unit_ = controller(STOCK)
+    unit_.mtd[0][5] ^= 1                                  # the slot is the same: only the boot partition tells
+    with pytest.raises(ValueError, match='boot differs from the snapshot the package is bound to'):
+        slot.write(path, 'install', say=lambda line: None)
+    assert unit_.writes == [] and unit_.files == {}
+
+
+@pytest.mark.parametrize('field', ['before_sha256', 'after_sha256'])
+def test_an_action_whose_hash_is_not_of_the_files_is_refused(tmp_path, field):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    manifest = json.loads((path / 'manifest.json').read_text())
+    manifest['actions'][1][field] = '0' * 64
+    (path / 'manifest.json').write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match=f'action hashes differ from the files at {G.erase:#x}'):
+        slot.read(path, 'install')
+
+
+@pytest.mark.parametrize('name, file', [('before', 'kernel_b-before.raw'), ('after', 'kernel_b-after.raw'), ('ecc', 'slot-ecc.bin')])
+@pytest.mark.parametrize('damage', [lambda data: data[:-1], lambda data: bytes([data[0] ^ 1]) + data[1:]], ids=['short', 'changed'])
+def test_a_damaged_file_of_a_package_is_refused(tmp_path, name, file, damage):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    (path / file).write_bytes(damage((path / file).read_bytes()))
+    with pytest.raises(ValueError, match=f'^{name} is not the file the manifest names'):
+        slot.read(path, 'install')
+
+
+@pytest.mark.parametrize('line, value, why', [(6, '1', r'mtd0 \(boot\) has bad blocks'), (4, '4096', "boot writesize is 4096, not the package's")])
+def test_a_partition_with_a_bad_block_or_another_geometry_is_refused(tmp_path, controller, monkeypatch, line, value, why):
+    """By the preflight that the loader writer shares."""
+    unit_ = controller(STOCK)
+
+    def run(command, *rest, **named):
+        answer = unit_.run(command, *rest, **named)
+        if not command.startswith('for f in name'):
+            return answer
+        lines = answer.decode().splitlines()
+        lines[line] = value
+        return '\n'.join(lines).encode()
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(ValueError, match=why):
         slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
     assert unit_.writes == [] and unit_.files == {}
 
