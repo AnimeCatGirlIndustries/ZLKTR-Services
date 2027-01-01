@@ -93,3 +93,18 @@ def test_a_load_on_an_emulated_controller_has_longer_than_the_controllers_limit(
     with pytest.raises(InterruptedError):
         load.loads(1, ['image'])
     assert limits[0] > own == kexec.START_SECONDS
+
+
+def test_every_command_on_an_emulated_controller_has_longer_than_on_the_controller(monkeypatch):
+    """The product's limits are of the host's time and for the controller; each keeps its proportion here."""
+    given, own = [], machine.unit.run
+    monkeypatch.setattr(machine.unit.subprocess, 'run', lambda line, **options: given.append((line, options['timeout'])) or
+                        SimpleNamespace(returncode=0, stdout=b'', stderr=b''))
+    monkeypatch.setattr(machine.remote, 'target', lambda: 'emulator')
+    with machine.controller(7):
+        machine.unit.text('true')
+        machine.unit.run('true', b'data', timeout=60)
+    assert [limit for _, limit in given] == [30 * machine.SLOWER, 60 * machine.SLOWER]
+    connects = [word for word in given[0][0] if word.startswith('ConnectTimeout=')]
+    assert connects[0] == f'ConnectTimeout={machine.ANSWER_SECONDS}'         # ssh takes the first
+    assert machine.unit.run is own
