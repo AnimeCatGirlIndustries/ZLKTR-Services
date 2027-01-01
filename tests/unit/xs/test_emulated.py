@@ -104,7 +104,9 @@ def test_every_command_on_an_emulated_controller_has_longer_than_on_the_controll
     with machine.controller(7):
         machine.unit.text('true')
         machine.unit.run('true', b'data', timeout=60)
-    assert [limit for _, limit in given] == [30 * machine.SLOWER, 60 * machine.SLOWER]
+        machine.unit.run('true', timeout=1800)
+        machine.unit.run('true', timeout=9000)
+    assert [limit for _, limit in given] == [30 * machine.SLOWER, 60 * machine.SLOWER, machine.LONGEST_SECONDS, 9000]
     connects = [word for word in given[0][0] if word.startswith('ConnectTimeout=')]
     assert connects[0] == f'ConnectTimeout={machine.ANSWER_SECONDS}'         # ssh takes the first
     assert machine.unit.run is own

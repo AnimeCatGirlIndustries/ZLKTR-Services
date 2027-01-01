@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Kernel slot delivery on an already running emulator; only SSH routing changes.
+"""Kernel slot delivery on an already running emulator; only the SSH routing and its limits change.
 
     uv run tests/emulator/slot.py --port P --out RESULT.json plan|install|restore PACKAGE
 

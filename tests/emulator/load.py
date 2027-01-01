@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Exercise the production load path against an already running emulator.
 
-Only SSH routing is replaced: the QEMU forward substitutes for router DNS. Image admission,
+Only the SSH routing and its limits are replaced: the QEMU forward substitutes for router DNS. Image admission,
 RAM upload/readback, kexec and boot identity verification are the production implementation.
 The caller owns QEMU and its NAND baseline.
 """

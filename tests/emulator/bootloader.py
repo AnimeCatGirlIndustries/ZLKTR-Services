@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Production loader delivery on an already running emulator; only SSH routing changes.
+"""Production loader delivery on an already running emulator; only the SSH routing and its limits change.
 
     uv run tests/emulator/bootloader.py --port P --out RESULT.json [--writer FILE] capture|plan|install|restore|arm|restart PATH
 

@@ -111,7 +111,8 @@ with room enough. It also puts files in the controller's RAM and checks each one
 
 What `xs` allows the controller over SSH. Every limit is on this computer's clock and is sized for the
 controller itself. An emulated machine keeps its own clock and can run at a fraction of the host's pace, so on
-one a limit can run out while nothing is wrong (the umbrella's development guide, "Emulator time", row 12).
+one a limit can run out while nothing is wrong; the programs in `tests/emulator` therefore give an emulated
+one longer, as the text under the table says (the umbrella's development guide, "Emulator time", row 12).
 
 | What | Limit | Where |
 |---|---|---|
@@ -119,7 +120,7 @@ one a limit can run out while nothing is wrong (the umbrella's development guide
 | `xs`'s own shared connection with no answer | about 8 s: three checks 2 s apart, given up at the next | `unit.py`, `SHARED` |
 | Putting a file in RAM | 60 s, and a second for each 100,000 bytes | `remote.py`, `stage` |
 | The deck program started again | 20 s, looked at each second | `program.py`, `START_SECONDS` |
-| The controller back after a kexec load | 180 s, tried every 3 s, each try 10 s; 900 s on an emulated one | `kexec.py`, `START_SECONDS`; `tests/emulator/load.py` |
+| The controller back after a kexec load | 180 s, tried every 3 s, each try 10 s; on an emulated one 900 s, each try 100 s | `kexec.py`, `START_SECONDS`; `tests/emulator/load.py` |
 | Reading the device tree; loading the kernel for kexec | 60 s | `device.py`, `kexec.py` |
 | A dump of a loader or kernel partition | 120 s raw, 180 s corrected | `nand_io.py` |
 | The writer, for one erase block; waiting for one left running | 120 s; 120 s and 30 more | `nand_io.py`, `WRITER_SECONDS` |
@@ -130,8 +131,9 @@ one a limit can run out while nothing is wrong (the umbrella's development guide
 | Every other command but `xs unit`'s own, which has none; the detach after a failure among them | 30 s | `unit.run` |
 
 `XS_UNIT_SSH` replaces the whole SSH command line, so the first two apply under it only if it names them. The
-emulator runs in `tests/emulator` name the first and not the second. The tightest on an emulated machine are
-then the connection's 8 s, a kexec try's 10 s and the program's 20 s.
+programs in `tests/emulator` do not use it: through `machine.controller` a connection has 60 s and every command
+ten times its limit here, at most an hour (`tests/emulator/machine.py`); they use no shared connection. The
+program's 20 s is not scaled, and none of them starts the deck program.
 
 When a command runs out, `xs` stops with "the controller did not answer within N s" and does not try it again; what it
 started on the controller may still be running there. What clears up after a write is tried and its own failure

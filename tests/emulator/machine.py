@@ -22,8 +22,9 @@ LOOK_SECONDS = 3
 # for one look's answer: a guest can stop after the connection is made, which ssh's own limits do not see
 ANSWER_SECONDS = 60
 # The product's limits on a command are for the controller. An emulated one takes longer the more runs beside it: with
-# the host's load at 35, a read of one file went past 30 s
+# the host's load at 35, a read of one file went past 30 s. No limit grows past LONGEST_SECONDS, which a machine that stopped in the middle of a command would hold a run for
 SLOWER = 10
+LONGEST_SECONDS = 3600
 
 
 def emulator(tag):
@@ -44,11 +45,11 @@ def ssh(port):
 @contextlib.contextmanager
 def controller(port):
     """The delivery code's controller is the machine whose SSH forward is `port`, for the block, each command with
-    SLOWER times its limit; refused when what answers there is no emulated one, since the programs here write chips."""
+    SLOWER times its limit, LONGEST_SECONDS at most; refused when what answers there is no emulated one, since the programs here write chips."""
     own = unit.run
 
     def run(command, data=None, timeout=30, **options):
-        return own(command, data, timeout=timeout * SLOWER, **options)
+        return own(command, data, timeout=max(timeout, min(timeout * SLOWER, LONGEST_SECONDS)), **options)
     with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh(port)), patch.object(unit, 'run', run):
         if remote.target() != 'emulator':
             raise SystemExit('what answers on this port is no emulated controller: nothing was done')
