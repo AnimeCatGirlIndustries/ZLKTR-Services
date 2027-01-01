@@ -39,12 +39,28 @@ def test_a_machine_starts_at_once_on_the_counted_clock_and_is_recorded_in_this_h
     launcher.write_text(LAUNCHER)
     launcher.chmod(0o755)
     monkeypatch.setattr(machine.store, 'environment', lambda: {'ZLKTR_BUILD_DIR': '/the/build/store'})
+    monkeypatch.setattr(machine, 'LOOK_SECONDS', 0.01)
     with pytest.raises(RuntimeError, match='ended before the machine answered') as ended:
         with machine.started(launcher, kernel, tmp_path / 'root', tmp_path / 'console.log', nand=tmp_path / 'chip'):
             pass
     given = json.loads(str(ended.value).split('answered: ', 1)[1])
     assert given['counted'] and given['nand'] == str(tmp_path / 'chip')
     assert given['build'] == '/the/build/store'
+
+
+def test_a_machine_that_stops_in_the_middle_of_an_answer_is_asked_again(tmp_path, monkeypatch):
+    (tmp_path / 'run').mkdir()
+    (tmp_path / 'run' / 'machine.json').write_text('{"ssh_port": 7}')
+    monkeypatch.setattr(machine, 'LOOK_SECONDS', 0.01)
+    monkeypatch.setattr(machine, 'ANSWER_SECONDS', 0.1)
+    asked = []
+
+    def ssh(port):
+        asked.append(port)
+        return ['sh', '-c', 'exec sleep 20' if len(asked) == 1 else 'true', 'sh']
+    monkeypatch.setattr(machine, 'ssh', ssh)
+    assert machine.up(tmp_path, SimpleNamespace(poll=lambda: None)) == 7
+    assert asked == [7, 7]
 
 
 def test_a_load_on_an_emulated_controller_has_longer_than_the_controllers_limit(monkeypatch):

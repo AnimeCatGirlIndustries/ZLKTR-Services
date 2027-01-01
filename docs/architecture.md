@@ -403,9 +403,9 @@ cases and keeps failed cases for one run. Use `--durations=10` to identify slow 
 
 `tests/emulator/` holds small programs that run the real delivery code against an emulated controller:
 
-- `kexec_run.py` starts a machine itself, at once and on the counted clock, on a utility kernel and root, and loads the recovery images it is given in turn: the utility to
-  recovery handoff, then recovery to recovery. Each must come back by name with a new boot id and a clean
-  runtime.
+- `kexec_run.py` starts a machine itself, at once and on the counted clock, on a utility kernel and root, and
+  loads the recovery images it is given in turn: the utility to recovery handoff, then recovery to recovery.
+  Each must come back by name with a new boot id and a clean runtime.
 - `bootloader.py` and `slot.py` run in the boot loader project's suites, which start the emulator from its
   boot ROM and keep one cut-and-resume per package kind.
 - `flashroot.py` runs against a machine started on a recovery image with a copy of a NAND chip.

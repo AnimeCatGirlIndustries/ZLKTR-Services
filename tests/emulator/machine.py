@@ -17,6 +17,9 @@ from zlktr_services.util import store
 ADDRESS = bytes.fromhex('020000000001')
 # of the host's time: only tells a machine that has stopped, whatever else runs on the host
 BOOT_SECONDS = 900
+LOOK_SECONDS = 3
+# for one look's answer: a guest can stop after the connection is made, which ssh's own limits do not see
+ANSWER_SECONDS = 60
 
 
 def emulator(tag):
@@ -43,9 +46,10 @@ def up(run, launched):
         machine = run / 'run' / 'machine.json'
         if machine.is_file():
             port = json.loads(machine.read_text())['ssh_port']
-            if subprocess.run([*ssh(port), 'true'], capture_output=True).returncode == 0:
-                return port
-        time.sleep(3)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                if subprocess.run([*ssh(port), 'true'], capture_output=True, timeout=ANSWER_SECONDS).returncode == 0:
+                    return port
+        time.sleep(LOOK_SECONDS)
     raise RuntimeError(f'the machine did not answer within {BOOT_SECONDS} s')
 
 
