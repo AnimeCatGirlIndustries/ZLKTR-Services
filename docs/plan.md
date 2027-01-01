@@ -30,8 +30,6 @@
   the selected image fetched and the controller found.
 - Exercise exported TFTP trees through the loader and `zlktr-emu boot`. Record
   the exact loader, kernel and root hashes and evaluate the loader result.
-- Check stock 3.0 images and capture tooling as one diagnostic workflow.
-  A factory-kernel boot is required to observe default environment handling.
 - Verify block-level loader package schema and samples with U-Boot before
   consuming per-block operations and ECC hashes.
 - Define installation records for each NAND writer and coordinate selection

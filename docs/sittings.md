@@ -9,8 +9,7 @@ for the trial. A host test, emulator run or lease alone grants no hardware acces
 - Define the behavior under test, expected observation, time limit and stop condition.
   Record the software revisions, image hashes, existing boot selection and recovery path.
 - Verify the intended build started before asking for input. After power-on, confirm
-  a fresh uptime and the selected image. For stock observations follow the
-  [stock capture procedure](stock-capture.md).
+  a fresh uptime and the selected image.
 - Give the operator one action at a time and state when recording is active. Mark each
   action in the capture. Avoid repeating a completed action unless the evidence failed.
 

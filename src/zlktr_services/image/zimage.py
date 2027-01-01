@@ -33,18 +33,17 @@ def sizes(zimage):
 
 
 def memory(system_map):
-    """What the unpacked kernel occupies with its zeroed data, from its System.map: from its first byte to _end. The
-    first byte is the lower of _text and _stext: _text on the modern kernels, _stext on the stock 3.0 one, whose _text
-    follows its init sections."""
+    """What the unpacked kernel occupies with its zeroed data, from its System.map: from _text, its first byte, to
+    _end."""
     symbols = {}
     for words in map(str.split, system_map.splitlines()):
-        if len(words) == 3 and words[2] in ('_text', '_stext', '_end'):
+        if len(words) == 3 and words[2] in ('_text', '_end'):
             if words[2] in symbols:
                 raise Refused(f'System.map has {words[2]} twice')
             symbols[words[2]] = int(words[0], 16)
-    if set(symbols) != {'_text', '_stext', '_end'}:
-        raise Refused('System.map does not bound the kernel with _text, _stext and _end')
-    size = symbols['_end'] - min(symbols['_text'], symbols['_stext'])
+    if set(symbols) != {'_text', '_end'}:
+        raise Refused('System.map does not bound the kernel with _text and _end')
+    size = symbols['_end'] - symbols['_text']
     if size <= 0:
-        raise Refused('System.map does not bound the kernel with _text, _stext and _end')
+        raise Refused('System.map does not bound the kernel with _text and _end')
     return size

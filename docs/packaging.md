@@ -65,19 +65,18 @@ fields and ambiguous command lines:
 | Field | Meaning |
 |---|---|
 | `schema = 2` | Input contract version |
-| `profile` | `recovery`, `utility`, `release`, `diagnostic`, or `stock` (the vendor's 3.0 kernel behind its shim: [stock/README.md](../stock/README.md)) |
+| `profile` | `recovery`, `utility`, `release` or `diagnostic` |
 | `target` | `hardware` or `emulator`; must agree with the DTB and `emu` word |
 | `kernel_release` | Expected Linux release; emulator acceptance checks it |
 | `provenance` | Producer revision, changes and build evidence |
-| `inputs.kernel`, `.dtb`, `.system_map`, and `.initrd` when the tree starts from one | Each has `path` relative to the spec and an exact `sha256`. The map bounds the kernel from the lower of `_text` and `_stext` to `_end`, and that must be the memory the zImage's size table states |
+| `inputs.kernel`, `.dtb`, `.system_map`, and `.initrd` when the tree starts from one | Each has `path` relative to the spec and an exact `sha256`. The map bounds the kernel from `_text` to `_end`, and that must be the memory the zImage's size table states |
 
 The command line has one home: the input tree's `/chosen/bootargs`, as the kernel project builds it.
 A spec that still names `bootargs` is refused. `xs` judges no image: the line is its builder's, and `xs`
 refuses it only when it is not literal words (it goes into device-tree source and shell lines) or already
 carries the words `xs` adds, the identity and the delivery source. An `initrd` is packaged when the spec gives
 one; a FIT without one needs a loader whose contract boots that. The spec's `profile` is a label `xs` records.
-`image/words.py` reads `emu` (the emulator's tree) and `zlktr.profile=stock` (the stock kernel, delivered to
-either machine) from the line; the supervisor reads its own words from `/proc/cmdline`.
+`image/words.py` reads `emu` (the emulator's tree) from the line; the supervisor reads its own words from `/proc/cmdline`.
 
 Identity covers the input hashes (the tree's command line with them), target, profile and release.
 Packaging appends `zlktr.image` to the tree's command line in a copy of the DTB. Inputs remain unchanged; the manifest distinguishes input DTB and
@@ -133,8 +132,7 @@ at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 # Clean handoff
 
 `load` checks target, kexec support and scratch RAM before any mutation. The payload's target must be the
-running device, except for the `stock` profile, which has only the hardware form and is taken on the emulator's
-machine too. One piece of code lets storage go before a kexec: under the supervisor (a utility or release image),
+running device. One piece of code lets storage go before a kexec: under the supervisor (a utility or release image),
 `xs` loads the kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service,
 syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded kernel (if that
 kexec returns, it restarts through the loader, and `xs` reports that the image did not answer). Without the
@@ -172,28 +170,6 @@ xs bootloader restart build/loader-update
 `capture` reads the complete boot partition, the environment and both kernel slots (kernel_a,
 kernel_b) twice each, requires equality, and keeps each as a raw file with its SHA-256. Raw capture
 explicitly invokes BusyBox `nanddump`: its `-o` includes OOB, whereas mtd-utils uses that flag to omit OOB.
-
-Copy 1, and only copy 1, may also be written from a running release, for a unit whose installed loader
-cannot reach recovery: `xs bootloader plan|install|restore PACKAGE --writer FILE`. Which admission applies
-is decided by what the controller runs, not by an option. From a release:
-
-| Required | Refused otherwise |
-|---|---|
-| a development release: the supervisor as process 1, its root the system volume, `dev` on its command line (the word by which its supervisor honours the hold file below) | any image that is neither that nor recovery, a release without `dev` included |
-| a package for copy 1 | copy 2: a release cannot name a restart of the second copy, and `arm` and `restart` are refused |
-| `--writer`: the recovery build's block writer on this host, its hash the package's; it is staged in `/tmp`, which must not be `noexec`, and run from there | no writer named, or another one |
-| the deck held stopped by the supervisor: `/run/deck.hold` present and no `deck` process (a development image's supervisor then still kicks the watchdog) | a deck program running |
-| nothing mounted but the image's own filesystems, by type (ubifs from a UBI volume, tmpfs, proc, sysfs, devtmpfs, devpts, cgroup2, pstore, debugfs); no storage plugged in, mounted or not (`/sys/block` holds only the NAND's own devices); UBI not on the boot partition | a stick, plugged or mounted; a share of any type |
-
-The steps, the read-backs and the resume are the same. The release's conditions are checked at admission and
-again before each step, the first erase included; a write stopped by one says which and at which step, and the
-same package resumes it once the condition holds again. A plan stages nothing.
-
-All of this is asked of the running controller (its `/proc/cmdline`, `/proc/mounts`, `/sys/block`), so of the
-image that is installed, whatever is built now. The list of filesystem types is what the installed development
-release had mounted on the unit on 2026-12-22 with nothing plugged in. That a supervisor honours the hold file
-is taken from `dev` on the command line, which is how the supervisor itself decides; it is not otherwise
-probed, and the first step of a sitting waits three minutes with the deck held before anything is written.
 
 A nand-boot package (schema 3, xz-uboot's) holds the boot partition's raw bytes before and after, the
 environment as snapshotted, the bytes the copy must read back through ECC afterwards, and the steps

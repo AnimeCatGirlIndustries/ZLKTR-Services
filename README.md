@@ -22,8 +22,6 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 | `src/zlktr_services/image/` | Images on this computer: packaging (`package.py`), checking a FIT (`payload.py`, `fdt.py`), the kernel command line (`words.py`), a loader build's contract (`loader.py`), NAND packages (`bootloader.py`) |
 | `src/zlktr_services/delivery/` | Everything done on the controller: kexec loads, the deck program, the NAND writers, the TFTP server |
 | `src/zlktr_services/util/` | Shared pieces: the store, the journal, hashing, refusals, the one renderer for JSON, shell and device-tree text |
-| `stock/` | Builds of the vendor's Linux 3.0 kernel, for observing the original software: [stock/README.md](stock/README.md) |
-| `tools/` | Capture tools for the stock software and its screen, and a small MII register reader |
 | `tests/unit/` | The unit tests: no controller, no emulator |
 | `tests/emulator/` | The delivery paths run against an emulated controller: the kexec regression and the failed flash root update start their own (`kexec_run.py`, `flashroot_run.py`); the loader and slot paths run in the boot loader project's suites |
 | `docs/` | The documents below |
@@ -36,7 +34,6 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 | [docs/packaging.md](docs/packaging.md) | The package spec and FIT, kexec loads, and each NAND writer's checks and steps |
 | [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots at power-on, and the environment partition that holds its identity |
 | [docs/network.md](docs/network.md) | The network, and how the controller is found by name |
-| [docs/stock-capture.md](docs/stock-capture.md) | Captures from the stock software and of its screen |
 | [docs/sittings.md](docs/sittings.md) | Operator checklist for hardware verification |
 | [docs/plan.md](docs/plan.md) | What works, and what comes next |
 | [AGENTS.md](AGENTS.md) | How work is done in this repository, and how to take a lease |
@@ -87,5 +84,4 @@ settings (`build/`, `unit/`), nor any address, serial number or Ethernet address
 
 ## License
 
-MIT: [LICENSE](LICENSE). The stock 3.0 build (`stock/`) compiles the vendor's GPL Linux 3.0.101 source, which
-this repository does not contain; a kernel built from it is GPL.
+MIT: [LICENSE](LICENSE).

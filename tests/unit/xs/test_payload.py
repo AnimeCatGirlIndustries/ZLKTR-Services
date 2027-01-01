@@ -11,10 +11,6 @@ from zlktr_services.image.zimage import memory
 from zlktr_services.util.errors import Refused
 from zlktr_services.util.hashing import sha256
 
-# the stock 3.0 kernel: its first byte is _stext, and _text follows the init sections
-STOCK_MAP = b'80008000 T _stext\n800a9000 T _text\n80110000 B _end\n'
-STOCK_ARGS = 'console=ttymxc0,115200 consoleblank=0 ti_tsc=1 jtag=on isolcpus=3 ip=none rootwait video=mxcfb0 zlktr.profile=stock rdinit=/init'
-
 
 def test_package_roundtrip_and_policy_identity(tmp_path, loader):
     spec = spec_at(tmp_path)
@@ -110,25 +106,14 @@ def test_manifest_cannot_redirect_or_contradict_payload(tmp_path, loader):
 
 
 def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path, loader):
-    for text in ('c0008000 T _text\n', 'c0008000 T _text\nc0020000 B _end\n', 'c0008000 T _stext\nc0020000 B _end\n',
-                 'c0008000 T _text\nc0008000 T _stext\nc0010000 T _text\nc0020000 B _end\n'):
+    for text in ('c0008000 T _text\n', 'c0020000 B _end\n', 'c0008000 T _stext\nc0020000 B _end\n',
+                 'c0008000 T _text\nc0010000 T _text\nc0020000 B _end\n'):
         with pytest.raises(ValueError):
             memory(text)
-    # the kernel's first byte is the lower of the two, whichever kernel it is
-    assert memory(MODERN_MAP.decode()) == memory(STOCK_MAP.decode()) == 0x108000
+    assert memory(MODERN_MAP.decode()) == 0x108000
     # and it must fit the loader's unpack room
     with pytest.raises(Refused, match='exceeds its reservation'):
         package.package(spec_at(tmp_path, system_map=b'c0008000 T _text\nc0008000 T _stext\nc3000000 B _end\n'), tmp_path / 'out', build=loader)
-
-
-def test_stock_profile_is_its_word_in_the_tree_and_a_fit(tmp_path, loader, contract):
-    spec = spec_at(tmp_path, args=STOCK_ARGS, profile='stock', system_map=STOCK_MAP)
-    record = package.package(spec, tmp_path / 'package', build=loader)
-    item = payload.read(tmp_path / 'package')
-    assert item.profile == record['profile'] == 'stock' and item.target == 'hardware'
-    assert item.bootargs == STOCK_ARGS + ' zlktr.image=' + item.image_id
-    # over a kexec the source is named, as for any image (the address goes in the tree)
-    assert kexec.command_line(item.bootargs.split()) == item.bootargs + ' zlktr.source=kexec'
 
 
 def controller(monkeypatch, *, mounted=False, deck=False, supervisor=False):

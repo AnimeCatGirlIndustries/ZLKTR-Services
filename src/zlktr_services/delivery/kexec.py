@@ -37,7 +37,7 @@ STAGE = '/tmp/xs-load'
 SOURCE = f'{words.SOURCE}=kexec'
 # The unit's Ethernet address has one home: the tree's local-mac-address on the node the ethernet0 alias names.
 # Loader B writes it there from the environment's ethaddr at every start; a load writes it into the tree it hands
-# the new kernel, where every kernel reads it (the stock 3.0 shim turns it into fec_mac=).
+# the new kernel, where every kernel reads it.
 ALIAS, PROPERTY = 'ethernet0', 'local-mac-address'
 START_SECONDS = 180
 # What the journal has of a load: its start, then one outcome
@@ -98,13 +98,6 @@ def with_address(tree, found):
         return path.read_bytes()
 
 
-def fits(item, device):
-    """Whether a payload is for the device it would run on ('hardware' or 'emulator'). Our own images are
-    built per device: the tree differs. A stock image has one form, the hardware one: its 3.0 kernel reads
-    no tree and has only its board file, so the same bytes go to the emulator's machine."""
-    return item.target == device or item.profile == 'stock'
-
-
 def supervised():
     """Whether PID 1 is the supervisor, whose restart hands over to a loaded kernel."""
     return unit.text('readlink /proc/1/exe') == SUPERVISOR
@@ -136,7 +129,7 @@ def plan(image):
     target = remote.target()
     handed = supervised()
     problems = [] if handed else clean_runtime()
-    if not fits(item, target):
+    if item.target != target:
         problems.append(f'payload targets {item.target}, running device is {target}')
     if unit.text('cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent') != '0':
         problems.append('the running kernel has no kexec, or an image is already loaded')
@@ -180,7 +173,7 @@ def running(device=None):
         return text
     try:
         load, newest = loaded_by(image, device or remote.target())
-    except (Refused, unit.Unreachable, ValueError):      # a kernel that shows no tree, as the stock one
+    except (Refused, unit.Unreachable, ValueError):      # a kernel that shows no tree, as the factory's
         return text
     if load:
         text = f'{image}, loaded by {load["who"]} at {load["at"]}'

@@ -24,8 +24,7 @@ From there to the controller is this project's work. There are three ways an ima
 2. **Kexec.** `xs load` puts the image in the running controller's memory and starts it now. Nothing is
    written to flash; a power cycle returns the controller to its boot settings.
 3. **NAND.** From a recovery image, `xs bootloader`, `xs kernel` and `xs flashroot` write a loader copy, a
-   kernel slot or the flash root, and `xs bootenv write` writes the environment partition. Loader copy 1
-   alone can also be written from a running release ([packaging](packaging.md)).
+   kernel slot or the flash root, and `xs bootenv write` writes the environment partition.
 
 ## The command
 
@@ -233,7 +232,7 @@ from its SHA-256 is refused.
 
 **The command line** has one home: the input tree's `/chosen/bootargs`. `xs` judges no image by it: it
 refuses a line only when it is not literal words or already carries the identity or source `xs` adds
-(`src/zlktr_services/image/words.py`), and reads `emu` and the stock word from it. The spec's profile is a
+(`src/zlktr_services/image/words.py`), and reads `emu` from it. The spec's profile is a
 label it records. A FIT holds an initramfs when the spec gives one; a release that boots from flash has none,
 for a loader whose contract boots that.
 

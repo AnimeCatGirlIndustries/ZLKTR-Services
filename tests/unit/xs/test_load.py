@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: MIT
 """The command line a kexec load starts an image with, and the connection it uses."""
-from types import SimpleNamespace
 
 import pytest
 
@@ -58,14 +57,6 @@ def test_one_shared_connection_per_run_and_a_fresh_one_after_kexec(monkeypatch):
     assert len(asked) == 1                      # the address is asked once, then reused
     fresh = unit.ssh(fresh=True)
     assert 'ControlMaster=no' in fresh and 'ControlPath=none' in fresh and len(asked) == 2
-
-
-@pytest.mark.parametrize('target, profile, device, admitted', [
-    ('hardware', 'utility', 'hardware', True), ('emulator', 'utility', 'emulator', True),
-    ('hardware', 'utility', 'emulator', False), ('emulator', 'recovery', 'hardware', False),
-    ('hardware', 'stock', 'hardware', True), ('hardware', 'stock', 'emulator', True)])    # stock: the one hardware form
-def test_an_image_runs_on_the_device_it_was_built_for_and_a_stock_image_on_either(target, profile, device, admitted):
-    assert kexec.fits(SimpleNamespace(target=target, profile=profile), device) == admitted
 
 
 def test_only_what_a_device_holds_is_storage(monkeypatch):

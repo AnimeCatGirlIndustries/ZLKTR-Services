@@ -1,6 +1,6 @@
 # zlktr-services: everything between "a build" and "running on the controller": the image catalog, the TFTP
-# server, the boot environment, the kexec load, the leases of this machine's exclusive resources, and the
-# stock 3.0 builds. One command, `xs` (src/zlktr_services). README.md. It imports no other project.
+# server, the boot environment, the kexec load, and the leases of this machine's exclusive
+# resources. One command, `xs` (src/zlktr_services). README.md. It imports no other project.
 [project]
 name = "zlktr-services"
 version = "0.0.0"
@@ -23,7 +23,7 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# Installed editable: `src` holds the xs package; the checkout's root holds stock/, tools/ and tests/.
+# Installed editable: `src` holds the xs package; the checkout's root holds tests/.
 [tool.hatch.build.targets.wheel]
 bypass-selection = true
 
@@ -45,7 +45,7 @@ tmp_path_retention_count = 1
 [tool.ruff]
 line-length = 120
 src = ["src", "."]
-include = ["src/**/*.py", "tests/**/*.py", "tools/**/*.py", "stock/**/*.py"]
+include = ["src/**/*.py", "tests/**/*.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
