@@ -82,7 +82,7 @@ def test_a_directory_that_is_gone_is_nowhere(worktree, monkeypatch):
 def test_a_hold_says_the_session_and_the_component(worktree, monkeypatch):
     monkeypatch.chdir(worktree / 'zlktr-xz')
     with holding.changing('load x by kexec'):
-        with pytest.raises(holding.Held, match='an unnamed session in deck-work on zlktr-xz, for load x by kexec, since ') as refused:
+        with pytest.raises(holding.Held, match='an unnamed session in deck-work, on zlktr-xz, for load x by kexec, since ') as refused:
             with holding.changing('another'):
                 raise AssertionError('the block ran')
     assert getpass.getuser() not in str(refused.value).split(',')[0]

@@ -26,18 +26,21 @@ class Held(Exception):
 
 
 def described(data):
-    """The line about a holder, from the file's bytes: one written only in part names nobody, and is a hold all the same."""
+    """The line about a holder, from the file's bytes: what it says of itself. One that says nothing is a hold all the same."""
     try:
-        note = json.loads(data)
-        return ', '.join([note['session'] + (f' on {note["component"]}' if note['component'] else ''), f'for {note["purpose"]}',
-                          f'since {note["since"]}', f'pid {note["pid"]}'])
-    except (ValueError, KeyError, TypeError):
-        return 'a command that has not said whose it is'
+        note = dict(json.loads(data))
+    except (ValueError, TypeError):
+        note = {}
+    said = [f'{before}{note[key]}' for key, before in (('session', ''), ('component', 'on '), ('purpose', 'for '), ('since', 'since '), ('pid', 'pid ')) if note.get(key)]
+    return ', '.join(said) or 'a command that has not said whose it is'
 
 
 @contextmanager
 def changing(purpose):
-    """Hold the controller for the block. Raises Held, with the line about the holder, when another command does."""
+    """Hold the controller for the block, and say so in the journal. Raises Held, with the line about the holder, when
+    another command does."""
+    note = dict(session=who(), component=place()[0], purpose=purpose, since=time.strftime('%Y-%m-%d %H:%M:%S'), pid=os.getpid())
+    data = json.dumps(note).encode()
     directory = store() / 'leases'
     directory.mkdir(exist_ok=True)
     # not inherited by what the block starts: the shared ssh connection outlives the command
@@ -49,9 +52,9 @@ def changing(purpose):
             holder = described(os.pread(fd, NOTE_BYTES, 0))
             journal.failed('controller busy', purpose=purpose, held_by=holder)
             raise Held(f'the controller is being changed: {holder}') from None
-        note = json.dumps(dict(session=who(), component=place()[0], purpose=purpose, since=time.strftime('%Y-%m-%d %H:%M:%S'), pid=os.getpid())).encode()
-        os.pwrite(fd, note, 0)
-        os.ftruncate(fd, len(note))
+        os.ftruncate(fd, 0)              # first of all: what the last command said is not this one's
+        os.pwrite(fd, data, 0)
+        journal.record('controller held', purpose=purpose, component=note['component'], pid=note['pid'])
         yield
     finally:
         os.close(fd)

@@ -195,13 +195,13 @@ def load(args):
 
 
 def deck(args):
+    if not (args.back or args.file):
+        raise Refused('name the program to run, or --back for the image\'s own')
     with holding.changing('deck program: ' + ('the image\'s own' if args.back else args.file)):
         if args.back:
             program.back()
-        elif args.file:
-            program.run(Path(args.file).read_bytes())
         else:
-            raise Refused('name the program to run, or --back for the image\'s own')
+            program.run(Path(args.file).read_bytes())
     return 0
 
 
