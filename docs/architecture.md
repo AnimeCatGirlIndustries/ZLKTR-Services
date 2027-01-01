@@ -156,8 +156,8 @@ machine's clock is read over the emulator's monitor. A runner that has the monit
 
 Several sessions work on this machine at once, and three things can only have one user at a time:
 the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-build`). Each has a lease.
-A resource is any name asked for: the umbrella's tools take a fourth, `build`, for a wide build, and nothing
-in this project takes it.
+A resource is any name asked for. A wide build of a component takes none: the umbrella's `tools/wide` starts it
+at once with a job cap.
 
 - A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
 - `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
@@ -188,13 +188,13 @@ in this project takes it.
   - while it waits, a newer run without `--wait` is refused even when place 3 or 4 is free;
   - on a host of one or two processors, which has one place, it can start a second machine, and a newer
     `--sole` is not alone beside that one.
-- A run of the emulator, `build` or `kernel-build` is not started on a disk with too little room, so that a
+- A run of `emulator` or `kernel-build` is not started on a disk with too little room, so that a
   full disk stops a start and not a run. What each needs is `ROOM` in `lease.py` (5 GB for a machine, 8 GB for
-  a build), with what the figures come from. The disks are those with `TMPDIR`, `/tmp`, the store and the
+  a kernel build), with what the figures come from. The disks are those with `TMPDIR`, `/tmp`, the store and the
   build store. They are read when `run` is called and again when its turn comes, before the command starts;
   a refusal exits 75 at once, whatever `--wait` says, with one line that begins `not started:` and names the
   disk, what it has free and what is needed. Waiting does not make room: a caller that repeats a run on 75
-  stops at that line. `unit` is never asked, nor is a command under a lease its caller holds. A disk that
+  stops at that line. A resource with no figure, `unit` among them, is never asked, nor is a command under a lease its caller holds. A disk that
   cannot be read is passed over, and said when `run` is called. What the check does not see: a disk that fills after the start,
   and work started without a lease. `status` does not ask it.
 - Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`

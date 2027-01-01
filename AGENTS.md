@@ -35,7 +35,7 @@ xs lease note RESOURCE KEY=VALUE   # under `lease run`: change the holder's note
 
 - `unit` covers everything on the controller but reading it. Reading takes no lease and no
   asking: what takes nothing from a running program and clears nothing. The commands that
-  change it [take the lease themselves](docs/architecture.md); `xs unit ssh` does not, so
+  change it [take the lease themselves](docs/architecture.md#leases); `xs unit ssh` does not, so
   take it by hand for a change made that way. Hardware work, deployment, restarts and each
   NAND write require explicit direction. Leases only coordinate access.
 - `kernel-build` is exclusive. `emulator` grants a slot for each of half the host's

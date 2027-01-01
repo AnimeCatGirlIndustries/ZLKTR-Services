@@ -72,7 +72,7 @@ SLOT_VARIABLE = 'XS_LEASE_SLOT'
 # disk during runs. Its swap, on that disk, had grown and then shrank by 14 GB; a run leaves under 1 GB of files, and
 # a copy of a component with its build cache takes up to 2.8 GB.
 GB = 10**9
-ROOM = {'emulator': 5, 'build': 8, 'kernel-build': 8}
+ROOM = {'emulator': 5, 'kernel-build': 8}
 
 
 def _disk(directory):

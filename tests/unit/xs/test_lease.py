@@ -614,7 +614,7 @@ def test_no_run_asks_for_a_quiet_host(words):
 
 @pytest.mark.parametrize('words, places', [((), '1'), (('--sole',), '1 2')], ids=['one place', 'every place'])
 def test_a_run_starts_whatever_the_host_s_load_and_beside_a_build(words, places):
-    build = held('build')
+    build = held('kernel-build')
     program = ('import os, sys\nfrom zlktr_services import cli\nos.getloadavg = lambda: (99.0, 99.0, 99.0)\n'
                'sys.exit(cli.main(sys.argv[1:]))')
     try:

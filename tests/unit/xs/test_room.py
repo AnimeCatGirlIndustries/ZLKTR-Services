@@ -19,7 +19,7 @@ def run(resource, *extra, command=SAY, **options):
                           capture_output=True, text=True, timeout=HUNG_SECONDS, **options)
 
 
-@pytest.mark.parametrize('resource, needs', [('emulator', 5), ('build', 8), ('kernel-build', 8)])
+@pytest.mark.parametrize('resource, needs', [('emulator', 5), ('kernel-build', 8)])
 def test_a_disk_with_too_little_room_refuses_the_start_and_one_with_enough_does_not(disk, resource, needs):
     disk(needs - 0.01)
     refused = run(resource, '--wait', LONG_WAIT)      # room is not waited for
@@ -36,9 +36,10 @@ def test_a_disk_with_too_little_room_refuses_the_start_and_one_with_enough_does_
     assert run(resource).stdout == 'ran\n'
 
 
-def test_the_unit_is_never_refused_for_the_disk(disk):
+@pytest.mark.parametrize('resource', ['unit', 'build'])
+def test_a_resource_with_no_figure_is_never_refused_for_the_disk(disk, resource):
     disk(0)
-    assert run('unit').stdout == 'ran\n'
+    assert run(resource).stdout == 'ran\n'
 
 
 def test_a_command_inside_a_lease_already_held_is_not_asked(disk, tmp_path):
