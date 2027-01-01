@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Where the store and the build store are, and who is asking.
 
-The store is this machine's state: images, the catalog, leases, the journal, the saves of every NAND write. There is
-one a machine: every xs on it must use the same one, or its leases are another set. The build store is where the
+The store is this machine's state: images, the catalog, the journal, the saves of every NAND write, and the lock of the
+command that is changing the controller. There is one a machine: every xs on it must use the same one. The build store is where the
 projects publish what they build, by kind (`loader/`, `kernel/`, `root/`, `emulator/`). Neither depends on where a
 checkout is. Records a run writes name a path
 inside either by its place there (`relative`), not by where the directory is.
@@ -89,8 +89,8 @@ def named(variable, what):
 
 def store():
     """The store's directory. It is never made here: a name that is not a directory is a stale or mistyped one, and
-    making it would start a second set of leases in silence."""
-    path, source = named(STORE_VARIABLE, "this machine's xs store (leases, catalog, journal, saves)")
+    making it would start a second store in silence."""
+    path, source = named(STORE_VARIABLE, "this machine's xs store (catalog, journal, saves)")
     if not path.is_dir():
         raise Refused(f'{source} names {path}, which is not a directory: correct or unset it, '
                       'or make the directory on a new host')

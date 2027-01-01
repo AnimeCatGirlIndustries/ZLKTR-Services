@@ -23,13 +23,6 @@
     xs kernel plan|install|restore a|b PACKAGE                   one kernel slot, from the recovery image
     xs flashroot plan|install|update VOLUME | restore SAVED [--plan]   the root on the controller's own flash
 
-    xs lease run RESOURCE --for WHAT [--wait SECONDS] [--sole] [--note KEY=VALUE]... -- COMMAND...
-    xs lease hold RESOURCE --for WHAT --minutes N [--wait SECONDS] [--sole]
-    xs lease release RESOURCE
-    xs lease status [RESOURCE] [--json]      a line for each place; with RESOURCE, exit 75 when none is free
-
-Another program calls the installed script, `.venv/bin/xs` of this checkout, with no `uv run` in front:
-`uv run` stays as a parent of what it starts, and `lease run` must be the command it becomes.
 """
 import argparse
 import json
@@ -39,7 +32,7 @@ import subprocess
 import sys
 import threading
 
-from zlktr_services import catalog, lease, unit
+from zlktr_services import catalog, holding, unit
 from zlktr_services.delivery import bootenv, bootloader, flashroot, kexec, program, slot
 from zlktr_services.delivery.bootserver import listen as boot_listen
 from zlktr_services.delivery.tftp import server
@@ -48,56 +41,6 @@ from zlktr_services.image import loader, package, payload
 from zlktr_services.util import journal, render, store
 from zlktr_services.util.errors import Refused
 from zlktr_services.util.redact import redact
-
-
-def lease_run(args):
-    notes = {}
-    for item in args.note:
-        key, separator, value = item.partition('=')
-        if not separator or not key:
-            raise SystemExit('--note takes KEY=VALUE')
-        notes[key] = value
-    if not args.command:
-        raise SystemExit('lease run: a command follows --')
-    lease.run(args.resource, args.purpose, args.command, wait=args.wait, notes=notes, until=args.until, sole=args.sole)
-
-
-def lease_hold(args):
-    note = lease.hold(args.resource, args.purpose, args.minutes, wait=args.wait, sole=args.sole)
-    print(f'{args.resource} held: {lease.describe(note)}')
-    return 0
-
-
-def lease_release(args):
-    try:
-        note = lease.release(args.resource)
-    except PermissionError as refusal:
-        print(f'REFUSED: {refusal}', file=sys.stderr)
-        return 1
-    print(f'{args.resource} was free' if note is None else f'{args.resource} released')
-    return 0
-
-
-def lease_status(args):
-    """Each place of each resource on a line of its own. With one resource named, the status says whether a
-    run now would be given a place: 0, or the status a refused run has."""
-    names = [args.resource] if args.resource else lease.resources()
-    free = True
-    if args.json:
-        held = {name: lease.state(name) for name in names}
-        print(render.document(held), end='')
-        if args.resource:
-            # from the document just printed, so the two cannot disagree
-            value = held[args.resource]
-            slotted = isinstance(value, dict) and 'holders' in value
-            taken = len(value['holders']) if slotted else int(value is not None)
-            queue = value['waiting'] if slotted else lease.waiters(args.resource)
-            free = taken < len(lease.places(args.resource)) and not queue
-    else:
-        for name in names:
-            lines, free = lease.report(name)
-            print('\n'.join(lines))
-    return 0 if free or not args.resource else lease.HELD
 
 
 def image_add(args):
@@ -246,13 +189,13 @@ def load(args):
         result = kexec.plan(image.data)
         print(redact(render.document(result)), end='')
         return 0 if result['ready'] else 1
-    with lease.taken('unit', f'load {image.image_id} by kexec'):
+    with holding.changing(f'load {image.image_id} by kexec'):
         kexec.load(image.data)
     return 0
 
 
 def deck(args):
-    with lease.taken('unit', 'deck program: ' + ('the image\'s own' if args.back else args.file)):
+    with holding.changing('deck program: ' + ('the image\'s own' if args.back else args.file)):
         if args.back:
             program.back()
         elif args.file:
@@ -266,7 +209,7 @@ def kernel_slot(args):
     if args.verb == 'plan':
         result = slot.plan(args.package, letter=args.slot)
     else:
-        with lease.taken('unit', f'kernel slot {args.slot}: {args.verb} {args.package}'):
+        with holding.changing(f'kernel slot {args.slot}: {args.verb} {args.package}'):
             result = slot.write(args.package, args.verb, args.slot)
     print(redact(render.document(result)), end='')
     return 0
@@ -276,16 +219,16 @@ def flash_root(args):
     if args.verb == 'plan':
         result = flashroot.plan(args.volume)
     elif args.verb == 'install':
-        with lease.taken('unit', f'lay out the flash root from {Path(args.volume).name}'):
+        with holding.changing(f'lay out the flash root from {Path(args.volume).name}'):
             result = flashroot.install(args.volume)
     elif args.verb == 'update':
-        with lease.taken('unit', f'update the flash root\'s system volume to {Path(args.volume).name}'):
+        with holding.changing(f'update the flash root\'s system volume to {Path(args.volume).name}'):
             result = flashroot.update(args.volume)
     else:
         if args.plan:
             result = flashroot.restore(args.saved, plan=True)
         else:
-            with lease.taken('unit', f'restore the flash root from {Path(args.saved).name}'):
+            with holding.changing(f'restore the flash root from {Path(args.saved).name}'):
                 result = {'restored': flashroot.restore(args.saved)}
     print(redact(render.document(result)), end='')
     return 0
@@ -309,10 +252,10 @@ def loader_action(args):
     elif args.verb == 'plan':
         result = bootloader.plan(args.package)
     elif args.verb in ('install', 'restore'):
-        with lease.taken('unit', f'bootloader {args.verb} {args.package}'):
+        with holding.changing(f'bootloader {args.verb} {args.package}'):
             result = bootloader.write(args.package, args.verb)
     else:
-        with lease.taken('unit', f'bootloader {args.verb}'):
+        with holding.changing(f'bootloader {args.verb}'):
             result = getattr(bootloader, args.verb)(args.package, mode=args.mode)
     print(render.document(result), end='')
     return 0
@@ -352,7 +295,7 @@ def bootenv_show(args):
 
 
 def bootenv_write(args):
-    with lease.taken('unit', f'write the environment ({args.file})'):
+    with holding.changing(f'write the environment ({args.file})'):
         kept = bootenv.write(open(args.file, 'rb').read())
     print(f'the way back: xs bootenv write --file {kept}')
     return 0
@@ -444,7 +387,7 @@ def parser():
                             'volume) or from a whole-NAND snapshot (the partition\'s span of it)')
     back.add_argument('saved', help='a save an install, update or restore recorded (its directory under store/flashroot/, or its file), '
                       'or a snapshot\'s directory (with snapshot.json)')
-    back.add_argument('--plan', action='store_true', help='everything up to the first write, and what it would write; takes no lease')
+    back.add_argument('--plan', action='store_true', help='everything up to the first write, and what it would write')
     back.set_defaults(action=flash_root)
     kernels = groups.add_parser('kernel', help="a kernel slot on the controller's NAND, from an xz-uboot nand-slot package").add_subparsers(dest='verb', required=True)
     for name, description in (('plan', 'read-only: what is left to write, from the recovery image'),
@@ -471,41 +414,13 @@ def parser():
     served.add_argument('--port', type=int, default=69)
     served.set_defaults(action=serve)
 
-    verbs = groups.add_parser('lease', help='one holder at a time for an exclusive resource').add_subparsers(dest='verb', required=True)
-
-    run = verbs.add_parser('run', help='take the lease and become COMMAND; exit status 75 when nothing was run: it is held, or a disk has too little room')
-    run.add_argument('resource')
-    run.add_argument('--for', dest='purpose', required=True, help='what the resource is wanted for')
-    run.add_argument('--wait', type=float, default=0, metavar='SECONDS', help='ask for this long before giving up')
-    run.add_argument('--note', action='append', default=[], metavar='KEY=VALUE', help='shown with the holder, e.g. its run directory')
-    run.add_argument('--until', type=float, help=argparse.SUPPRESS)
-    run.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
-    run.set_defaults(action=lease_run)
-
-    hold = verbs.add_parser('hold', help='hold the lease across commands, for at most N minutes')
-    hold.add_argument('resource')
-    hold.add_argument('--for', dest='purpose', required=True)
-    hold.add_argument('--minutes', type=float, required=True)
-    hold.add_argument('--wait', type=float, default=0, metavar='SECONDS')
-    hold.add_argument('--sole', action='store_true', help='every slot of a resource with slots, or none')
-    hold.set_defaults(action=lease_hold)
-
-    release = verbs.add_parser('release', help='end a hold')
-    release.add_argument('resource')
-    release.set_defaults(action=lease_release)
-
-    status = verbs.add_parser('status', help='who holds what')
-    status.add_argument('resource', nargs='?')
-    status.add_argument('--json', action='store_true')
-    status.set_defaults(action=lease_status)
-
     return top
 
 
 # What every verb exits with: 0 done; 1 refused (nothing changed, or stopped before changing anything, its text says
-# why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 nothing was run: a lease
-# another holds, or from `lease run` a disk with too little room.
-EXIT = {'refused': 1, 'failed': 2, 'unreachable': 3, 'held': lease.HELD}
+# why); 2 a usage error or an unexpected failure; 3 the controller did not answer; 75 nothing was run:
+# another command is changing the controller.
+EXIT = {'refused': 1, 'failed': 2, 'unreachable': 3, 'held': holding.HELD}
 
 
 def main(argv=None):
@@ -522,7 +437,7 @@ def main(argv=None):
     except Refused as refusal:
         print(f'REFUSED: {refusal}', file=sys.stderr)
         return EXIT['refused']
-    except lease.Held as held:
+    except holding.Held as held:
         print(f'HELD: {held}', file=sys.stderr)
         return EXIT['held']
     except unit.Unreachable as problem:

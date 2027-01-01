@@ -3,7 +3,6 @@
 import copy
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys
@@ -14,7 +13,7 @@ import pytest
 
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
-from zlktr_services.util import journal, keep
+from zlktr_services.util import keep
 from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
@@ -23,10 +22,6 @@ XS = [sys.executable, '-m', 'zlktr_services.cli']
 # How long a test waits for something that has to come: longer than that is hung. It is never how long a thing may
 # take, which on a busy host is anything: a process alone can take seconds to start.
 HUNG_SECONDS = 120
-# a command that lasts until its test ends it, and a run's --wait that never runs out in one
-SLEEP = [sys.executable, '-c', 'import time; time.sleep(600)']
-LONG_WAIT = '600'
-
 
 STARTED = []                                 # the running test's processes
 
@@ -61,32 +56,6 @@ def until(condition):
         time.sleep(0.02)
 
 
-def taken(process):
-    """Whether a lease run has its lease and has said so in the journal, the last it does before its command."""
-    return any(entry['verb'] == 'lease taken' and entry['pid'] == process.pid for entry in journal.tail(20))
-
-
-def host_of(processors, tmp_path, monkeypatch):
-    """A host of so many processors, whatever this one has, for this process and those it starts: the emulator's
-    places follow it. All of them read the free bytes of every disk from the file `free`, 100 GB
-    until a test writes another figure (`disk`). Every Python reads `sitecustomize` at its start; PYTHON_CPU_COUNT would
-    do from 3.13 only."""
-    directory = tmp_path / 'host'
-    directory.mkdir(exist_ok=True)
-    free = directory / 'free'
-    if not free.exists():
-        free.write_text(str(100 * 10**9))
-    (directory / 'sitecustomize.py').write_text(
-        f'import os, shutil\nos.cpu_count = lambda: {processors}\n'
-        f'shutil.disk_usage = lambda path: shutil._ntuple_diskusage(0, 0, int(open({str(free)!r}).read()))\n')
-    # no kept bytecode: a second host in one test would be read as the first
-    monkeypatch.setenv('PYTHONDONTWRITEBYTECODE', '1')
-    others = [entry for entry in os.environ.get('PYTHONPATH', '').split(os.pathsep) if entry and entry != str(directory)]
-    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(directory), *others]))
-    monkeypatch.setattr(os, 'cpu_count', lambda: processors)
-    monkeypatch.setattr(shutil, 'disk_usage', lambda path: shutil._ntuple_diskusage(0, 0, int(free.read_text())))
-
-
 @pytest.fixture(autouse=True)
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(keep, '_sync', lambda fd: None)      # a test's files need not outlive the power
@@ -102,22 +71,8 @@ def store(tmp_path, monkeypatch):
         monkeypatch.setenv(f'GIT_CONFIG_KEY_{n}', key)
         monkeypatch.setenv(f'GIT_CONFIG_VALUE_{n}', '')
     settings.setting.cache_clear()
-    for key in tuple(os.environ):
-        if key.startswith('XS_LEASE_'):
-            monkeypatch.delenv(key)
     monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
-    host_of(4, tmp_path, monkeypatch)
     return Path(path)
-
-
-@pytest.fixture
-def disk(tmp_path):
-    """`disk(gigabytes)`: what every disk has free from now on, for the commands a test starts and has started."""
-    def free(gigabytes):
-        new = tmp_path / 'host' / 'free.new'
-        new.write_text(str(round(gigabytes * 10**9)) if gigabytes is not None else 'not a number')
-        new.replace(tmp_path / 'host' / 'free')
-    return free
 
 
 # The unit's NAND table as its kernels have it: label: (MTD number, offset, size)

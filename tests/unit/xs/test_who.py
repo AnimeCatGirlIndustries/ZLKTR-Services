@@ -1,17 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""Which session does what on which component: the names in `xs lease status` and in the journal."""
+"""Which session does what on which component: the names in a refusal and in the journal."""
 import getpass
-import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 
-from conftest import HUNG_SECONDS, SLEEP, XS, start, taken, until
 import pytest
 
-from zlktr_services import lease
-from zlktr_services.util import journal
+from zlktr_services import holding
 from zlktr_services.util.store import place, who
 
 
@@ -46,18 +42,6 @@ def test_a_component_on_its_own_is_named_too(worktree, monkeypatch):
     (worktree / '.gitmodules').unlink()
     monkeypatch.chdir(worktree / 'zlktr-xz')
     assert place() == ('zlktr-xz', None) and who() == 'an unnamed session in zlktr-xz'
-
-
-@pytest.mark.parametrize('name, shown', [('deck', 'deck'), ('', 'an unnamed session in deck-work')])
-def test_status_says_which_session_runs_what_on_which_component(worktree, monkeypatch, name, shown):
-    monkeypatch.setenv('ZLKTR_HOLDER', name)
-    holder = start(XS + ['lease', 'run', 'build', '--for', 'a test', '--', *SLEEP], cwd=worktree / 'zlktr-xz')
-    until(lambda: taken(holder))
-    status = subprocess.run(XS + ['lease', 'status', 'build'], capture_output=True, text=True, timeout=HUNG_SECONDS)
-    assert status.stdout.startswith(f'build: {shown} on zlktr-xz, for a test, since ')
-    entry = journal.tail(1)[0]
-    assert (entry['who'], entry['component'], entry['purpose']) == (shown, 'zlktr-xz', 'a test')
-    assert getpass.getuser() not in json.dumps([entry['who'], status.stdout.split(',')[0]])
 
 
 def test_a_worktree_inside_the_main_checkout_is_the_nearer_one(worktree, monkeypatch):
@@ -95,8 +79,10 @@ def test_a_directory_that_is_gone_is_nowhere(worktree, monkeypatch):
     os.chdir(worktree)
 
 
-def test_a_verbs_own_lease_says_the_component(worktree, monkeypatch):
+def test_a_hold_says_the_session_and_the_component(worktree, monkeypatch):
     monkeypatch.chdir(worktree / 'zlktr-xz')
-    with lease.taken('unit', 'load x by kexec'):
-        assert lease.described(lease.holders('unit')).startswith('an unnamed session in deck-work on zlktr-xz, for load x by kexec')
-    assert journal.tail(1)[0]['component'] == 'zlktr-xz'
+    with holding.changing('load x by kexec'):
+        with pytest.raises(holding.Held, match='an unnamed session in deck-work on zlktr-xz, for load x by kexec, since ') as refused:
+            with holding.changing('another'):
+                raise AssertionError('the block ran')
+    assert getpass.getuser() not in str(refused.value).split(',')[0]

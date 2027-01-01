@@ -36,7 +36,7 @@ uv run xs bootenv write --file F   # a saved block back
 
 `write` needs the controller running a system whose kernel leaves the partition writable and which has
 `flash_erase`: the recovery image (xz-linux's trees leave every NAND partition writable; started with `xs load`,
-or booted from the network) or the factory system. It takes the `unit` lease,
+or booted from the network) or the factory system. It holds the controller while it runs,
 records the write in the journal, and says each step as it does it:
 
 | Step | What | Why |

@@ -1,8 +1,8 @@
 # Controller verification
 
 Arrange one operator and one person or session directing the trial. Get explicit
-authorization for the exact hardware actions. Reserve the [unit lease](../AGENTS.md#leases-and-live-installations)
-for the trial. A host test, emulator run or lease alone grants no hardware access.
+authorization for the exact hardware actions. Tell the other sessions that the
+controller is in use for the trial: `xs` holds it for one command only. A host test or emulator run grants no hardware access.
 
 ## Prepare
 
@@ -24,7 +24,7 @@ for the trial. A host test, emulator run or lease alone grants no hardware acces
 
 ## Finish
 
-Restore the agreed selection and verify it. Release the lease. Preserve logs and
+Restore the agreed selection and verify it. Say that the controller is free. Preserve logs and
 captures privately with timestamps, input revisions and observed results.
 Separate operator observations from instrument readings. Put reproducible findings
 and material limits in the owning specification.

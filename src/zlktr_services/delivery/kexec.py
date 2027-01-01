@@ -123,7 +123,7 @@ def clean_runtime():
 
 
 def plan(image):
-    """Read-only admission and controller preflight. No staging, kexec load or lease mutation."""
+    """Read-only admission and controller preflight. No staging and no kexec load."""
     item = payload.inspect(image)
     before = unit.text('cat /proc/sys/kernel/random/boot_id')
     target = remote.target()

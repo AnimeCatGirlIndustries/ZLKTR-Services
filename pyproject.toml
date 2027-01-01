@@ -1,10 +1,9 @@
 # zlktr-services: everything between "a build" and "running on the controller": the image catalog, the TFTP
-# server, the boot environment, the kexec load, and the leases of this machine's exclusive
-# resources. One command, `xs` (src/zlktr_services). README.md. It imports no other project.
+# server, the boot environment, and the kexec load. One command, `xs` (src/zlktr_services). README.md. It imports no other project.
 [project]
 name = "zlktr-services"
 version = "0.0.0"
-description = "Delivery of images to the XDJ-XZ: catalog, TFTP, boot environment, kexec, leases"
+description = "Delivery of images to the XDJ-XZ: catalog, TFTP, boot environment, kexec"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]

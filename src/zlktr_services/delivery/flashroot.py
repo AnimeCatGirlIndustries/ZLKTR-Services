@@ -262,7 +262,7 @@ def save(path, tool, found, say):
 
 def install(entry, say=print):
     """Lay the partition out from a system-volume entry. Returns the result's record, saved beside the partition's
-    before-state. The caller holds the unit lease."""
+    before-state. The caller holds the controller (holding.py)."""
     data, digest, layout = system_volume(entry)
     review = plan(entry)
     require(review['ready'], '; '.join(review['blockers']))
@@ -376,8 +376,8 @@ def save_volume(path, node, say):
 
 def update(entry, say=print):
     """Replace the system volume of a laid-out partition with a system-volume entry's image, leaving the other volumes
-    as they are. Returns the result's record, saved beside the system volume's before-state. The caller holds the unit
-    lease."""
+    as they are. Returns the result's record, saved beside the system volume's before-state. The caller holds
+    the controller (holding.py)."""
     data, digest, layout = system_volume(entry)
     review = plan(entry)
     require(review['ready'], '; '.join(review['blockers']))
@@ -439,8 +439,8 @@ def recorded(saved, name):
 def restore(saved, say=print, plan=False):
     """The way back from a recorded save (its directory, or its file): an install's (before.bin), the whole partition;
     an update's (system.bin), the system volume alone; a whole-NAND snapshot (snapshot.json), the partition's span of
-    it. With `plan`, everything up to the first write, and what it would write. The caller holds the unit lease to
-    write."""
+    it. With `plan`, everything up to the first write, and what it would write. The caller holds the controller
+    (holding.py) to write."""
     saved = Path(saved)
     directory = saved if saved.is_dir() else saved.parent
     if (directory / 'snapshot.json').exists():

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """What every verb exits with: one code per outcome, whichever module refused or failed."""
-from zlktr_services import cli, lease, unit
+from zlktr_services import cli, holding, unit
 from zlktr_services.util.errors import Refused
 
 
@@ -16,8 +16,8 @@ def test_a_refusal_from_any_module_exits_1(monkeypatch, capsys):
     assert 'REFUSED: not that' in capsys.readouterr().err
 
 
-def test_a_held_lease_exits_75(monkeypatch):
-    assert run_raising(monkeypatch, lease.Held('unit: someone')) == lease.HELD == 75
+def test_a_controller_another_changes_exits_75(monkeypatch):
+    assert run_raising(monkeypatch, holding.Held('someone')) == holding.HELD == 75
 
 
 def test_an_unanswering_controller_exits_3(monkeypatch):

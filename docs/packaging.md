@@ -241,7 +241,7 @@ Modern U-Boot consumes that bit early. `--mode normal` requests an ordinary
 restart after consumption; it does not independently clear a pending selector.
 `restart` reports `selector_changed` true for `secondary`, since the restart sets it.
 Power-on clears the volatile selection, but does not undo what was written.
-Writing, arming and restart are separate unit-leased operations.
+Writing, arming and restart are separate operations.
 
 | Stage | Code |
 |---|---|

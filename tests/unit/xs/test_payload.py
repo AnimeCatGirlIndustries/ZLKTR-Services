@@ -180,7 +180,7 @@ def test_under_the_supervisor_its_restart_hands_over_whatever_is_mounted_or_runn
     assert result['ready'] and result['hand_over'] == "the supervisor's restart" and not mutations
 
 
-def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path, monkeypatch, capsys, loader):
+def test_cli_accepts_manifest_and_plans_without_check_override_or_hold(tmp_path, monkeypatch, capsys, loader):
     from zlktr_services import catalog, cli
     out = tmp_path / 'package'
     package.package(spec_at(tmp_path), out, build=loader)
@@ -189,8 +189,8 @@ def test_cli_accepts_manifest_and_plans_without_check_override_or_lease(tmp_path
     seen = []
     monkeypatch.setattr(cli.kexec, 'plan', lambda data, **kwargs: seen.append(data) or {'ready': True, 'blockers': []})
     def unexpected(*args, **kwargs):
-        raise AssertionError('a read-only plan must not take a mutation lease or load')
-    monkeypatch.setattr(cli.lease, 'taken', unexpected)
+        raise AssertionError('a read-only plan must neither hold the controller nor load')
+    monkeypatch.setattr(cli.holding, 'changing', unexpected)
     monkeypatch.setattr(cli.kexec, 'load', unexpected)
     assert cli.main(['load', 'recovery', '--plan']) == 0
     assert cli.main(['load', str(out / 'manifest.json'), '--plan']) == 0

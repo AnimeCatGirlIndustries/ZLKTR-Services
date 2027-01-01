@@ -18,7 +18,7 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 
 | Path | What is there |
 |---|---|
-| `src/zlktr_services/` | `xs` itself. `cli.py` is the command; `catalog.py`, `lease.py` and `unit.py` hold the catalog, the leases and the connection to the controller |
+| `src/zlktr_services/` | `xs` itself. `cli.py` is the command; `catalog.py`, `holding.py` and `unit.py` hold the catalog, the rule that one command at a time changes the controller, and the connection to it |
 | `src/zlktr_services/image/` | Images on this computer: packaging (`package.py`), checking a FIT (`payload.py`, `fdt.py`), the kernel command line (`words.py`), a loader build's contract (`loader.py`), NAND packages (`bootloader.py`) |
 | `src/zlktr_services/delivery/` | Everything done on the controller: kexec loads, the deck program, the NAND writers, the TFTP server |
 | `src/zlktr_services/util/` | Shared pieces: the store, the journal, hashing, refusals, the one renderer for JSON, shell and device-tree text |
@@ -30,13 +30,13 @@ How these fit together: [docs/architecture.md](docs/architecture.md).
 
 | Document | Says |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | How the pieces fit, and how the commands, leases, packaging, catalog, TFTP, kexec and NAND writers work |
+| [docs/architecture.md](docs/architecture.md) | How the pieces fit, and how the commands, packaging, catalog, TFTP, kexec and NAND writers work |
 | [docs/packaging.md](docs/packaging.md) | The package spec and FIT, kexec loads, and each NAND writer's checks and steps |
 | [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots at power-on, and the environment partition that holds its identity |
 | [docs/network.md](docs/network.md) | The network, and how the controller is found by name |
 | [docs/sittings.md](docs/sittings.md) | Operator checklist for hardware verification |
 | [docs/plan.md](docs/plan.md) | What works, and what comes next |
-| [AGENTS.md](AGENTS.md) | How work is done in this repository, and how to take a lease |
+| [AGENTS.md](AGENTS.md) | How work is done in this repository |
 
 ## Build and test
 
@@ -59,8 +59,8 @@ published builds or emulator. Use full NAND geometry for writer and layout quali
 
 **Writing an incorrect image can brick the controller.** Preserve the stock flash and
 verify a restore path before deployment. Most NAND writes require a recovery image.
-See [network setup](docs/network.md) and [leases](AGENTS.md#leases-and-live-installations).
-What exit 75 means is in [the lease section](docs/architecture.md#leases).
+See [network setup](docs/network.md). Exit 75 means that
+[another command is changing the controller](docs/architecture.md#one-command-at-a-time-changes-the-controller).
 
 Call `.venv/bin/xs` directly from other programs. The store and the build store are named
 once for the machine, not per checkout, and `xs` finds them itself. See
@@ -70,14 +70,12 @@ Keep these directories out of cache cleanup.
 Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. A format is
 changed outright, with nothing kept for an older checkout: that checkout is brought to `main`.
 
-Services agrees to three parts of the umbrella's guide:
+Services agrees to two parts of the umbrella's guide:
 [Kernel work in a worktree](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#kernel-work-in-a-worktree):
 a checkout whose environment is not synced is refused by the tools that use it, which name
-`uv sync --locked`;
-[Wide builds](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#wide-builds), which
-take no lease; and [Emulator time](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#emulator-time),
-for the emulator's places. What Services does for those is in the
-[lease section](docs/architecture.md#leases).
+`uv sync --locked`; and
+[Emulator time](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#emulator-time),
+for the limits on an emulated controller: [time limits](docs/architecture.md#time-limits).
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or
 settings (`build/`, `unit/`), nor any address, serial number or Ethernet address of a controller or a network.

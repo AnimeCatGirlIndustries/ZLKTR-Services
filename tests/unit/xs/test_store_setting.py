@@ -100,7 +100,7 @@ def test_a_name_that_is_not_absolute_is_refused_whichever_names_it(machine, monk
 
 
 def test_a_store_that_is_not_there_is_refused_and_not_made(machine, tmp_path, monkeypatch):
-    """A stale or mistyped name would otherwise start a second set of leases in silence."""
+    """A stale or mistyped name would otherwise start a second store in silence."""
     named(machine, 'zlktr.store', tmp_path / 'typo', make=False)
     with pytest.raises(Refused, match='zlktr.store names .*typo, which is not a directory'):
         store.store()

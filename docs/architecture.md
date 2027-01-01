@@ -44,42 +44,38 @@ other programs call that path directly. `uv run xs COMMAND --help` lists each co
 | `xs kernel plan/install/restore a\|b PACKAGE` | One kernel slot |
 | `xs flashroot plan/install/update VOLUME`, `xs flashroot restore SAVED` | The root filesystem on the controller's own flash |
 | `xs bootenv show`, `xs bootenv write --file BLOCK` | The environment partition, which holds the unit's identity |
-| `xs lease run/hold/release/status` | The leases |
 
 Every command ends with one of these exit statuses: 0 done; 1 refused (something `xs` does not do, or
 stopped before doing, printed as `REFUSED: why`); 2 failed; 3 the controller did not answer; 75 not
-started: a lease is held by another or a disk has too little room ([leases](#leases)).
+started: another command is changing the controller ([one at a time](#one-command-at-a-time-changes-the-controller)).
 
 ### The store and the journal
 
-The store is this computer's state, one a machine, so every `xs` on it shares one set of leases. The build store
+The store is this computer's state, one a machine, so every `xs` on it uses the same one. The build store
 is where the projects publish what they build. Records written by a run name a path inside either by its place there (`store:...`,
 `build:...`), never by where the directory is. It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
-leases (`leases/`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
+lock of the command that is changing the controller (`leases/unit.lock`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
 `flashroot/`). It is never committed.
 
 Where it is set (`src/zlktr_services/util/store.py`). Services has no default: a store inside a
-checkout is another set of leases for each worktree, so the store is outside every checkout
+checkout is another one for each worktree, so the store is outside every checkout
 and absolute. A machine names it once, with the build store, in git's configuration
 (`zlktr.store`, `zlktr.build`), and `xs` reads it there itself: in the umbrella that holds
 this checkout as a submodule (a linked worktree of the submodule reads the same umbrella), else
 in the checkout. So a shell needs only `xs`, from the environment's own activation or by its
 path; no shell profile or source step names a store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the
 environment override the setting for that command, and a job with no settings (CI) sets them.
-A command `xs lease run` starts is given both as `xs` resolved them when it takes the lease; a
-command started under a lease already held, by its token, keeps the environment it has. Without
-both in the environment `xs` needs a git that will read the checkout. Refused: a directory named
+Without both in the environment `xs` needs a git that will read the checkout. Refused: a directory named
 by neither, a name that is not absolute, and a store that is not an existing directory. A build
-store that is not one is refused by the verb that uses it, not by `lease run`, which only passes
-its name on. `xs` makes neither: on a new host make the store first, and the umbrella's
+store that is not one is refused by the verb that uses it. `xs` makes neither: on a new host make the store first, and the umbrella's
 `tools/prepare-machine` makes the build store. The umbrella's
 [development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
 says where a machine sets them.
 
-To relocate the store, stop all clients and `xs serve`, confirm every lease is free,
-and move the whole directory including lock files, saves and journal. Name the new place
+To relocate the store, stop all clients and `xs serve`, and move the whole directory
+including saves and journal. Name the new place
 in the machine's setting (`zlktr.store`) before restarting; a client whose environment still
-names the old one is refused. Verify the catalog and lease status.
+names the old one is refused. Verify the catalog.
 Keep published builds separate from these records.
 
 The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
@@ -151,72 +147,24 @@ suspected and not shown.
 `xs` cannot count these on the machine's clock: it reaches a machine only by SSH, as it does the unit, and the
 machine's clock is read over the emulator's monitor. A runner that has the monitor can bound the whole of `xs` on it.
 
-## Leases
+## One command at a time changes the controller
 
-`src/zlktr_services/lease.py`; how a session takes one is in [AGENTS.md](../AGENTS.md).
+`src/zlktr_services/holding.py`. The commands that change or run something on the controller hold it for as long
+as they run: `xs load`, `xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`,
+`xs flashroot install/update/restore` and `xs bootenv write`. While one does, another is refused before it asks the
+controller anything: exit status 75 and one line that names the session, the component it was started in, what the
+command does, since when, and its process. Nothing waits, and nothing was changed.
 
-Several sessions work on this machine at once, and three things can only have one user at a time:
-the controller (`unit`), the emulator (`emulator`) and a kernel build (`kernel-build`). Each has a lease.
-A resource is any name asked for. A wide build of a component takes none: the umbrella's `tools/wide` starts it
-at once with a job cap.
+- The hold is the operating system's lock (`flock`) on `leases/unit.lock` in the store. It ends with the command,
+  however that ends, so nothing ever has to judge whether it is stale. Do not remove the file by hand.
+- Reading the controller asks for nothing: the read-only `plan` of each writer, `xs bootloader capture`,
+  `xs load --plan`, `xs unit status`, `xs unit ssh` and `xs bootenv show` run beside a change.
+- `xs unit ssh` holds nothing, whatever is done in it.
+- It lasts for one command. Sessions that share a sitting of several commands agree on it between themselves.
+- Starting an emulated machine or a build is not `xs`'s to allow: the emulator's launcher and the kernel's tool
+  start at once.
 
-- A lease is the operating system's lock (`flock`) on one file, `leases/RESOURCE.lock` in the store.
-- `xs lease run RESOURCE --for WHAT -- COMMAND` takes the lock and then becomes the command: the lock is
-  inherited, so the lease lasts exactly as long as that process. A process that dies holds nothing, and
-  nothing ever has to judge whether a lease is stale. A place's lock file is not removed by hand: a run that
-  had a free place's file open when it was removed takes the one made in its stead, but the holder of a held
-  place keeps a lock no later run meets.
-- `xs lease hold ... --minutes N` holds a lease across several commands; it ends by itself after N minutes,
-  or with `xs lease release`.
-- When another holds it, `run` exits with status 75 and one line naming the holder. With `--wait SECONDS`
-  it queues instead; waiters are served first come, first served, and a run without `--wait` is refused
-  while anyone waits.
-- The emulator has a place for each of half the host's processors, rounded up (four on eight processors), so
-  that many emulated controllers can run at once; each run takes a free place. The figure is for machines on
-  the counted clock, which take one host thread each; its measurement is beside the rule in `lease.py`. A
-  machine on the host's clock takes four threads, so it takes every place: `--sole`.
-  Machines in every place beside a full build cost time: each took about twice as long, and no result changed
-  in the one sample taken. So the
-  ten minutes the umbrella allows a targeted check are judged on a host with no full build beside it. No run
-  is refused for the host's load, and none waits for it.
-- Every `xs` on a host has to count the same places, so do not set `PYTHON_CPU_COUNT`, which Python takes
-  for the processors.
-- A run of `emulator` or `kernel-build` is not started on a disk with too little room, so that a
-  full disk stops a start and not a run. What each needs is `ROOM` in `lease.py` (5 GB for a machine, 8 GB for
-  a kernel build), with what the figures come from. The disks are those with `TMPDIR`, `/tmp`, the store and the
-  build store. They are read when `run` is called and again when its turn comes, before the command starts;
-  a refusal exits 75 at once, whatever `--wait` says, with one line that begins `not started:` and names the
-  disk, what it has free and what is needed. Waiting does not make room: a caller that repeats a run on 75
-  stops at that line. A resource with no figure, `unit` among them, is never asked, nor is a command under a
-  lease its caller holds. A disk that cannot be read is passed over, and said when `run` is called. What the
-  check does not see: a disk that fills after the start, and work started without a lease. `status` does not ask it.
-- Exit 75 from a run always means not run. Its last line on standard error and the journal's `lease refused`
-  entry say why: `reason` is `held` (with `held_by` and `waiting`) or `disk` (with `free` and
-  `needed`, in bytes). A refusal for the disk is 75 even where that disk is so full that neither its entry
-  nor its line can be written.
-- A command started under a lease finds a token in its environment (`XS_LEASE_<RESOURCE>`), so it can start
-  further commands under the same lease.
-- `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
-  `free`, or which session holds it, on which component, what it runs and since when; then who waits. The
-  component is the directory of the repository the command was started in, `umbrella` for the umbrella's own.
-  With a resource named its exit status is 0 when a run now would be given a place and 75 when it would be
-  refused one: every place held, or anyone waiting, since a waiter is ahead of a newcomer. A command that carries
-  the holder's token goes through all the same; the status is a newcomer's. Listing every resource always exits 0,
-  and `--json` keeps its shape.
-- A lock nobody holds is free whatever its file still says, so status never calls a lease stale and never
-  changes or removes a lock file (a dead waiter's ticket is removed by whoever finds it, status included).
-  Two things it does say: a holder whose process is gone while something it started keeps the lock, with the
-  `lsof` line that names the process; and a lock file that is no place of the resource (a slot from when it
-  had more), which is no lease and is left for a person to remove.
-
-The commands that change or run something on the controller take the `unit` lease themselves: `xs load`,
-`xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`, `xs flashroot
-install/update/restore` and `xs bootenv write`. Reading the controller takes no lease: the read-only `plan` of each
-writer, `xs bootloader capture`, `xs load --plan`, `xs unit status` and `xs bootenv show` run without one.
-`xs unit ssh` takes none either, whatever is done in it: for a change made that way, take `unit` by hand.
-
-A lease keeps cooperating sessions apart. The holder's name is an environment variable anyone can set, so it
-is not a security boundary.
+It keeps the sessions of this computer apart and is not a security boundary.
 
 ## Packaging
 
@@ -269,7 +217,7 @@ name the boot loader asks for, `xdj/boot.itb`.
 - A change holds the catalog's lock alone and a read of an image shares it; an image's directory is made
   whole and renamed into place before the catalog names it, and the catalog is written by rename. Two
   commands at once lose nothing, and a reader has the catalog and the file of one moment. `xs select` does
-  not take the `unit` lease.
+  not hold the controller.
 
 The details: [what the catalog admits and gives out](packaging.md#what-the-catalog-admits-and-gives-out).
 
@@ -359,7 +307,7 @@ writer. What they share:
   must not change, with what they expect; an interrupted write resumes from the same package. The flash
   root is formatted and filled through UBI, and read back through UBI. The environment is one block, erased,
   written and read back.
-- **The `unit` lease** is taken by the command.
+- **One at a time.** The command holds the controller while it runs.
 
 | Writer | Source | Its own checks, in short |
 |---|---|---|
