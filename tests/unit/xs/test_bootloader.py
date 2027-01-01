@@ -544,3 +544,23 @@ def test_another_environment_or_a_restart_during_the_write_stops_it_before_the_n
     with pytest.raises(ValueError, match=why):
         delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
     assert len(unit.writes) == 4 and all(startable(state, STOCK, NEW_A) for state in unit.states)
+
+
+@pytest.mark.parametrize('changed', ['env', '/dev/mtd3ro', '/dev/mtd4ro', 'boot'])
+def test_a_loader_write_after_which_anything_else_has_changed_is_an_error(tmp_path, controller, monkeypatch, changed):
+    unit = controller(STOCK)
+
+    def done():                                           # after the last block, before the final read-back
+        if not unit.writes:
+            return
+        if changed == 'env':
+            unit.env = bytes([ENV[0] ^ 1]) + ENV[1:]
+        elif changed == 'boot':
+            unit.boot[-1] ^= 1
+        else:
+            monkeypatch.setitem(SLOTS, changed, b'\x00')
+    monkeypatch.setattr(delivery, 'writer_done', done)
+    with pytest.raises(ValueError, match='final NAND bytes differ: the boot partition, or a region that must not change'):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    saved = json.loads(next((stores.store() / 'bootloader').glob('*/result.json')).read_text())
+    assert (saved['complete'], saved['protected_unchanged']) == (changed != 'boot', changed == 'boot')

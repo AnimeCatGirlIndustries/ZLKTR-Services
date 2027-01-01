@@ -294,6 +294,22 @@ def test_a_failed_write_keeps_its_error_and_the_same_package_finishes_it(tmp_pat
     assert bytes(unit_.mtd[4]) == FIT and unit_.writes[-2:] == [2 * G.erase, (BLOCKS - 1) * G.erase]
 
 
+@pytest.mark.parametrize('changed, at', [(0, 5), (2, 5), (3, 5), (4, 40 * G.raw_block)], ids=['boot', 'env', 'the other slot', 'the slot'])
+def test_a_write_after_which_anything_else_has_changed_is_an_error(tmp_path, controller, monkeypatch, changed, at):
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC})
+    count = nand_io.ecc_counts
+
+    def counted(label):
+        if unit_.reads:                                   # the second count: after the slot's own read-back
+            unit_.mtd[changed][at] ^= 1
+        return count(label)
+    monkeypatch.setattr(slot, 'ecc_counts', counted)
+    with pytest.raises(ValueError, match='final bytes differ: kernel_b, or a region that must not change'):
+        slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
+    saved = json.loads(next((stores.store() / 'slots').glob('*/result.json')).read_text())
+    assert (saved['complete'], saved['protected_unchanged']) == (changed != 4, changed == 4)
+
+
 def test_a_slot_that_does_not_read_back_through_ecc_is_an_error(tmp_path, controller):
     path = package(tmp_path / 'install', STOCK, FIT, ECC)
     controller(STOCK)

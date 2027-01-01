@@ -50,13 +50,16 @@ Found by the review of 2026-12-01 and still open; each is a check on this comput
   not refused as a pair.
 - Packaging needs the tools of this computer; on a fresh or offline host it is untried.
 
-Found by the review of 2027-01-01: checks of the flash writers that are made and have no test that fails without them.
+Found by the review of 2027-01-01: checks of the loader and slot writers that are made and have no
+test that fails without them. It did not look at the flash root's, the boot environment's or the loader package's.
 
 - `delivery/slot.py`: the package's kind and target, a file outside it, its snapshot, its actions' order, range
   and place on the chip; the slot changed between the plan and the write.
 - `delivery/nand_io.py`: a partition's fields incomplete, its name or type, and one that is not writable.
 - `delivery/bootloader.py`: the partition's place, room in RAM, a finished copy whose parity is wrong, a short read,
-  the NAND changed after the plan; before each step the geometry, the position and the block's hash.
+  the NAND changed after the plan; before each step the geometry, the position and the block's hash; the finished copy read
+  through ECC; the wait for the writer before the final read-back, in `slot.py` too.
+- `delivery/device.py`: an image whose tree lacks a partition it needs, and a running kernel without a tree.
 
 For the flash tool, which is to be apart from `xs`: one update of kernel and root that either completes or goes
 back, and one proven order for restoring the stock system whole.
