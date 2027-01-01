@@ -392,7 +392,7 @@ def test_status_exits_held_while_anyone_waits_since_a_run_now_would_be_refused()
     until(lambda: xs('lease', 'status', 'emulator', '--json').returncode == 0)
 
 
-@pytest.mark.parametrize('content', ['null', '[]', '"text"', '', '\xff\xfe{', '{"holder": 7}'])
+@pytest.mark.parametrize('content', ['null', '[]', '"text"', '', '\xff\xfe{', '{"session": 7}'])
 def test_a_left_file_that_holds_no_note_is_still_only_named(store, content):
     (store / 'leases').mkdir(parents=True)
     old = store / 'leases' / f'emulator.{SLOTS + 1}.lock'
