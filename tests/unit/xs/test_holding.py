@@ -53,6 +53,7 @@ def work(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     (tmp_path / 'x').write_bytes(b'')
     monkeypatch.setattr(cli.payload, 'read', lambda path: SimpleNamespace(image_id='x', data=b''))
+    monkeypatch.setattr(cli.unit, 'run', lambda *a, **o: pytest.fail('the controller was asked'))
     monkeypatch.setattr(cli.unit, 'text', lambda *a, **o: '7.3')
     monkeypatch.setattr(cli.bootenv, 'decode', lambda block: {})
 
@@ -75,7 +76,9 @@ def test_the_work_of_every_command_that_changes_the_controller_runs_while_it_is_
         return {}
     assert work(words, does, instead) == 0 and seen == [words]
     held = [entry for entry in journal.tail(5) if entry['verb'] == 'controller held']
-    assert len(held) == 1 and held[0]['purpose']                       # what was done is in the journal, arm and restart too
+    # what was done is in the journal, arm and restart too
+    said = {'load': 'load x', 'deck': 'deck program', 'bootenv': 'write the environment'}.get(words[0]) or {'flashroot install': 'lay out'}.get(' '.join(words[:2]), words[1])
+    assert len(held) == 1 and said in held[0]['purpose']
     with holding.changing('the next'):
         pass
 
@@ -87,7 +90,8 @@ def test_what_only_reads_the_controller_runs_beside_a_change(another, work, word
 
 
 @named(CHANGES)
-def test_every_command_that_changes_the_controller_is_refused_while_another_does(another, work, capsys, words, does):
+def test_every_command_that_changes_the_controller_is_refused_while_another_does(another, work, monkeypatch, capsys, words, does):
+    monkeypatch.setattr(cli.unit, 'text', cli.unit.run)               # it fails the test too: nothing is asked first
     assert work(words, does, lambda *args, **options: pytest.fail('the work was begun')) == 75
     said = capsys.readouterr().err
     assert said.startswith('HELD: the controller is being changed: linux') and 'for a test, since ' in said and f'pid {another.pid}' in said
@@ -157,3 +161,8 @@ def test_without_a_store_nothing_is_changed(work, monkeypatch, tmp_path, capsys)
 
 def test_deck_without_a_program_is_refused(capsys):
     assert cli.main(['deck']) == 1 and 'name the program to run' in capsys.readouterr().err
+
+
+def test_a_hold_that_cannot_be_recorded_changes_nothing(work, store):
+    (store / journal.NAME).mkdir()
+    assert work(['deck', '--back'], 'program.back', lambda: pytest.fail('the work was begun')) == 2
