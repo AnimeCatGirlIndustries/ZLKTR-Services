@@ -79,7 +79,6 @@ def main():
     parser.add_argument('--initrd', type=Path, required=True)
     parser.add_argument('--chip', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--wait', type=int, default=600, help='seconds to wait for a place on the emulator')
     parser.add_argument('--emulator', metavar='TAG', help="the build store's emulator/TAG (else ZLKTR_EMU, its executable)")
     parser.add_argument('image', type=Path)
     args = parser.parse_args()
@@ -94,8 +93,8 @@ def main():
         def on(name, work):
             """`work(stop)` on a machine started on the chip."""
             console = args.out.with_name(f'{args.out.name}.{name}.console.log')
-            with machine.started(command, args.kernel, args.initrd, console, chip, args.wait) as (port, stop):
-                # the launcher took its place in this machine's store; the saves are the run's own
+            with machine.started(command, args.kernel, args.initrd, console, chip) as (port, stop):
+                # the saves are the run's own, not this host's store's
                 with patch.object(unit, 'ssh', lambda named=False, fresh=False: machine.ssh(port)), \
                         patch.dict(os.environ, {store.STORE_VARIABLE: str(own)}):
                     require(remote.target() == 'emulator', 'the run writes a chip: only an emulated one')

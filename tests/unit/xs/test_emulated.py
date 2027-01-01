@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+"""How the programs of tests/emulator/ start a machine and bound a load on it: no emulator here, a stand-in for its
+command that answers as the launcher does."""
+import json
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from tests.emulator import machine
+from zlktr_services.delivery import kexec
+
+TREE = '/dts-v1/;\n/ { aliases { ethernet0 = "/soc/ethernet@2188000"; }; soc { ethernet@2188000 { }; }; };\n'
+# It knows the launcher's options alone, says what it was given, and ends before a machine is there
+LAUNCHER = f'''#!{sys.executable}
+import argparse, json, os, sys
+parser = argparse.ArgumentParser(allow_abbrev=False)
+direct = parser.add_subparsers(dest='verb').add_parser('direct', allow_abbrev=False)
+direct.add_argument('--counted', action='store_true')
+for option in ('run', 'kernel', 'dtb', 'initrd', 'nand'):
+    direct.add_argument('--' + option)
+print(json.dumps(dict(vars(parser.parse_args()), build=os.environ.get('ZLKTR_BUILD_DIR'))))
+sys.exit(1)
+'''
+
+
+@pytest.fixture
+def kernel(tmp_path):
+    subprocess.run(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(tmp_path / 'imx6q-xdj-xz-emu.dtb'), '-'], input=TREE.encode(),
+                   check=True, capture_output=True)
+    return tmp_path
+
+
+def test_a_machine_starts_at_once_on_the_counted_clock_and_is_recorded_in_this_hosts_build_store(kernel, tmp_path, monkeypatch):
+    """No option of a turn to wait for, which the launcher refuses; and the build store as xs resolved it, since the
+    launcher reads its environment alone."""
+    launcher = tmp_path / 'zlktr-emu'
+    launcher.write_text(LAUNCHER)
+    launcher.chmod(0o755)
+    monkeypatch.setattr(machine.store, 'environment', lambda: {'ZLKTR_BUILD_DIR': '/the/build/store'})
+    with pytest.raises(RuntimeError, match='ended before the machine answered') as ended:
+        with machine.started(launcher, kernel, tmp_path / 'root', tmp_path / 'console.log', nand=tmp_path / 'chip'):
+            pass
+    given = json.loads(str(ended.value).split('answered: ', 1)[1])
+    assert given['counted'] and given['nand'] == str(tmp_path / 'chip')
+    assert given['build'] == '/the/build/store'
+
+
+def test_a_load_on_an_emulated_controller_has_longer_than_the_controllers_limit(monkeypatch):
+    from tests.emulator import load
+    limits = []
+    monkeypatch.setattr(load.remote, 'target', lambda: 'emulator')
+    monkeypatch.setattr(load.payload, 'read', lambda path: SimpleNamespace(data=b'', image_id='x'))
+    monkeypatch.setattr(load.unit, 'text', lambda command, **options: 'boot')
+    monkeypatch.setattr(kexec, 'plan', lambda data: dict(ready=True))
+    monkeypatch.setattr(kexec, 'address', lambda: None)
+
+    def loaded(data):
+        limits.append(kexec.START_SECONDS)
+        raise InterruptedError
+    monkeypatch.setattr(kexec, 'load', loaded)
+    own = kexec.START_SECONDS
+    with pytest.raises(InterruptedError):
+        load.loads(1, ['image'])
+    assert limits[0] > own == kexec.START_SECONDS

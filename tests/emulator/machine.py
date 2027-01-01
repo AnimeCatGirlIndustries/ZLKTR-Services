@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""A machine of the emulator's own launcher, which takes the lease, for as long as a run needs it."""
+"""A machine of the emulator's own launcher, which starts it at once, for as long as a run needs it."""
 import contextlib
 import json
 import os
@@ -12,18 +12,18 @@ import time
 
 from zlktr_services import unit
 from zlktr_services.delivery import kexec
-from zlktr_services.util.store import build
+from zlktr_services.util import store
 
-CHECKOUT = Path(__file__).resolve().parents[2]
 ADDRESS = bytes.fromhex('020000000001')
-BOOT_SECONDS = 300
+# of the host's time: only tells a machine that has stopped, whatever else runs on the host
+BOOT_SECONDS = 900
 
 
 def emulator(tag):
     """The emulator's command: a tagged entry of the build store's emulator/ (--emulator TAG), or the executable
-    ZLKTR_EMU names; never a checkout's. Its starts get this checkout's directory in ZLKTR_SERVICES_DIR."""
+    ZLKTR_EMU names; never a checkout's."""
     if tag:
-        return build() / 'emulator' / tag / '.venv' / 'bin' / 'zlktr-emu'
+        return store.build() / 'emulator' / tag / '.venv' / 'bin' / 'zlktr-emu'
     if os.environ.get('ZLKTR_EMU'):
         return Path(os.environ['ZLKTR_EMU'])
     raise SystemExit('name the emulator: --emulator TAG (the build store\'s emulator/TAG) or ZLKTR_EMU (its executable)')
@@ -34,9 +34,9 @@ def ssh(port):
     return ['ssh', '-S', 'none', '-p', str(port), *unit.OPTIONS, 'root@127.0.0.1']
 
 
-def up(run, launched, wait):
-    """The SSH port of the machine started into `run`, once it answers: `wait` seconds for its place, then its start."""
-    deadline = time.monotonic() + wait + BOOT_SECONDS
+def up(run, launched):
+    """The SSH port of the machine started into `run`, once it answers."""
+    deadline = time.monotonic() + BOOT_SECONDS
     while time.monotonic() < deadline:
         if launched.poll() is not None:
             raise RuntimeError(f'the emulator ended before the machine answered: {(run / "emu.log").read_text()[-2000:]}')
@@ -46,13 +46,14 @@ def up(run, launched, wait):
             if subprocess.run([*ssh(port), 'true'], capture_output=True).returncode == 0:
                 return port
         time.sleep(3)
-    raise RuntimeError(f'the machine did not answer within {wait + BOOT_SECONDS} s')
+    raise RuntimeError(f'the machine did not answer within {BOOT_SECONDS} s')
 
 
 @contextlib.contextmanager
-def started(command, kernel, initrd, console, nand=None, wait=600):
+def started(command, kernel, initrd, console, nand=None):
     """(port, stop) of a machine on `kernel` (a kernel store entry's variant directory) and `initrd`, stopped at the end
-    or by `stop()`: at once, as when the power goes. Its console is kept as `console` whichever way the run ends."""
+    or by `stop()`: at once, as when the power goes. Its clock counts its instructions, so it takes one host thread
+    and the host's load does not reach its time. Its console is kept as `console` whichever way the run ends."""
     # a short path: the emulator's socket paths are limited to 80 bytes
     with tempfile.TemporaryDirectory(prefix='xs-emu.', dir='/tmp') as directory:
         run = Path(directory)
@@ -61,10 +62,10 @@ def started(command, kernel, initrd, console, nand=None, wait=600):
         tree = run / 'tree.dtb'
         tree.write_bytes(kexec.with_address((kernel / 'imx6q-xdj-xz-emu.dtb').read_bytes(), ADDRESS))
         with open(run / 'emu.log', 'w') as log:
-            launched = subprocess.Popen([str(command), 'direct', '--run', str(run / 'run'), '--wait', str(wait),
+            launched = subprocess.Popen([str(command), 'direct', '--counted', '--run', str(run / 'run'),
                                          '--kernel', str(kernel / 'zImage'), '--dtb', str(tree), '--initrd', str(initrd)]
                                         + (['--nand', str(nand)] if nand else []),
-                                        stdout=log, stderr=subprocess.STDOUT, env=os.environ | {'ZLKTR_SERVICES_DIR': str(CHECKOUT)})
+                                        stdout=log, stderr=subprocess.STDOUT, env=os.environ | store.environment())
 
         def stop():
             if launched.poll() is None:
@@ -75,7 +76,7 @@ def started(command, kernel, initrd, console, nand=None, wait=600):
                     launched.kill()
                     launched.wait()
         try:
-            yield up(run, launched, wait), stop
+            yield up(run, launched), stop
         finally:
             stop()
             if (run / 'run' / 'console.log').is_file():

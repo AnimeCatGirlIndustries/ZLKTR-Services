@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The flash root's layout on an already leased emulator; only SSH routing changes.
+"""The flash root's layout on an already running emulator; only SSH routing changes.
 
     uv run tests/emulator/flashroot.py --port P --out RESULT.json plan|install|update IMAGE
     uv run tests/emulator/flashroot.py --port P --out RESULT.json restore SAVED|SNAPSHOT [--plan]

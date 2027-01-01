@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Exercise the production load path against an already leased, running emulator.
+"""Exercise the production load path against an already running emulator.
 
 Only SSH routing is replaced: the QEMU forward substitutes for router DNS. Image admission,
 RAM upload/readback, kexec and boot identity verification are the production implementation.
-The caller owns QEMU, its NAND baseline and the emulator lease.
+The caller owns QEMU and its NAND baseline.
 """
 import argparse
 import json
@@ -16,13 +16,17 @@ from zlktr_services.delivery import kexec, remote
 from zlktr_services.image import payload
 from zlktr_services.util.hashing import sha256
 
+# Of the host's time, for an image to answer after its load: kexec.py's own limit is for the controller, and an
+# emulated one is slower the more runs beside it
+START_SECONDS = 900
+
 
 def loads(port, images):
     """Load each image in turn on the emulated machine at `port` with the production path; each must come back as a
     recovery image with a new boot id and a clean runtime. Returns one record per load."""
     ssh = ['ssh', '-S', 'none', '-p', str(port), *unit.OPTIONS, 'root@127.0.0.1']
     results = []
-    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh):
+    with patch.object(unit, 'ssh', lambda named=False, fresh=False: ssh), patch.object(kexec, 'START_SECONDS', START_SECONDS):
         if remote.target() != 'emulator':
             raise ValueError('load regression requires the QEMU XDJ-XZ model')
         for path in images:

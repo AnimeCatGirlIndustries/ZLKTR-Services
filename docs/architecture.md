@@ -119,7 +119,7 @@ one a limit can run out while nothing is wrong (the umbrella's development guide
 | `xs`'s own shared connection with no answer | about 8 s: three checks 2 s apart, given up at the next | `unit.py`, `SHARED` |
 | Putting a file in RAM | 60 s, and a second for each 100,000 bytes | `remote.py`, `stage` |
 | The deck program started again | 20 s, looked at each second | `program.py`, `START_SECONDS` |
-| The controller back after a kexec load | 180 s, tried every 3 s, each try 10 s | `kexec.py`, `START_SECONDS` |
+| The controller back after a kexec load | 180 s, tried every 3 s, each try 10 s; 900 s on an emulated one | `kexec.py`, `START_SECONDS`; `tests/emulator/load.py` |
 | Reading the device tree; loading the kernel for kexec | 60 s | `device.py`, `kexec.py` |
 | A dump of a loader or kernel partition | 120 s raw, 180 s corrected | `nand_io.py` |
 | The writer, for one erase block; waiting for one left running | 120 s; 120 s and 30 more | `nand_io.py`, `WRITER_SECONDS` |
@@ -403,8 +403,7 @@ cases and keeps failed cases for one run. Use `--durations=10` to identify slow 
 
 `tests/emulator/` holds small programs that run the real delivery code against an emulated controller:
 
-- `kexec_run.py` starts a machine itself (it takes the emulator lease through the emulation project's
-  launcher), on a utility kernel and root, and loads the recovery images it is given in turn: the utility to
+- `kexec_run.py` starts a machine itself, at once and on the counted clock, on a utility kernel and root, and loads the recovery images it is given in turn: the utility to
   recovery handoff, then recovery to recovery. Each must come back by name with a new boot id and a clean
   runtime.
 - `bootloader.py` and `slot.py` run in the boot loader project's suites, which start the emulator from its
