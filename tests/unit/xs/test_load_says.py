@@ -66,11 +66,11 @@ def controller(monkeypatch, fits):
     return make
 
 
-def earlier(seconds, verb='loaded', image=OLD, who='deck', device='hardware'):
+def earlier(seconds, verb='loaded', image=OLD, who='deck', device='hardware', **more):
     """A line of the journal from `seconds` ago."""
     at = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() - seconds))
     with open(store.store() / journal.NAME, 'a') as f:
-        f.write(json.dumps({'at': at, 'who': who, 'verb': verb, 'image': image} | ({'device': device} if device else {})) + '\n')
+        f.write(json.dumps({'at': at, 'who': who, 'verb': verb, 'image': image} | ({'device': device} if device else {}) | more) + '\n')
     return at
 
 
@@ -209,7 +209,7 @@ def test_a_journal_that_cannot_take_the_load_leaves_no_kernel_loaded(controller,
     assert made.tidied == 1 and not made.started
 
 
-@pytest.mark.parametrize('line', [b'{"verb": "load', b'\xff "loaded"', b'["load"]', b'{"note": "load"}', b'{"verb": "load", "image": "x"}',
+@pytest.mark.parametrize('line', [b'{"verb": "load"', b'\xff "loaded"', b'["load"]', b'{"note": "load"}', b'{"verb": "load", "image": "x"}',
                                   b'{"verb": ["load"], "at": "x", "who": "y"}'])
 def test_a_line_that_cannot_be_read_is_passed_over(controller, line):
     controller()
@@ -247,6 +247,100 @@ def test_a_load_that_failed_takes_nothing_from_the_one_that_runs(controller, ima
     earlier(61, 'load', image=image, who='linux')
     failed = earlier(60, 'load FAILED', image=image, who='linux')
     assert kexec.running() == f'{OLD}, loaded by deck at {at}; the last load, of {image}, was by linux at {failed} (load FAILED)'
+
+
+@pytest.mark.parametrize('who', ['deck', 'linux'])
+def test_an_image_that_answers_late_is_the_last_loads(controller, who):
+    controller()
+    earlier(3600, who=who)
+    earlier(301, 'load', who='linux')
+    at = earlier(120, 'load FAILED', who='linux', handed_over=True)
+    assert kexec.running() == f'{OLD}, loaded by linux at {at}'
+
+
+def test_a_failed_loads_beginning_is_not_taken_for_an_earlier_load(controller):
+    controller()
+    at = earlier(3600, 'load', who='linux')         # killed: no outcome
+    earlier(61, 'load', who='linux')
+    failed = earlier(60, 'load FAILED', who='linux', handed_over=False)
+    assert kexec.running() == f'{OLD}, loaded by linux at {at}; the last load, of {OLD}, was by linux at {failed} (load FAILED)'
+
+
+@pytest.mark.parametrize('name', ['SIGTERM', 'SIGHUP', 'SIGINT'])
+@pytest.mark.parametrize('at', ['entry', 'tidy'])
+def test_a_signal_while_a_failure_is_cleared_up_waits_for_it(controller, monkeypatch, name, at):
+    made, number, failed = controller(), getattr(signal, name), journal.failed
+    outer = signal.signal(number, signal.default_int_handler if name == 'SIGINT' else signal.SIG_DFL)
+
+    def run(command, **options):
+        if command.startswith('nohup'):
+            raise unit.Unreachable('the connection went')
+        return made.run(command, **options)
+
+    def entry(verb, **fields):
+        if at == 'entry':
+            os.kill(os.getpid(), number)
+        failed(verb, **fields)
+
+    def tidy(*commands):
+        if at == 'tidy':
+            os.kill(os.getpid(), number)
+        made.tidy(*commands)
+    monkeypatch.setattr(unit, 'run', run)
+    monkeypatch.setattr(journal, 'failed', entry)
+    monkeypatch.setattr(remote, 'tidy', tidy)
+    try:
+        with pytest.raises((KeyboardInterrupt, SystemExit)):
+            kexec.load(made.bytes)
+    finally:
+        signal.signal(number, outer)
+    assert verbs() == ['load', 'load FAILED'] and made.tidied == 1
+
+
+def test_a_signal_while_the_restart_is_asked_for_undoes_nothing(controller, monkeypatch):
+    made = controller()
+
+    def run(command, **options):
+        if command.startswith('nohup'):
+            raise KeyboardInterrupt
+        return made.run(command, **options)
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises(KeyboardInterrupt):
+        kexec.load(made.bytes)
+    assert verbs() == ['load', 'load ended early'] and made.tidied == 0
+
+
+def test_a_connection_that_will_not_close_is_after_the_hand_over(controller, monkeypatch):
+    made = controller()
+
+    def close():
+        raise unit.Unreachable('timed out')
+    monkeypatch.setattr(unit, 'close', close)
+    with pytest.raises(unit.Unreachable):
+        kexec.load(made.bytes)
+    assert verbs() == ['load', 'load FAILED'] and journal.tail(1)[0]['handed_over'] and made.tidied == 0
+
+
+def test_a_load_refused_at_the_last_look_has_no_entry(controller, monkeypatch):
+    made = controller()
+    monkeypatch.setattr(kexec, 'supervised', lambda: False)
+    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['a mount'])
+    with pytest.raises(store.Refused, match='a mount'):
+        kexec.load(made.bytes)
+    assert verbs() == [] and made.tidied == 1
+
+
+def test_a_journal_that_fails_later_does_not_hide_the_failure(controller, monkeypatch):
+    made, record = controller(answers=False), journal.record
+
+    def full(verb, **fields):
+        if verb != 'load':
+            raise OSError('no room')
+        return record(verb, **fields)
+    monkeypatch.setattr(journal, 'record', full)
+    monkeypatch.setattr(kexec, 'START_SECONDS', 0)
+    with pytest.raises(unit.Unreachable, match='no answer as'):
+        kexec.load(made.bytes)
 
 
 @pytest.mark.parametrize('verb', ['load', 'load ended early'])

@@ -153,18 +153,19 @@ def plan(image):
 
 def loaded_by(image, device):
     """(the entry of the load that started `image` on this kind of controller, or None; the newest load's entry, or None).
-    An entry of an older `xs` names no kind and may be this one's. A load that failed started nothing, as far as it saw."""
-    newest, failed = None, None
+    An entry of an older `xs` names no kind and may be this one's. Only a load whose hand-over failed started nothing: one that got no answer may
+    have been answered late."""
+    newest, failed = None, False
     for entry in journal.newest(LOADS):
         if entry.get('device', device) != device:
             continue
         newest = newest or entry
         if entry.get('image') != image:
             continue
-        if entry['verb'] == 'load FAILED':
-            failed = entry['who']
-        elif entry['verb'] == 'load' and entry['who'] == failed:
-            failed = None
+        if entry['verb'] == 'load FAILED' and not entry.get('handed_over'):
+            failed = True
+        elif entry['verb'] == 'load' and failed:
+            failed = False          # the same load's beginning
         else:
             return entry, newest
     return None, newest
@@ -184,7 +185,7 @@ def running(device=None):
         return text
     if load:
         text = f'{image}, loaded by {load["who"]} at {load["at"]}'
-    if newest and (load is None or (newest.get('image'), newest['who']) != (load.get('image'), load['who'])):
+    if newest is not load:
         text += f'; the last load, of {newest.get("image")}, was by {newest["who"]} at {newest["at"]} ({newest["verb"]})'
     return text
 
@@ -264,8 +265,8 @@ def load(image, say=print):
                 command = 'kexec -e'
             started, asked = time.monotonic(), True
             unit.run(f"nohup sh -c 'sleep 1; {command}' >/dev/null 2>&1 &")
-            unit.close()        # the shared connection ends with this kernel
             handed_over = True
+            unit.close()        # the shared connection ends with this kernel
             say('4. started; waiting for it to ask the router for an address and answer by name')
             now = answer(wanted, boot_before, started)
             seconds = round(time.monotonic() - started)
@@ -275,14 +276,15 @@ def load(image, say=print):
             say(f'5. {wanted} answers by name, {seconds} s after the start, at an address it took by DHCP')
             return now
         except BaseException as why:
-            if begun and not done:
-                # after the hand-over, only no answer is a failure: the controller may run an image whose command was ended
-                failed = isinstance(why, unit.Unreachable if handed_over else Exception)
-                with undisturbed():
-                    journal.failed('load FAILED' if failed else 'load ended early',
+            with undisturbed():
+                if begun and not done:
+                    # after the hand-over, only no answer is a failure: the controller may run an image whose command was ended
+                    failed = isinstance(why, unit.Unreachable if handed_over else Exception)
+                    journal.failed('load FAILED' if failed else 'load ended early', handed_over=handed_over,
                                    reason=redact(f'{type(why).__name__} {why}'.rstrip()), **entry)
-            if not asked or (isinstance(why, Exception) and not handed_over):
-                remote.tidy('kexec -u')
+                # never once the restart may be under way
+                if not asked or (isinstance(why, Exception) and not handed_over):
+                    remote.tidy('kexec -u')
             raise
 
 

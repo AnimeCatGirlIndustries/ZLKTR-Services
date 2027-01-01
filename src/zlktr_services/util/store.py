@@ -133,7 +133,11 @@ def place():
         here = Path.cwd()
     except FileNotFoundError:
         return None, None
-    roots = [root for root in (here, *here.parents) if (root / '.git').exists() and root != Path.home().resolve()]
+    try:
+        home = Path.home().resolve()
+    except RuntimeError:            # a container's user may have none
+        home = None
+    roots = [root for root in (here, *here.parents) if (root / '.git').exists() and root != home]
     umbrella = next((root for root in roots if (root / '.gitmodules').is_file() and (root / 'zlktr-services').is_dir()), None)
     if not roots:
         return None, None

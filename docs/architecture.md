@@ -340,9 +340,10 @@ account, and a journal that cannot be read only leaves it out.
 
 The journal has `load` at the hand-over and then one outcome: `loaded`, `load FAILED` with the reason (the
 hand-over did not go through, or no answer came), or `load ended early` when a hang-up, an interrupt or a
-termination ended the command, or it lost its reader, with the image perhaps running all the same. A command
-ended in another way (SIGKILL, SIGQUIT, the host's end) leaves a `load` with no outcome, as does a journal that
-cannot be written by then.
+termination ended the command, or it lost its reader. Either has `handed_over`: the image may be running all the
+same when it is true. A command ended while it asked for the restart cannot know whether that was heard, and
+leaves the kernel loaded; the next load then says so. A command ended in another way (SIGKILL, SIGQUIT, the
+host's end) leaves a `load` with no outcome, as does a journal that cannot be written by then.
 
 `xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and
 asks the running program to stop; the supervisor starts the new one (`src/zlktr_services/delivery/program.py`).

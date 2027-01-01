@@ -78,6 +78,14 @@ def test_a_home_directory_kept_in_git_gives_no_name(worktree, monkeypatch):
     assert place() == (None, None) and who() == 'an unnamed session'
 
 
+def test_a_user_without_a_home_is_still_somewhere(worktree, monkeypatch):
+    def none():
+        raise RuntimeError('no home')
+    monkeypatch.setattr(Path, 'home', none)
+    monkeypatch.chdir(worktree / 'zlktr-xz')
+    assert place() == ('zlktr-xz', 'deck-work')
+
+
 def test_a_directory_that_is_gone_is_nowhere(worktree, monkeypatch):
     gone = worktree / 'gone'
     gone.mkdir()
