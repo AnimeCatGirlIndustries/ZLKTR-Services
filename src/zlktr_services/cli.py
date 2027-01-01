@@ -41,7 +41,7 @@ import sys
 import threading
 
 from zlktr_services import catalog, lease, unit
-from zlktr_services.delivery import bootenv, bootloader, flashroot, kexec, program, remote, slot
+from zlktr_services.delivery import bootenv, bootloader, flashroot, kexec, program, slot
 from zlktr_services.delivery.bootserver import listen as boot_listen
 from zlktr_services.delivery.tftp import server
 from zlktr_services.image import bootloader as loader_image
@@ -343,8 +343,7 @@ def package_image(args):
 
 
 def unit_status(args):
-    words = {word.partition('=')[0]: word.partition('=')[2] for word in remote.words()}
-    print(f'kernel {unit.text("uname -r")}, image {words.get("zlktr.image", "not one of ours")}, started by {words.get("zlktr.source", "?")}')
+    print(f'kernel {unit.text("uname -r")}, image {kexec.running()}')
     return 0
 
 

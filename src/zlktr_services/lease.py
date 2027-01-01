@@ -32,7 +32,7 @@ import sys
 import time
 
 from zlktr_services.util import journal
-from zlktr_services.util.store import HOLDER_VARIABLE, environment, store
+from zlktr_services.util.store import HOLDER_VARIABLE, environment, place, store, who
 
 # sysexits' EX_TEMPFAIL: nothing was started, because another holds the resource or a disk has too little room
 HELD = 75
@@ -264,9 +264,10 @@ class Ticket:
 
 
 def describe(note):
-    """One line about a holder: who, what for, since when, which process."""
+    """One line about a holder: which session, on which component, what it runs, since when, which process."""
     since = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(note['started'])) if 'started' in note else '?'
-    parts = [note.get('holder') or 'unnamed', f'for {note.get("purpose") or "?"}', f'since {since}', f'pid {note.get("pid", "?")}']
+    session = note.get('session') or note.get('holder') or 'an unnamed session'
+    parts = [session + (f' on {note["component"]}' if note.get('component') else ''), f'for {note.get("purpose") or "?"}', f'since {since}', f'pid {note.get("pid", "?")}']
     if note.get('until'):
         parts.append('until ' + time.strftime('%H:%M:%S', time.localtime(note['until'])))
     parts += [f'{key} {value}' for key, value in sorted(note.get('notes', {}).items())]
@@ -337,7 +338,7 @@ def _mine(resource, notes):
 
 
 def _new_note(resource, purpose, notes=None, until=None):
-    note = {'resource': resource, 'holder': os.environ.get(HOLDER_VARIABLE, ''), 'purpose': purpose, 'pid': os.getpid(),
+    note = {'resource': resource, 'holder': os.environ.get(HOLDER_VARIABLE, ''), 'session': who(), 'component': place()[0], 'purpose': purpose, 'pid': os.getpid(),
             'checkout': os.getcwd(), 'started': time.time(), 'starter': _starter(), 'notes': notes or {}, 'token': secrets.token_hex(16)}
     if until:
         note['until'] = until
@@ -443,7 +444,7 @@ def run(resource, purpose, command, wait=0, notes=None, until=None, say=None, so
         if (slot, fd) not in taken:
             os.close(fd)
     slots = ' '.join(str(slot) for slot, _ in taken if slot is not None)
-    journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'], **({'slot': slots} if slots else {}))
+    journal.record('lease taken', resource=resource, purpose=purpose, component=note['component'], pid=note['pid'], **({'slot': slots} if slots else {}))
     # the command gets the store and build store this xs resolved: one that reads only its environment agrees
     given = (os.environ | resolved | {token_variable(resource): note['token']}
              | ({SLOT_VARIABLE: slots} if slots else {}))
@@ -479,7 +480,7 @@ def taken(resource, purpose):
             return
         note = _new_note(resource, purpose)
         _write(got[0][1], note)
-        journal.record('lease taken', resource=resource, purpose=purpose, pid=note['pid'])
+        journal.record('lease taken', resource=resource, purpose=purpose, component=note['component'], pid=note['pid'])
         yield
     finally:
         for _, fd in fds:

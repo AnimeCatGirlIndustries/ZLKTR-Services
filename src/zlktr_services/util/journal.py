@@ -32,6 +32,19 @@ def failed(verb, **fields):
         record(verb, **fields)
 
 
+def last(verbs, **fields):
+    """The newest entry with one of `verbs` and these `fields`, or None."""
+    path = store() / NAME
+    if not path.is_file():
+        return None
+    for line in reversed(path.read_text().splitlines()):
+        if any(json.dumps(verb) in line for verb in verbs):
+            entry = json.loads(line)
+            if entry['verb'] in verbs and all(entry.get(key) == value for key, value in fields.items()):
+                return entry
+    return None
+
+
 def tail(count):
     """The last `count` entries, oldest first."""
     path = store() / NAME

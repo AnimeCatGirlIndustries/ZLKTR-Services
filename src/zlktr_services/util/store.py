@@ -13,7 +13,6 @@ as a submodule, else in the checkout itself. So a shell needs nothing but xs. Th
 is the caller's choice for that command. Named by neither, each is refused, and so is one that is not there.
 """
 import functools
-import getpass
 import os
 from pathlib import Path
 import subprocess
@@ -126,9 +125,26 @@ def relative(path):
     return path.name
 
 
+def place():
+    """(component, worktree) of the directory a command was started in: the repository's directory name, `umbrella` for
+    the umbrella's own, and the name of the umbrella's worktree it lies in. None for what it is not in."""
+    try:
+        here = Path.cwd()
+    except FileNotFoundError:
+        return None, None
+    roots = [root for root in (here, *here.parents) if (root / '.git').exists()]
+    umbrella = next((root for root in roots if (root / '.gitmodules').is_file() and (root / 'zlktr-services').is_dir()), None)
+    if not roots:
+        return None, None
+    return 'umbrella' if roots[0] == umbrella else roots[0].name, umbrella.name if umbrella else None
+
+
 def who():
-    """The name an action is recorded under: the session's, or the user's."""
-    return os.environ.get(HOLDER_VARIABLE) or getpass.getuser()
+    """The session an action is recorded under: its name, or where an unnamed one works. Never the user's login name,
+    which every session on the host shares."""
+    component, worktree = place()
+    where = worktree or component
+    return os.environ.get(HOLDER_VARIABLE) or ('an unnamed session' + (f' in {where}' if where else ''))
 
 
 def run_directory(kind):

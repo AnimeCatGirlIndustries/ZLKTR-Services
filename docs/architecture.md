@@ -40,7 +40,7 @@ other programs call that path directly. `uv run xs COMMAND --help` lists each co
 | `xs serve`, `xs export-tftp DIR` | The TFTP server; the same files written to a directory, for the emulator |
 | `xs load NAME --plan`, `xs load NAME` | A read-only check of the running controller; a kexec load |
 | `xs deck FILE`, `xs deck --back` | A development build of the deck program, run now without a kexec |
-| `xs unit status`, `xs unit ssh` | What the controller runs; a shell on it |
+| `xs unit status`, `xs unit ssh` | What the controller runs and whose load it was; a shell on it |
 | `xs bootloader capture/plan/install/restore/arm/restart` | One loader copy in the boot partition |
 | `xs kernel plan/install/restore a\|b PACKAGE` | One kernel slot |
 | `xs flashroot plan/install/update VOLUME`, `xs flashroot restore SAVED` | The root filesystem on the controller's own flash |
@@ -85,7 +85,9 @@ Keep published builds separate from these records.
 
 The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
 who, what, and the details (`src/zlktr_services/util/journal.py`). Lines from commands running at once do
-not mix, because each is one write. Who is the holder name in `ZLKTR_HOLDER`, or the user's login name.
+not mix, because each is one write. Who is the session: its name in
+`ZLKTR_HOLDER`, or `an unnamed session in WORKTREE`, the umbrella worktree it was started in. It is never the
+user's login name, which every session shares.
 No journal entry records the TFTP client's address. The results of `xs load --plan`, `xs kernel`,
 `xs flashroot` and `xs bootenv show`, and the message for an unreachable controller, pass through a redactor
 that replaces IP and Ethernet addresses (`src/zlktr_services/util/redact.py`). The store is private all the same:
@@ -207,7 +209,8 @@ in this project takes it.
   it (exit 2 otherwise), and a hold gives its caller none. Note changes are made one at a time, and a note
   holds 65536 bytes at most. The journal has a `lease note` entry.
 - `xs lease status [RESOURCE]` prints one line for each place, each of the emulator's slots on its own, saying
-  its holder or `free`, then who waits. With a resource named its exit status is 0 when a run now would be
+  `free`, or which session holds it, on which component, what it runs and since when; then who waits. The component
+  is the repository the command was started in, `umbrella` for the umbrella's own. With a resource named its exit status is 0 when a run now would be
   given a place and 75 when it would be refused one: every place held, or anyone waiting, since a waiter is ahead
   of a newcomer. A command that carries the holder's token goes through all the same; the status is a
   newcomer's. Listing every resource always exits 0, and `--json` keeps its shape.
@@ -329,6 +332,13 @@ and changes nothing.
    service, syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded
    kernel by kexec. Without it, `kexec -e` starts it. `xs` then waits up to 180 seconds for the controller to answer by name with a new
    boot id, the image's identity and the kexec source word.
+
+A load says first what the controller runs and, where that was a kexec, which session loaded it and when;
+`xs unit status` says the same. It refuses nothing on that account.
+
+The journal has `load` at the hand-over and then one outcome: `loaded`, `load FAILED` with the reason (no answer, or
+the hand-over did not go through), or `load ended early` when the command itself was ended by a signal or lost its
+reader, with the image perhaps running all the same. Only a SIGKILL or the host's own end leaves a `load` with none.
 
 `xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and
 asks the running program to stop; the supervisor starts the new one (`src/zlktr_services/delivery/program.py`).

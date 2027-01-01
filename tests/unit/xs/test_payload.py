@@ -232,6 +232,7 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
         return '1'
     monkeypatch.setattr(kexec.unit, 'run', run)
     monkeypatch.setattr(kexec.unit, 'text', text)
+    monkeypatch.setattr(kexec, 'running', lambda: 'another image')
     monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['storage became mounted'])
     monkeypatch.setattr(kexec, 'address', lambda: bytes.fromhex('020000000001'))
     with pytest.raises(Refused, match='became mounted'):
@@ -279,6 +280,7 @@ def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monk
     monkeypatch.setattr(kexec.unit, 'run', run)
     monkeypatch.setattr(kexec.unit, 'text', text)
     monkeypatch.setattr(kexec, 'address', lambda: None)
+    monkeypatch.setattr(kexec, 'running', lambda: 'another image')
     monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['stop here'])
     with pytest.raises(Refused, match='stop here'):
         kexec.load(item.data, say=lambda text: None)

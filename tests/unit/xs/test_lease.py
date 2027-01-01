@@ -13,6 +13,11 @@ import pytest
 
 from zlktr_services import lease
 from zlktr_services.util import journal
+from zlktr_services.util.store import place
+
+COMPONENT, WORKTREE = place()
+# a holder these tests start without a name, as it is shown
+ME = f'an unnamed session in {WORKTREE or COMPONENT} on {COMPONENT}'
 
 PRINT_PID = [sys.executable, '-c', 'import os; print(os.getpid())']
 
@@ -64,7 +69,7 @@ def test_a_holder_whose_purpose_is_not_text_is_still_named_and_the_refusal_is_75
     try:
         until(lambda: taken(first))
         refused = xs('lease', 'run', 'kernel-build', '--for', 'another', *wait, '--', *PRINT_PID)
-        assert refused.returncode == lease.HELD and 'kernel-build is held: unnamed, for caf\\udce9' in refused.stderr
+        assert refused.returncode == lease.HELD and f'kernel-build is held: {ME}, for caf\\udce9' in refused.stderr
     finally:
         stop(first)
 
@@ -120,7 +125,7 @@ def test_status_shows_holders_and_never_the_token():
     try:
         shown = json.loads(xs('lease', 'status', '--json').stdout)
         assert shown['kernel-build']['pid'] == first.pid and 'token' not in shown['kernel-build']
-        assert 'kernel-build: unnamed, for a test, since ' in xs('lease', 'status').stdout
+        assert f'kernel-build: {ME}, for a test, since ' in xs('lease', 'status').stdout
     finally:
         stop(first)
     assert xs('lease', 'status').stdout == 'emulator: slot 1: free\nemulator: slot 2: free\nkernel-build: free\n'
@@ -129,7 +134,7 @@ def test_status_shows_holders_and_never_the_token():
 def test_hold_and_release(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'a session')
     taken = xs('lease', 'hold', 'unit', '--for', 'a capture', '--minutes', '10')
-    assert taken.returncode == 0 and 'unit held: a session, for a capture' in taken.stdout and 'until' in taken.stdout
+    assert taken.returncode == 0 and f'unit held: a session on {COMPONENT}, for a capture' in taken.stdout and 'until' in taken.stdout
     note = lease.holder('unit')
     try:
         assert xs('lease', 'hold', 'unit', '--for', 'more', '--minutes', '10').returncode == lease.HELD
@@ -190,7 +195,7 @@ def test_the_emulator_has_two_slots_and_a_third_is_refused_naming_each():
     try:
         assert sorted(note['slot'] for note in lease.holders('emulator')) == list(range(1, SLOTS + 1))
         refused = xs('lease', 'run', 'emulator', '--for', 'one more', '--', *PRINT_PID)
-        assert refused.returncode == lease.HELD and all(f'slot {n}: unnamed, for a test' in refused.stderr for n in range(1, SLOTS + 1))
+        assert refused.returncode == lease.HELD and all(f'slot {n}: {ME}, for a test' in refused.stderr for n in range(1, SLOTS + 1))
         listed = json.loads(xs('lease', 'status', 'emulator', '--json').stdout)['emulator']['holders']
         assert len(listed) == SLOTS and all('token' not in note for note in listed)
     finally:
@@ -288,12 +293,12 @@ def test_status_gives_each_slot_a_line_of_its_own_held_or_free():
     first = holding(1)
     try:
         one, two = xs('lease', 'status', 'emulator').stdout.splitlines()
-        assert one.startswith('emulator: slot 1: unnamed, for a test, since ') and f'pid {first.pid}' in one
+        assert one.startswith(f'emulator: slot 1: {ME}, for a test, since ') and f'pid {first.pid}' in one
         assert two == 'emulator: slot 2: free'
         second = holding(2)
         try:
             lines = xs('lease', 'status').stdout.splitlines()
-            assert [line[:len('emulator: slot N: unnamed')] for line in lines[:2]] == ['emulator: slot 1: unnamed', 'emulator: slot 2: unnamed']
+            assert [line.split(',')[0] for line in lines[:2]] == [f'emulator: slot {n}: {ME}' for n in (1, 2)]
             assert f'pid {first.pid}' in lines[0] and f'pid {second.pid}' in lines[1] and 'slot 2' not in lines[0]
         finally:
             stop(second)
@@ -335,7 +340,7 @@ def test_a_lease_kept_by_what_its_command_started_says_the_command_is_gone(store
         shown = xs('lease', 'status', 'unit')
         lock = store / 'leases' / 'unit.lock'
         assert shown.returncode == lease.HELD
-        assert shown.stdout.startswith('unit: unnamed, for a test, since ')
+        assert shown.stdout.startswith(f'unit: {ME}, for a test, since ')
         assert f'that process is gone and one it started still holds the lease: lsof {lock} names it' in shown.stdout
     finally:
         os.kill(child, signal.SIGKILL)
@@ -368,7 +373,7 @@ def test_status_exits_held_while_anyone_waits_since_a_run_now_would_be_refused()
                 assert xs('lease', 'status', *words).returncode == lease.HELD
             assert xs('lease', 'run', 'emulator', '--for', 'a newcomer', '--', *PRINT_PID).returncode == lease.HELD
             lines = xs('lease', 'status', 'emulator').stdout.splitlines()
-            assert lines[1] == 'emulator: slot 2: free' and lines[2].startswith('  waiting: unnamed, for a waiter')
+            assert lines[1] == 'emulator: slot 2: free' and lines[2].startswith(f'  waiting: {ME}, for a waiter')
         finally:
             stop(waiter)
     finally:
@@ -554,7 +559,7 @@ def test_a_host_of_eight_processors_runs_four_machines_and_sole_takes_all_four(s
     try:
         assert sorted(note['slot'] for note in lease.holders('emulator')) == [1, 2, 3, 4]
         refused = xs('lease', 'run', 'emulator', '--for', 'a fifth', '--', sys.executable, '-c', 'pass')
-        assert refused.returncode == lease.HELD and 'slot 4: unnamed, for a test' in refused.stderr
+        assert refused.returncode == lease.HELD and f'slot 4: {ME}, for a test' in refused.stderr
     finally:
         for process in held_:
             process.kill()
