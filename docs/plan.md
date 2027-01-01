@@ -11,7 +11,7 @@
 | Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
 | Either loader copy written from xz-uboot's nand-boot package (declared bytes, ordered steps): copy 1 out of the ROM's sight from its first step to its last, raw read-back per step, ECC read-back before the FCBs and at the end, resumable | `xs bootloader capture/plan/install/restore/arm/restart`; [delivery contract](packaging.md#loader-copies) |
 | Every NAND partition writable under a utility or recovery image (xz-linux's trees have no read-only partition) | the image as built |
-| Both loader copies are the modern U-Boot; at power-on: TFTP, then kernel_b, then kernel_a | xz-uboot's install record; [boot-settings.md](boot-settings.md) |
+| Both loader copies are the modern U-Boot; at power-on: TFTP, then kernel_a, then kernel_b | xz-uboot's install record; [boot-settings.md](boot-settings.md) |
 | The environment partition (the unit's identity): read, saved, a saved block written back | `xs bootenv show`, `xs bootenv write --file` |
 | The controller found by name | `xs unit status`, `xs unit ssh` |
 | Nothing of another project is imported: the kernels, roots and loader and slot packages arrive as built files with manifests, each refused unless its manifest says so; the emulated machine is started by xz-uboot's suites | `pyproject.toml` |
@@ -25,7 +25,9 @@
   release images with a router that names no clients.
 - `xs select` asks the running server for the image and says what it got, so a stopped server, or one that
   serves another store, is seen at once.
-
+- The router and the relay hold no entry for any device of ours, and this host's name servers come from DHCP.
+  Done when a restart of the router, the relay and the controller, and a renewed lease of this host, end with
+  the selected image fetched and the controller found.
 - Exercise exported TFTP trees through the loader and `zlktr-emu boot`. Record
   the exact loader, kernel and root hashes and evaluate the loader result.
 - Check stock 3.0 images and capture tooling as one diagnostic workflow.
@@ -35,6 +37,23 @@
 - Define installation records for each NAND writer and coordinate selection
   changes through the unit lease. Repackage any required image that fails
   the current `zlktr.image` identity check from its original inputs.
+
+## Packaging and admission
+
+Found by the review of 2026-12-01 and still open; each is a check on this computer, before any device is touched.
+
+- `image/loader.py` takes a contract whose regions of memory overlap (`kernel` and `ramdisk`, say): it only asks
+  that each lies in the RAM.
+- `xs package` takes a tree whose partitions are not where the loader has them.
+- An initramfs is known by its gzip header alone: a cut archive, or one with no init, is admitted.
+- A package's files are put in place one at a time, so an interrupted repackaging leaves a new FIT beside an old
+  manifest. They belong in one new directory, put in place whole.
+- A release's identity does not name its system volume, so a kernel and a root that do not belong together are
+  not refused as a pair.
+- Packaging needs the tools of this computer; on a fresh or offline host it is untried.
+
+For the flash tool, which is to be apart from `xs`: one update of kernel and root that either completes or goes
+back, and one proven order for restoring the stock system whole.
 
 ## Later
 

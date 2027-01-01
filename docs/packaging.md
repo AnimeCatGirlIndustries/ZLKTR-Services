@@ -323,7 +323,8 @@ package's blocks it must equal the package's before, and the blocks still to wri
 preflight found. The slot's before and after and each run's result, with any
 error that stopped it, are kept in `store/slots/`.
 
-At power-on loader A tries `xdj/boot.itb` by TFTP, then kernel_b, then kernel_a. The recovery image the
+At power-on the loader tries `xdj/boot.itb` by TFTP, then kernel_a, then kernel_b; after a restart that named the
+second loader copy, kernel_b first. The recovery image the
 writer runs from stays up in RAM, and the same package finishes an interrupted write.
 
 # The flash root

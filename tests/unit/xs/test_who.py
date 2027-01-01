@@ -95,11 +95,6 @@ def test_a_directory_that_is_gone_is_nowhere(worktree, monkeypatch):
     os.chdir(worktree)
 
 
-@pytest.mark.parametrize('note, shown', [({'holder': 'deck'}, 'deck, for'), ({'holder': ''}, 'an unnamed session, for')])
-def test_an_older_checkouts_holder_is_shown_by_what_it_wrote(note, shown):
-    assert lease.describe(note | {'purpose': 'a run', 'pid': 1, 'started': 0}).startswith(shown)
-
-
 def test_a_verbs_own_lease_says_the_component(worktree, monkeypatch):
     monkeypatch.chdir(worktree / 'zlktr-xz')
     with lease.taken('unit', 'load x by kexec'):

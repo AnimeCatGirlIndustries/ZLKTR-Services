@@ -8,9 +8,10 @@ holds the unit's identity. Source: `src/zlktr_services/delivery/bootenv.py`.
 Both loader copies in the boot partition are the modern U-Boot from xz-uboot ([packaging](packaging.md#loader-copies)).
 At power-on it asks DHCP and fetches `xdj/boot.itb` by TFTP: whatever `xs serve` gives under that name,
 the FIT chosen with `xs select NAME`, from the next power-on. With nothing served, or no network, it boots
-kernel_b, then kernel_a, from NAND ([kernel slots](packaging.md#kernel-slots)). How the network supplies
+kernel_a, then kernel_b, from NAND ([kernel slots](packaging.md#kernel-slots)); after a restart that named
+the second loader copy, kernel_b first. How the network supplies
 the rest: [network.md](network.md). What the loader does on each failure: xz-uboot's
-secondary delivery (its `docs/secondary-trial.md`).
+delivery page (its `docs/delivery.md`).
 
 No setting on the controller chooses any of this: the modern loader keeps no saved environment.
 

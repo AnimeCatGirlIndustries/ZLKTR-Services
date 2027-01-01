@@ -52,6 +52,12 @@ def test_run_becomes_the_command():
     assert xs('lease', 'run', 'kernel-build', '--for', 'a test', '--', sys.executable, '-c', 'raise SystemExit(7)').returncode == 7
 
 
+def test_a_note_too_long_to_be_read_back_is_refused_and_nothing_runs():
+    refused = xs('lease', 'run', 'kernel-build', '--for', 'a test', '--note', 'run=' + 'x' * lease.NOTE_BYTES, '--', *PRINT_PID)
+    assert refused.returncode == 2 and refused.stdout == '' and 'the most a lease' in refused.stderr
+    assert holder('kernel-build') is None
+
+
 def test_a_second_holder_is_refused_with_the_first_named(monkeypatch):
     monkeypatch.setenv('ZLKTR_HOLDER', 'the first session')
     first = held('kernel-build', '--note', 'run=/somewhere/run-1')
@@ -358,7 +364,7 @@ def test_a_lease_kept_by_what_its_command_started_says_the_command_is_gone(store
 def test_a_lock_file_of_a_slot_that_no_longer_exists_is_named_and_left(store):
     (store / 'leases').mkdir(parents=True)
     old = store / 'leases' / f'emulator.{SLOTS + 1}.lock'
-    old.write_text(json.dumps({'resource': 'emulator', 'holder': 'long-ago', 'purpose': 'an old run', 'pid': 1, 'started': 0}))
+    old.write_text(json.dumps({'resource': 'emulator', 'session': 'long-ago', 'purpose': 'an old run', 'pid': 1, 'started': 0}))
     shown = xs('lease', 'status', 'emulator')
     assert shown.returncode == 0
     assert shown.stdout.splitlines() == [
@@ -415,7 +421,7 @@ def test_a_left_file_that_cannot_be_read_does_not_hide_the_places(store):
 def test_left_files_of_a_resource_with_one_place_and_of_one_still_locked(store):
     (store / 'leases').mkdir(parents=True)
     second = store / 'leases' / 'kernel-build.2.lock'
-    second.write_text(json.dumps({'holder': 'someone', 'pid': os.getpid()}))
+    second.write_text(json.dumps({'session': 'someone', 'pid': os.getpid()}))
     other = store / 'leases' / 'kernel-build-x.lock'       # another resource's lock, not this one's
     other.write_text('{}')
     with open(second) as kept:
@@ -426,7 +432,7 @@ def test_left_files_of_a_resource_with_one_place_and_of_one_still_locked(store):
         'kernel-build: free',
         f'kernel-build: {second.name} is no lease: kernel-build has one place, kernel-build.lock; a process still has it locked: lsof {second} names it']
     plain = store / 'leases' / 'emulator.lock'
-    plain.write_text('{"holder": "before slots"}')
+    plain.write_text('{"session": "before slots"}')
     assert xs('lease', 'status', 'emulator').stdout.splitlines()[2] == \
         f'emulator: emulator.lock is no lease: emulator has {SLOTS} slots; it is a file left by before slots, and rm {plain} clears it'
 
@@ -434,7 +440,7 @@ def test_left_files_of_a_resource_with_one_place_and_of_one_still_locked(store):
 def test_a_free_lock_that_others_are_reading_is_not_called_held(store):
     # readers test a lock by taking it for an instant; a free lock with an old note must stay free under them
     (store / 'leases').mkdir(parents=True)
-    (store / 'leases' / 'unit.lock').write_text(json.dumps({'holder': 'old', 'purpose': 'a finished run', 'pid': 999999, 'started': 0}))
+    (store / 'leases' / 'unit.lock').write_text(json.dumps({'session': 'old', 'purpose': 'a finished run', 'pid': 999999, 'started': 0}))
     # the readers are an earlier revision's: each takes the lock whole for an instant, as a holder would
     # (ended by the test; and by themselves should the whole run be killed, since they never rest)
     probe = (f'import fcntl, os, sys, time\nprint(flush=True)\nend = time.monotonic() + {HUNG_SECONDS}\nwhile time.monotonic() < end:\n'
@@ -558,7 +564,7 @@ def test_a_host_of_eight_processors_runs_four_machines_and_sole_takes_all_four(s
     host_of(8, tmp_path, monkeypatch)
     # a file from when the emulator last had a third place is that place again
     (store / 'leases').mkdir(parents=True)
-    (store / 'leases' / 'emulator.3.lock').write_text(json.dumps({'resource': 'emulator', 'holder': 'long-ago', 'pid': 1, 'started': 0}))
+    (store / 'leases' / 'emulator.3.lock').write_text(json.dumps({'resource': 'emulator', 'session': 'long-ago', 'pid': 1, 'started': 0}))
     assert xs('lease', 'status', 'emulator').stdout.splitlines() == [f'emulator: slot {n}: free' for n in range(1, 5)]
     held_ = [holding(n) for n in range(1, 5)]
     try:

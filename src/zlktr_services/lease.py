@@ -260,7 +260,7 @@ class Ticket:
 def describe(note):
     """One line about a holder: which session, on which component, what it runs, since when, which process."""
     since = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(note['started'])) if 'started' in note else '?'
-    session = note.get('session') or note.get('holder') or 'an unnamed session'
+    session = note.get('session') or 'an unnamed session'
     parts = [session + (f' on {note["component"]}' if note.get('component') else ''), f'for {note.get("purpose") or "?"}', f'since {since}', f'pid {note.get("pid", "?")}']
     if note.get('until'):
         parts.append('until ' + time.strftime('%H:%M:%S', time.localtime(note['until'])))
@@ -577,7 +577,7 @@ def _last(file):
         note = json.loads(file.read_bytes() or b'{}')
     except ValueError:
         note = None
-    session = (note.get('session') or note.get('holder')) if isinstance(note, dict) else None
+    session = note.get('session') if isinstance(note, dict) else None
     return session if isinstance(session, str) and session else 'an unnamed session'
 
 

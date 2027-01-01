@@ -12,6 +12,3 @@ __pycache__/
 .venv/
 .DS_Store
 *.log
-# cross-compiled probes: built on demand, never tracked
-/probes/*/tftpget
-/probes/*/*.o
