@@ -655,6 +655,21 @@ def test_a_boot_partition_that_is_not_where_the_last_step_left_it_stops_the_writ
     assert len(unit.writes) == 4
 
 
+def test_a_first_block_changed_after_the_save_stops_the_write(tmp_path, controller, monkeypatch):
+    """It was whole in the plan, so it is not this package's own cut write."""
+    unit, entry = controller(STOCK), package(tmp_path / 'a', STOCK, NEW_A, 1)
+    first = json.loads((entry / 'manifest.json').read_text())['steps'][0]['offset']
+    stage = delivery.remote.stage
+
+    def changed(*args, **options):
+        unit.boot[first // PAGE * RAW_PAGE] ^= 1
+        return stage(*args, **options)
+    monkeypatch.setattr(delivery.remote, 'stage', changed)
+    with pytest.raises(ValueError, match='the boot partition is not at step 0'):
+        delivery.write(entry, 'install', say=quiet)
+    assert unit.writes == []
+
+
 def test_a_block_that_does_not_read_back_as_written_stops_the_write(tmp_path, controller, monkeypatch):
     unit = controller(STOCK)
 
