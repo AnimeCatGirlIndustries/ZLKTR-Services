@@ -18,34 +18,20 @@ continue independent work.
   Remove replaced paths and dead tests while preserving coverage of failure cases.
   Keep captures, logs, device identifiers and private paths outside the repository.
 
-## Leases and live installations
+## The store, the controller and live installations
 
 Every live checkout on the host uses the one store the machine names (`zlktr.store`;
 [where it is set](docs/architecture.md#the-store-and-the-journal)). Set
-`ZLKTR_HOLDER` to a short session name. Run `.venv/bin/xs lease status` first.
-Use the executable directly for process ownership because uv stays as a parent.
+`ZLKTR_HOLDER` to a short session name, which the journal and a refused command show.
 
-```sh
-xs lease run RESOURCE --for 'purpose' -- COMMAND
-# For a bounded sequence instead
-xs lease hold RESOURCE --for 'purpose' --minutes N
-xs lease release RESOURCE
-xs lease note RESOURCE KEY=VALUE   # under `lease run`: change the holder's notes
-```
-
-- `unit` covers everything on the controller but reading it. Reading takes no lease and no
-  asking: what takes nothing from a running program and clears nothing. The commands that
-  change it [take the lease themselves](docs/architecture.md#leases); `xs unit ssh` does
-  not, so take it by hand for a change made that way. Hardware work, deployment, restarts
-  and each NAND write require explicit direction. Leases only coordinate access.
-- `kernel-build` is exclusive. `emulator` grants a slot for each of half the host's
-  processors (four on eight) via `XS_LEASE_SLOT`, for machines on the counted clock.
-  Use `zlktr-emu` for launches. A machine on the host's clock takes every slot
-  (`--sole`). No run waits for a quiet host.
-- Exit 75 means busy or a disk with too little room: not run, never a failure.
-  A line that begins `not started:` is the disk: make room, do not repeat the run.
-  `xs lease status RESOURCE` gives 75 too, for busy alone. Queue with
-  `--wait SECONDS` or continue other work. Never bypass a lease. Release holds before going idle.
+- Reading the controller asks for nothing: what takes nothing from a running program and
+  clears nothing. Hardware work, deployment, restarts and each NAND write require
+  explicit direction.
+- [One command at a time changes the controller](docs/architecture.md#one-command-at-a-time-changes-the-controller).
+  Another is refused with exit 75: nothing was run or changed, so it is not a failure.
+  Run it again once the named command has ended. That lock lasts for one command, and `xs unit ssh`
+  has none: agree by message on a sitting of several commands or on a change made over ssh.
+- Emulated machines and builds start at once. Use `zlktr-emu` for launches.
 
 The editable install reloads `xs serve` on source changes. Loader suites hash
 `src/` and `tests/emulator/` at startup. Fast-forward a live checkout only after
