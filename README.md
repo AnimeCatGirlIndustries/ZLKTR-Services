@@ -73,8 +73,8 @@ Services agrees to two parts of the umbrella's documents:
 [worktrees](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/worktrees.md):
 a checkout whose environment is not synced is refused by the tools that use it, which name
 `uv sync --locked`; and
-[the emulator](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/emulator.md#the-rule),
-for the limits on an emulated controller: [time limits](docs/architecture.md#time-limits).
+[the emulator](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/emulator.md#what-it-does-not-hold),
+which says why a limit here can run out on an emulated controller: [time limits](docs/architecture.md#time-limits).
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or
 settings (`build/`, `unit/`), nor any address, serial number or Ethernet address of a controller or a network.

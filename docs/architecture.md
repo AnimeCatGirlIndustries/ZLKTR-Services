@@ -107,7 +107,7 @@ with room enough. It also puts files in the controller's RAM and checks each one
 What `xs` allows the controller over SSH. Every limit is on this computer's clock and is sized for the
 controller itself. An emulated machine keeps its own clock and can run at a fraction of the host's pace, so on
 one a limit can run out while nothing is wrong; the programs in `tests/emulator` therefore give an emulated
-one longer, as the text under the table says (the umbrella's development guide, "Emulator time", row 12).
+one longer, as the text under the table says (the umbrella's `docs/development/emulator.md`, "What it does not hold").
 
 | What | Limit | Where |
 |---|---|---|
