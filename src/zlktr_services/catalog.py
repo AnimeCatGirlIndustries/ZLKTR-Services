@@ -68,8 +68,8 @@ def read():
     try:
         held = json.loads(path.read_text())
     except ValueError as failure:
-        raise Refused(f'{path} is not a catalog: {failure}') from failure
-    require(isinstance(held, dict) and all(isinstance(held.get(part), dict) for part in ('images', 'selected')), f'{path} is not a catalog')
+        raise Refused(f'{relative(path)} is not a catalog: {failure}') from failure
+    require(isinstance(held, dict) and all(isinstance(held.get(part), dict) for part in ('images', 'selected')), f'{relative(path)} is not a catalog')
     return held
 
 

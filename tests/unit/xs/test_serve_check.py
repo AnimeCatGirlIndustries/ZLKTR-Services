@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 """`xs serve --check`, `--watch` and what `xs select` says of the server, against a real server on localhost."""
+from itertools import chain, repeat
 import json
 import re
 import socket
 import threading
+import time
 
 from conftest import HUNG_SECONDS
 import pytest
@@ -209,7 +211,8 @@ def test_the_server_and_the_questions_are_on_the_loaders_port(monkeypatch):
 
 @pytest.fixture
 def answering(monkeypatch):
-    """`answering(*replies)`: a program on the port that gives each question the next reply; None: it says nothing."""
+    """`answering(*replies)`: a program on the port that gives each question the next reply, and the last to all after it;
+    None: it says nothing."""
     monkeypatch.setattr(ask, 'WAIT', HUNG_SECONDS)
     link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     link.bind(('127.0.0.1', 0))
@@ -217,8 +220,11 @@ def answering(monkeypatch):
 
     def start(*replies):
         def answer():
-            for reply in replies:
-                client = link.recvfrom(1024)[1]
+            for reply in chain(replies, repeat(replies[-1])):
+                try:
+                    client = link.recvfrom(1024)[1]
+                except OSError:                           # the test is over
+                    return
                 if reply is not None:
                     link.sendto(reply, client)
         threading.Thread(target=answer, daemon=True).start()
@@ -281,7 +287,7 @@ def test_a_look_that_fails_is_a_fault_and_the_watch_goes_on(images, running, sto
     assert cli.main(['serve', '--check']) == 1
 
 
-@pytest.mark.parametrize('text', ['not JSON', '{}', 'null'])
+@pytest.mark.parametrize('text', ['not JSON', '{}', 'null', *(json.dumps({'images': {'a': entry}, 'selected': {BOOT: 'a'}}) for entry in ({}, 5))])
 def test_a_server_whose_catalog_is_damaged_still_answers_and_the_loader_goes_on_at_once(images, running, store, text):
     port, records = running()
     (store / 'catalog.json').write_text(text)
@@ -290,6 +296,9 @@ def test_a_server_whose_catalog_is_damaged_still_answers_and_the_loader_goes_on_
         link.sendto(b'\0\1' + BOOT.encode() + b'\0octet\0', ('127.0.0.1', port))
         answer = link.recvfrom(1024)[0]
     assert answer[:4] == b'\0\5\0\2'                       # one of the codes the loader gives up on at once
+    while not records:                                    # written after the answer
+        time.sleep(0.01)
+    assert records[0]['error'].startswith('refused: ') and str(store) not in records[0]['error']
 
 
 def test_a_question_that_cannot_be_sent_says_why(images, capsys):
@@ -299,7 +308,7 @@ def test_a_question_that_cannot_be_sent_says_why(images, capsys):
 
 @pytest.mark.parametrize('command', [['select', 'b'], ['select', '--clear'], ['serve', '--check']])
 def test_a_question_the_system_refuses_to_send_is_not_taken_for_silence(images, capsys, monkeypatch, command):
-    """As macOS does without the local network permission. A selection is made all the same."""
+    """As a sandbox does. A selection is made all the same."""
     class Refusing(socket.socket):
         def sendto(self, *_):
             raise PermissionError(1, 'Operation not permitted')

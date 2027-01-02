@@ -63,7 +63,7 @@ def error(code, text):
 
 def transfer(find, request, client, address, record, retry=None):
     """Serve one read request from a new port; record how it went. `find(name)` gives the bytes a name means, or
-    None; its refusal is the client's too."""
+    None; its refusal, or any failure of it, is a refusal of the client."""
     retry = RETRY_SECONDS if retry is None else retry
     started, options = time.monotonic(), {}
     entry = {'client': client[0], 'name': None, 'bytes': 0, 'blocks': 0, 'resent': 0, 'passed': False}
@@ -75,10 +75,10 @@ def transfer(find, request, client, address, record, retry=None):
             entry['name'] = name
             try:
                 data = find(name)
-            except Refused as refusal:
+            except Exception as failure:  # a damaged store fails in more ways than it refuses, and the loader waits on silence
                 # codes 1 and 2 are the ones the boot loader gives up on at once; any other it asks again
                 link.sendto(error(2, 'Access violation'), client)
-                entry['error'] = f'refused: {refusal}'
+                entry['error'] = f'refused: {failure}' if isinstance(failure, Refused) else f'refused: {type(failure).__name__}: {failure}'
                 return
             if data is None:
                 link.sendto(error(1, 'File not found'), client)
