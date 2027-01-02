@@ -11,12 +11,15 @@ import time
 from loaderkit import CONTRACT, make_loader
 import pytest
 
+from zlktr_services.delivery.tftp import ask
 from zlktr_services.image import loader, package
 from zlktr_services.image import zimage as header
 from zlktr_services.util import keep
 from zlktr_services.util import store as settings
 from zlktr_services.util.hashing import sha256
 
+# `xs` as a process of its own. Never for `select` or `serve`: nothing of `store` below but its environment reaches it,
+# so it would ask this machine's boot server
 XS = [sys.executable, '-m', 'zlktr_services.cli']
 
 # How long a test waits for something that has to come: longer than that is hung. It is never how long a thing may
@@ -72,6 +75,16 @@ def store(tmp_path, monkeypatch):
         monkeypatch.setenv(f'GIT_CONFIG_VALUE_{n}', '')
     settings.setting.cache_clear()
     monkeypatch.delenv('ZLKTR_HOLDER', raising=False)
+    # nor its boot server: nothing answers on the discard port, and no test waits for it
+    real = ask.PORT
+    monkeypatch.setattr(ask, 'PORT', 9)
+    monkeypatch.setattr(ask, 'WAIT', 0.05)
+    asked = ask.asked
+
+    def elsewhere(address, port):
+        assert port != real, "a test asks this machine's boot server"
+        return asked(address, port)
+    monkeypatch.setattr(ask, 'asked', elsewhere)
     return Path(path)
 
 

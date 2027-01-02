@@ -9,7 +9,7 @@
     xs image inspect FILE
     xs list [--json]
     xs select NAME | --clear
-    xs serve [--address ADDRESS] [--port PORT]
+    xs serve [--address ADDRESS] [--port PORT]   the TFTP server; with --check or --watch, what the running one does
     xs export-tftp DIRECTORY
 
     xs load NAME [--plan]                run an image on the controller now, by kexec
@@ -35,7 +35,7 @@ import threading
 from zlktr_services import catalog, holding, unit
 from zlktr_services.delivery import bootenv, bootloader, flashroot, kexec, program, slot
 from zlktr_services.delivery.bootserver import listen as boot_listen
-from zlktr_services.delivery.tftp import server
+from zlktr_services.delivery.tftp import ask, server
 from zlktr_services.image import bootloader as loader_image
 from zlktr_services.image import loader, package, payload
 from zlktr_services.util import journal, render, store
@@ -92,11 +92,13 @@ def select(args):
             raise Refused(f'--clear takes no image: it clears {catalog.BOOT}')
         before = catalog.clear()
         print(f'{catalog.BOOT}: nothing (was {before or "nothing"}); the boot loader finds no file at its next boot')
+        print(ask.serving(ask.ADDRESS, ask.PORT)[1])
         return 0
     if args.name is None:
         raise Refused('select needs an image')
     boot, before = catalog.select(args.name)
     print(f'{boot}: {args.name} (was {before or "nothing"}); the boot loader fetches it at its next boot')
+    print(ask.serving(ask.ADDRESS, ask.PORT)[1])
     return 0
 
 
@@ -105,6 +107,10 @@ def export_tftp(args):
     for boot, entry in manifest['names'].items():
         print(f'{boot}: {entry["image"]} ({entry["bytes"]} bytes)')
     return 0
+
+
+# the address that is every one of this computer's
+EVERY = '0.0.0.0'
 
 
 def starts(argv):
@@ -118,6 +124,15 @@ def starts(argv):
 
 
 def serve(args):
+    if args.check or args.watch:
+        to = (ask.ADDRESS if args.address == EVERY else args.address, ask.PORT if args.port is None else args.port)
+        if args.watch:
+            return ask.watch(*to)
+        well, lines = ask.check(*to)
+        print('\n'.join(lines))
+        return 0 if well else EXIT['refused']
+    args.port = ask.PORT if args.port is None else args.port
+
     def record(entry):
         # the client's address is never written
         shown = {key: value for key, value in entry.items() if key not in ('client', 'at')}
@@ -410,8 +425,11 @@ def parser():
     exported.set_defaults(action=export_tftp)
 
     served = groups.add_parser('serve', help='the TFTP server: the selected image under the name the controller asks for')
-    served.add_argument('--address', default='0.0.0.0', help='every address by default, which is how an ordinary process takes port 69 on macOS')
-    served.add_argument('--port', type=int, default=69)
+    served.add_argument('--address', default=EVERY, help='every address by default, which is how an ordinary process takes port 69 on macOS')
+    served.add_argument('--port', type=int, help=f'{ask.PORT} by default')
+    looks = served.add_mutually_exclusive_group()
+    looks.add_argument('--check', action='store_true', help='start nothing: say whether the running server answers, which image it gives and what the controller last fetched; exit 1 when it does not give the selected image')
+    looks.add_argument('--watch', action='store_true', help='the same look every few seconds until stopped; only what has changed is printed')
     served.set_defaults(action=serve)
 
     return top

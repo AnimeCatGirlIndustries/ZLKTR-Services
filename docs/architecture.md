@@ -36,7 +36,7 @@ other programs call that path directly. `uv run xs COMMAND --help` lists each co
 | `xs package SPEC --loader BUILD --out DIR` | Packages a kernel, its device tree and (when it has one) its initramfs into a FIT for one loader build |
 | `xs image add/check/rename/remove/inspect` | The catalog's images; `inspect` checks a FIT or package without adding it |
 | `xs list`, `xs select NAME`, `xs select --clear` | Which image the controller boots at its next power-on |
-| `xs serve`, `xs export-tftp DIR` | The TFTP server; the same files written to a directory, for the emulator |
+| `xs serve`, `xs export-tftp DIR` | The TFTP server (`--check`, `--watch`: [what the running one does](#asking-the-running-server)); the same files written to a directory, for the emulator |
 | `xs load NAME --plan`, `xs load NAME` | A read-only check of the running controller; a kexec load |
 | `xs deck FILE`, `xs deck --back` | A development build of the deck program, run now without a kexec |
 | `xs unit status`, `xs unit ssh` | What the controller runs and whose load it was; a shell on it |
@@ -249,6 +249,32 @@ nothing is being sent and only if the new code imports and takes the server's ar
 ([network.md](network.md#macos-local-network-permission)). So the checkout it runs from can be fast-forwarded and
 synced under it, and it then runs the new code; nobody has to stop or start it. It ends only if the new code
 imports and then refuses to serve; its last line says why.
+
+### Asking the running server
+
+`src/zlktr_services/delivery/tftp/ask.py`. `xs serve --check` starts nothing and prints two lines: whether the
+controller would get the selected image now, and what it last fetched, from the journal.
+
+    up: xdj/boot.itb is NAME (SHA-256's first 12)
+    last fetched: NAME, whole, 2027-01-01T11:37:53-0500
+
+It asks the server itself: the loader's read request for the boot name with the option `zlktr.check`. The server
+finds the image as it would for the loader and answers with its SHA-256, which is compared with the selection in this
+store. No bytes are sent, and nothing is recorded, since it is no fetch.
+
+| First line | Exit |
+|---|---|
+| `up:` with the selected image, or with nothing when nothing is selected | 0 |
+| `FAULT: nothing answers`: no server runs, after two questions of 3 s each (one that starts again with new code is away for less) | 1 |
+| `FAULT: the server refuses` the selected image: its file is not the one that was added, or does not pass inspection | 1 |
+| `FAULT: the server gives` another image, or none: it serves another store | 1 |
+| `FAULT: what answers ... is not this xs serve, or runs older code` | 1 |
+
+A last fetch that was `NOT WHOLE` is said with its reason and does not change the exit status: it is the past. `xs serve --watch`
+looks every 10 s until it is stopped and prints a line, with the time, only when it is not what it was. `xs select` prints
+the first line after each selection; the selection stands whatever it says, and no command waits for the server or
+refuses because of it. Not looked at: the answer to a loader's DHCP broadcast, which the server itself ends with
+([network.md](network.md#the-boot-servers-answer)).
 
 `xs export-tftp DIR` writes the selected image under the same name, with a manifest, for an emulated
 controller's TFTP.

@@ -305,7 +305,7 @@ def test_a_server_with_no_store_is_refused_at_its_start(monkeypatch):
     from zlktr_services.util.errors import Refused
     monkeypatch.delenv('XS_STORE', raising=False)
     with pytest.raises(Refused, match='XS_STORE is not set'):
-        cli.serve(argparse.Namespace(address='127.0.0.1', port=0))
+        cli.serve(argparse.Namespace(address='127.0.0.1', port=0, check=False, watch=False))
 
 
 def test_a_file_replaced_while_the_code_is_looked_at_is_a_change_not_the_servers_end(tmp_path, monkeypatch):

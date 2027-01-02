@@ -6,7 +6,7 @@
 |---|---|
 | The controller boots from the network by DHCP; nothing on it names an address | [network.md](network.md) |
 | The catalog of images, and which one the controller boots | `xs image add/check/rename/remove`, `xs list`, `xs select` |
-| The TFTP server: `xdj/boot.itb`, the FIT chosen with `xs select` | `xs serve`, `xs export-tftp DIR` |
+| The TFTP server: `xdj/boot.itb`, the FIT chosen with `xs select` | `xs serve`, `xs export-tftp DIR`; whether it runs and what it gives: `xs serve --check`, `--watch` |
 | Linux packaging and inspection | `xs package`, `xs image inspect`; [payload contract](packaging.md) |
 | Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
 | Either loader copy written from xz-uboot's nand-boot package (declared bytes, ordered steps): copy 1 out of the ROM's sight from its first step to its last, raw read-back per step, ECC read-back before the FCBs and at the end, resumable | `xs bootloader capture/plan/install/restore/arm/restart`; [delivery contract](packaging.md#loader-copies) |
@@ -23,8 +23,6 @@
 - The controller found by mDNS: every image announces its own `.local` name and its SSH service, and `xs`
   asks for that in place of the router's DNS. Done when `xs unit status` works on utility, recovery and
   release images with a router that names no clients.
-- `xs select` asks the running server for the image and says what it got, so a stopped server, or one that
-  serves another store, is seen at once.
 - The router and the relay hold no entry for any device of ours, and this host's name servers come from DHCP.
   Done when a restart of the router, the relay and the controller, and a renewed lease of this host, end with
   the selected image fetched and the controller found.
@@ -63,7 +61,7 @@ test that fails without them. It did not look at the flash root's, the boot envi
 - `delivery/device.py`: an image whose tree lacks a partition it needs, and a running kernel without a tree.
 
 For the flash tool, which is to be apart from `xs`: one update of kernel and root that either completes or goes
-back, and one proven order for restoring the stock system whole.
+back.
 
 ## Later
 

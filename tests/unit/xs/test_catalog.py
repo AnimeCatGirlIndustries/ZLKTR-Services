@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """The catalog through the command: add, check, rename, remove, select, list."""
+import contextlib
 import fcntl
+import io
 import json
 import shutil
 import subprocess
@@ -9,14 +11,18 @@ import threading
 from conftest import HUNG_SECONDS, XS, start
 import pytest
 
-from zlktr_services import catalog
+from zlktr_services import catalog, cli
 from zlktr_services.util import journal
 from zlktr_services.util.errors import Refused
 from zlktr_services.util.hashing import sha256
 
 
 def xs(*words):
-    return subprocess.run(XS + list(words), capture_output=True, text=True)
+    """In this process: one of its own would ask this machine's boot server what it gives (`xs select` does)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        status = cli.main(list(words))
+    return subprocess.CompletedProcess(words, status, out.getvalue(), err.getvalue())
 
 
 FIT = b'\xd0\x0d\xfe\xed'

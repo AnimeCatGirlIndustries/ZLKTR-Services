@@ -12,7 +12,7 @@ the block size (RFC 2348), the window size (RFC 7440: several blocks sent before
 acknowledged, a gap answered by sending again from the block after the last one acknowledged) and the transfer size
 (RFC 2349). A client that asks for none gets 512-byte blocks, one at a time. One transfer a thread, each on its own
 port.
-Every transfer is recorded; the client's address never is.
+Every transfer is recorded; the client's address never is. A check (ask.py) is no transfer.
 """
 from pathlib import Path
 import socket
@@ -25,6 +25,8 @@ from zlktr_services.util.errors import Refused
 from zlktr_services.util.hashing import sha256
 
 RRQ, DATA, ACK, ERROR, OACK = 1, 3, 4, 5, 6
+# the option of a request that is a check (ask.py): answered with the SHA-256 of what would be sent, and not recorded
+CHECK = 'zlktr.check'
 BLOCK = 512
 BLOCK_RANGE, WINDOW_RANGE = (8, 65464), (1, 65535)
 # how long a block waits for its acknowledgement, and how often it is sent again before the transfer is given up
@@ -63,7 +65,7 @@ def transfer(find, request, client, address, record, retry=None):
     """Serve one read request from a new port; record how it went. `find(name)` gives the bytes a name means, or
     None; its refusal is the client's too."""
     retry = RETRY_SECONDS if retry is None else retry
-    started = time.monotonic()
+    started, options = time.monotonic(), {}
     entry = {'client': client[0], 'name': None, 'bytes': 0, 'blocks': 0, 'resent': 0, 'passed': False}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as link:
         link.bind((address, 0))
@@ -83,6 +85,9 @@ def transfer(find, request, client, address, record, retry=None):
                 entry['error'] = 'not found'
                 return
             entry['sha256'] = sha256(data)
+            if CHECK in options:
+                link.sendto(struct.pack('>H', OACK) + f'{CHECK}\0{entry["sha256"]}\0'.encode(), client)
+                return
             answer = negotiate(options, len(data))
             size, window = answer.get('blksize', BLOCK), answer.get('windowsize', 1)
             entry |= {'block_size': size, 'window': window}
@@ -147,7 +152,8 @@ def transfer(find, request, client, address, record, retry=None):
         finally:
             entry['seconds'] = round(time.monotonic() - started, 2)
             entry['at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-            record(entry)
+            if CHECK not in options:
+                record(entry)
 
 
 def serve(find, address, port, record, stop=None, idle=None):
