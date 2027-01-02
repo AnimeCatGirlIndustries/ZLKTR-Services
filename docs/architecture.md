@@ -69,7 +69,7 @@ Without both in the environment `xs` needs a git that will read the checkout. Re
 by neither, a name that is not absolute, and a store that is not an existing directory. A build
 store that is not one is refused by the verb that uses it. `xs` makes neither: on a new host make the store first, and the umbrella's
 `tools/prepare-machine` makes the build store. The umbrella's
-[development guide](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md)
+[stores.md](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/stores.md)
 says where a machine sets them.
 
 To relocate the store, stop all clients and `xs serve`, and move the whole directory

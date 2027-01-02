@@ -69,11 +69,11 @@ Keep these directories out of cache cleanup.
 Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. A format is
 changed outright, with nothing kept for an older checkout: that checkout is brought to `main`.
 
-Services agrees to two parts of the umbrella's guide:
-[Kernel work in a worktree](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#kernel-work-in-a-worktree):
+Services agrees to two parts of the umbrella's documents:
+[worktrees](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/worktrees.md):
 a checkout whose environment is not synced is refused by the tools that use it, which name
 `uv sync --locked`; and
-[Emulator time](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/DEVELOPMENT.md#emulator-time),
+[the emulator](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/emulator.md#the-rule),
 for the limits on an emulated controller: [time limits](docs/architecture.md#time-limits).
 
 Never committed: images, the store (`store/`), and anything made from the controller's own software or
