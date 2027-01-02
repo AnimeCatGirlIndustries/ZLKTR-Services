@@ -299,9 +299,9 @@ and changes nothing.
    `local-mac-address` at the node its `ethernet0` alias names, as the loader writes it at every start.
 4. The new kernel's command line is the image's own plus `zlktr.source=kexec`. Nothing of the running
    command line carries over.
-5. `xs` asks the supervisor to restart (SIGTERM to PID 1): it stops the program and every service, syncs, lets that
-   storage go, and restarts into the loaded kernel by kexec. `xs` then waits up to 180 seconds for the controller to answer by name with a new
-   boot id, the image's identity and the kexec source word.
+5. `xs` asks the supervisor to restart (SIGTERM to PID 1): it stops the program and every service, syncs,
+   unmounts that storage, and restarts into the loaded kernel by kexec. `xs` then waits up to 180 seconds
+   for the controller to answer by name with a new boot id, the image's identity and the kexec source word.
 
 A load says first what the controller runs and, where that was a kexec, which session loaded it and when;
 `xs unit status` says the same. It is what the journal has, for information: nothing is refused on that

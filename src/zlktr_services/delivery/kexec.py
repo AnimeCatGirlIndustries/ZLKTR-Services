@@ -8,7 +8,8 @@ The hand-over is the restart of the supervisor, PID 1 of every image: once the i
 (SIGTERM), stops the program and every service, syncs, lets go the storage it knows, and, finding a kernel loaded,
 restarts into it by kexec. What it knows is the USB sticks under /run/stick and, but for the recovery image, the flash
 root's `config` and `data` where it mounts them. Any other storage mounted would cross into the new kernel: refused,
-but for UBI volumes mounted read-only.
+but for UBI volumes mounted read-only. What a program still holds the supervisor makes read-only where it can, and has
+synced; the mount table does not show it, so it is not refused.
 
 The image started this way gets no IP address on its command line, so it takes one by DHCP, and is
 then found by its name through the router.
@@ -102,12 +103,17 @@ def with_address(tree, found):
         return path.read_bytes()
 
 
-def storage():
-    """The mounts with a device under them, as /proc/mounts has them."""
+def mounts():
+    """The mounts, as /proc/mounts has them."""
     text = unit.text('cat /proc/mounts')
     rows = [line.split() for line in text.splitlines()]
     if not rows or any(len(row) != 6 for row in rows):
         raise Refused('cannot read the mounted filesystems')
+    return rows
+
+
+def storage(rows):
+    """Those of `rows`, mounts, with a device under them."""
     return [row for row in rows if STORAGE.fullmatch(row[0])]
 
 
@@ -120,14 +126,19 @@ def crossing():
     """Why the supervisor's restart may not start a loaded kernel now: no supervisor, or storage it does not let go."""
     if unit.text('readlink /proc/1/exe') != SUPERVISOR:
         return [f'the first program is not {SUPERVISOR}, whose restart starts a loaded kernel']
-    known = () if 'recovery' in remote.words() else VOLUMES
-    left = [row[1] for row in storage() if not read_only_volume(row) and not row[1].startswith(STICKS) and row[1] not in known]
+    rows = mounts()
+    places = [row[1] for row in rows]
+    # It unmounts each volume once, so one under another mount stays; and a stick by its place as /proc/mounts writes
+    # it, so one written with an escape (a space is \040) stays
+    let_go = [] if 'recovery' in remote.words() else [place for place in VOLUMES if places.count(place) == 1]
+    let_go += [place for place in places if place.startswith(STICKS) and '\\' not in place]
+    left = [row[1] for row in storage(rows) if not read_only_volume(row) and row[1] not in let_go]
     return [f'mounted storage that the supervisor does not let go: {", ".join(left)}: unmount it first'] if left else []
 
 
 def clean_runtime():
     """Why the NAND may not be written now: mounted storage, but for UBI volumes read-only beside the root, or the deck."""
-    held = [row[1] for row in storage() if row[1] == '/' or not read_only_volume(row)]
+    held = [row[1] for row in storage(mounts()) if row[1] == '/' or not read_only_volume(row)]
     problems = [f'mounted storage must be released first: {", ".join(held)}'] if held else []
     if unit.text('pidof deck || true'):
         problems.append('the deck program is running')

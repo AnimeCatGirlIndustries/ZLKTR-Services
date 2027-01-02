@@ -149,6 +149,11 @@ STICK, CONFIG, DATA = '/dev/sda1 /run/stick/1 vfat rw 0 0', 'ubi0:config /var/li
     (dict(mounts=['/dev/sda1 /run/sticks vfat rw 0 0']), 'does not let go: /run/sticks'),
     (dict(mounts=[STICK, CONFIG, DATA]), 'does not let go: /var/lib/config, /var/lib/data'),       # recovery mounts neither
     (dict(mounts=['ubi0:config /mnt ubifs rw 0 0'], recovery=False), 'does not let go: /mnt'),
+    # each volume is unmounted once, so what lies under another mount at its place stays
+    (dict(mounts=[DATA, '/dev/sda1 /var/lib/data vfat rw 0 0'], recovery=False), 'does not let go: /var/lib/data, /var/lib/data'),
+    (dict(mounts=[DATA, 'tmpfs /var/lib/data tmpfs rw 0 0'], recovery=False), 'does not let go: /var/lib/data'),
+    # the supervisor unmounts a stick by its place as /proc/mounts writes it, where a space is \\040
+    (dict(mounts=['/dev/sda1 /run/stick/my\\040stick vfat rw 0 0']), 'does not let go: /run/stick/my'),
     (dict(first='/bin/busybox'), 'the first program is not /sbin/supervisor')])
 def test_a_load_the_supervisor_cannot_hand_over_cleanly_is_refused_before_any_mutation(tmp_path, monkeypatch, running, why, loader):
     out = tmp_path / 'out'
@@ -164,7 +169,7 @@ def test_a_load_the_supervisor_cannot_hand_over_cleanly_is_refused_before_any_mu
 
 @pytest.mark.parametrize('running', [
     dict(mounts=[STICK]), dict(mounts=[STICK, CONFIG, DATA], deck=True, recovery=False),
-    dict(mounts=['ubi0:system / ubifs ro 0 0', CONFIG, DATA], deck=True, recovery=False),            # a release
+    dict(mounts=['ubi0:system / ubifs ro 0 0', CONFIG, DATA], deck=True, recovery=False),            # as a release mounts
     dict(mounts=['ubi0:config /mnt ubifs ro 0 0'])])
 def test_what_the_supervisor_lets_go_and_read_only_volumes_are_no_reason_to_refuse_a_load(tmp_path, monkeypatch, running, loader):
     package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)

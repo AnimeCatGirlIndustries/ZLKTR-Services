@@ -6,12 +6,13 @@ load each image given in turn through the production `xs load` path (load.py), a
     uv run tests/emulator/kexec_run.py --emulator TAG --kernel DIR --initrd ROOT --out RESULT IMAGE...
 
 DIR is a kernel store entry's utility variant (zImage and imx6q-xdj-xz-emu.dtb), ROOT a utility root's
-initramfs, each IMAGE a recovery FIT or package. The first load starts from the utility image; each later one from the recovery image the
-previous load started: the utility-to-recovery hand-over and the recovery-to-recovery regression. The hand-over is the
-supervisor's restart (the program, the services and the storage let go, then the loaded kernel by kexec). The first kernel's tree is given an Ethernet address, as the loader gives the unit's at every
-start, and each load must carry it to the next kernel; the machine's console is kept beside the result. The machine
-starts at once, whatever else runs on the host. Its NAND is blank, or --nand CELLS: a copy of a chip (a laid-out flash
-root, which an attaching utility image mounts, so the handoff must release its volumes).
+initramfs, each IMAGE a recovery FIT or package. The first load starts from the utility image; each later one from
+the recovery image the previous load started: the utility-to-recovery hand-over and the recovery-to-recovery
+regression. The hand-over is the supervisor's restart (the program and the services stopped, the storage unmounted,
+then the loaded kernel by kexec). The first kernel's tree is given an Ethernet address, as the loader gives the unit's
+at every start, and each load must carry it to the next kernel; the machine's console is kept beside the result. The
+machine starts at once, whatever else runs on the host. Its NAND is blank, or --nand CELLS: a copy of a chip (a
+laid-out flash root, which an attaching utility image mounts, so the handoff must release its volumes).
 """
 import argparse
 import json

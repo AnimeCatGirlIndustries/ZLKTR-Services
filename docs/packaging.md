@@ -118,7 +118,7 @@ tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility 
 |---|---|---|
 | Name | eth0 by DHCP, sending the hostname `xdj-xz` | the router resolves that name; nothing else finds the unit |
 | SSH | root by public key over the network; keys built in from a path given at build time, never tracked | every verb runs over it, as do xz-uboot's emulator suites |
-| Commands | `sh cat uname readlink pidof awk df sha256sum mkdir rm mv chmod kill ls test umount nohup sleep` on PATH, and `kexec` (kexec-tools: `-l` with `--dtb`, `--initrd`, `--command-line`; `-e`; `-u`) | what the verbs run |
+| Commands | `sh cat uname readlink pidof awk df sha256sum mkdir rm mv chmod kill ls test umount nohup sleep` on PATH, and `kexec` (kexec-tools: `-l` with `--dtb`, `--initrd`, `--command-line`; `-u`) | what the verbs run |
 | Kernel interfaces | `/proc`, `/sys`, `/sys/kernel/kexec_loaded`, `/proc/device-tree/model`, cgroup2 at `/sys/fs/cgroup` | the load's preflight |
 | RAM | `/tmp` a tmpfs with room for an image and 64 kB; `/run` a tmpfs | staging; the program's files |
 | Supervisor | `/proc/1/exe` is `/sbin/supervisor`; on SIGTERM it restarts: stops the program and every service, syncs, lets the sticks and, but on the recovery image, the flash root's volumes go, and with a kernel loaded (`/sys/kernel/kexec_loaded` 1) restarts into it by kexec, else through the loader | `xs load` hands over through that restart |
@@ -131,16 +131,19 @@ at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 
 # Clean handoff
 
-`load` checks target, kexec support and scratch RAM before any mutation. The payload's target must be the
-running device. One piece of code lets storage go before a kexec, the supervisor's restart, in every image: `xs` loads
-the kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service, syncs, lets go
-what is mounted under `/run/stick/` and, but on the recovery image, which mounts neither, `config` and `data` at
-`/var/lib/`, and restarts into the loaded kernel (if that kexec returns, it restarts through the loader, and `xs`
-reports that the image did not answer). Storage mounted anywhere else, as by a person at a shell, would cross into the
-new kernel, so `xs` refuses it: a mount with a device under it (a block or MTD device node, or a UBI volume), but for
-UBI volumes mounted read-only; the kernel's own filesystems (proc, sysfs, tmpfs, pstore, tracefs and the like) hold
-nothing to release. The NAND writers' preflight refuses any storage mounted, but for read-only UBI volumes that are
-not the root, and a running deck. A failed hand-over before the start unloads the kernel.
+`load` checks target, kexec support and scratch RAM before any mutation. The payload's target must be the running
+device. One piece of code lets storage go before a kexec, the supervisor's restart, in every image: `xs` loads the
+kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service, syncs, lets go what is
+mounted under `/run/stick/` and, but on the recovery image, which mounts neither, `config` and `data` at `/var/lib/`,
+and restarts into the loaded kernel (if that kexec returns, it restarts through the loader, and `xs` reports that the
+image did not answer). Storage mounted anywhere else, as by a person at a shell, would cross into the new kernel, so
+`xs` refuses it: a mount with a device under it (a block or MTD device node, or a UBI volume), but for UBI volumes
+mounted read-only; the kernel's own filesystems (proc, sysfs, tmpfs, pstore, tracefs and the like) hold nothing to
+release. A volume with another mount over it, and a stick at a place `/proc/mounts` writes with an escape (a space),
+are refused too: the restart would leave them. A mount that a program still holds at the restart is made read-only,
+or, with a file on it open for writing, stays as the sync left it; `xs` cannot see that beforehand. The NAND writers'
+preflight refuses any storage mounted, but for read-only UBI volumes that are not the root, and a running deck. A
+failed hand-over before the start unloads the kernel.
 
 After admission, `load` uploads the three components and command line to tmpfs,
 checks each remote SHA-256, runs `kexec -l`, looks at the mounts again, then asks for

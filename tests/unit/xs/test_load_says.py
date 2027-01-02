@@ -35,6 +35,7 @@ class Controller:
             return b'1' if self.loaded else b'0'
         elif command.startswith('nohup'):
             self.started += 1
+            self.hand_over = command
             if self.answers:
                 self.image, self.source, self.boot = self.next, 'kexec', self.boot + 1
         elif command.startswith('cat /proc/sys/kernel/random/boot_id /proc/cmdline'):
@@ -81,6 +82,12 @@ def test_a_load_says_what_runs_and_who_loaded_it_when(controller, capsys):
     made, at = controller(), earlier(3600)
     kexec.load(made.bytes)
     assert f'{OLD}, loaded by deck at {at}' in capsys.readouterr().out.splitlines()[0]
+
+
+def test_the_hand_over_asks_the_first_program_to_restart_once_and_detached(controller):
+    made = controller()
+    kexec.load(made.bytes)
+    assert made.started == 1 and made.hand_over == "nohup sh -c 'sleep 1; kill -TERM 1' >/dev/null 2>&1 &"
 
 
 def test_what_was_not_loaded_by_kexec_is_nobodys_load(controller, capsys):
