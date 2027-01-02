@@ -643,6 +643,20 @@ def test_a_disk_full_at_the_last_record_does_not_hide_the_failure_or_the_save(co
     assert made.contents[0] == before
 
 
+def test_a_disk_full_at_the_last_record_of_a_write_that_passed_is_said(controller, tmp_path, store, monkeypatch):
+    controller(layout=True)
+    write, count = flashroot.render.write, [0]
+
+    def full(path, data):
+        count[0] += 1
+        if count[0] > 1:
+            raise OSError(28, 'No space left on device')
+        write(path, data)
+    monkeypatch.setattr(flashroot.render, 'write', full)
+    with pytest.raises(OSError, match='No space left'):
+        flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
+
+
 def killed(work):
     """Run `work` in a process of its own; its exit status. The status 9 stands for a kill or a power loss: the process
     ends where it is, and no `finally` runs."""

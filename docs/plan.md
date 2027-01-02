@@ -52,10 +52,10 @@ Each refusal in `delivery/slot.py`, `nand_io.py`, `bootloader.py`, `device.py`, 
 `remote.py` has a test that fails without it, but three in `bootloader.py` that repeat what is already known there.
 Two cannot fail: the partition's length in `position`, and before a step its block's hash. The third, the copy's raw
 bytes before the FCBs, fails only for a contract that lays an FCB block inside a loader copy, which `image/loader.py`
-does not refuse. They go when the writers move to the flash tool, which has to refuse such a contract. Within a
-refusal, parts that repeat another part have none: a length beside a SHA-256 of the same bytes, the type checks in
-`slot.py`, and in `flashroot.py` the volume sizes `attach` takes when a caller gives none, which no caller does. The
-checks of the loader package's reader have not been looked at this way.
+does not refuse. They go when the writers move to the flash tool, which has to refuse such a contract. Of the parts of
+a refusal, those that repeat another part have no test, and one that does not: `slot.py` takes a package that names no
+hash of the boot partition, and so is bound to no unit. The checks of the loader package's reader have not been looked
+at this way.
 
 For the flash tool, which is to be apart from `xs`: one update of kernel and root that either completes or goes
 back.

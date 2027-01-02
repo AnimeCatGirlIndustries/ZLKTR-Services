@@ -625,11 +625,15 @@ def test_a_boot_partition_that_changes_between_the_plan_and_the_write_is_not_wri
     ('a bad block', r'mtd0 \(boot\) has bad blocks'),
     ('a block elsewhere', "at none of the package's steps"),
     ('an earlier step', 'the boot partition is not at step 4'),
-    ('the next step\'s block', 'the boot partition is not at step 4')])
+    ('the next step\'s block', 'the boot partition is not at step 4'),
+    ('the next step\'s block, resumed', 'the boot partition is not at step 4')])
 def test_a_boot_partition_that_is_not_where_the_last_step_left_it_stops_the_write(tmp_path, controller, monkeypatch, what, why):
     unit, writes = controller(STOCK), []
     entry = package(tmp_path / 'a', STOCK, NEW_A, 1)
-    following = json.loads((entry / 'manifest.json').read_text())['steps'][4]['offset']
+    steps = json.loads((entry / 'manifest.json').read_text())['steps']
+    if what.endswith('resumed'):                          # the run itself begins at a block cut off: only that one may be
+        unit.boot[steps[0]['offset'] // PAGE * RAW_PAGE] ^= 1
+        assert delivery.plan(entry)['partial']
 
     def run(command, *rest, **named):
         if len(unit.writes) == 4 and not writes:          # once, after the fourth step and its read-back
@@ -640,8 +644,8 @@ def test_a_boot_partition_that_is_not_where_the_last_step_left_it_stops_the_writ
                 writes.append(what)
                 if what == 'an earlier step':
                     unit.boot[:] = unit.states[2]
-                elif what == "the next step's block":      # as a write of it that was cut off leaves it, and this run made none
-                    unit.boot[following // PAGE * RAW_PAGE] ^= 1
+                elif what.startswith('the next'):          # as a write of it that was cut off leaves it, and this run made none
+                    unit.boot[steps[4]['offset'] // PAGE * RAW_PAGE] ^= 1
                 else:
                     unit.boot[-1] ^= 1
         return unit.run(command, *rest, **named)

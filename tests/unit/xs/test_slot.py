@@ -266,6 +266,18 @@ def test_a_damaged_file_of_a_package_is_refused(tmp_path, name, file, damage):
         slot.read(path, 'install')
 
 
+@pytest.mark.parametrize('name, file', [('before', 'kernel_b-before.raw'), ('after', 'kernel_b-after.raw'), ('ecc', 'slot-ecc.bin')])
+def test_a_file_that_is_not_of_the_slots_size_is_refused_though_the_manifest_names_it(tmp_path, name, file):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    data = (path / file).read_bytes()[:-1]
+    (path / file).write_bytes(data)
+    manifest = json.loads((path / 'manifest.json').read_text())
+    manifest['files'][name].update(bytes=len(data), sha256=sha256(data))
+    (path / 'manifest.json').write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match=f'^{name} is not the file the manifest names'):
+        slot.read(path, 'install')
+
+
 @pytest.mark.parametrize('line, value, why', [
     (0, 'env', 'MTD device/name/type differs'), (1, 'nor', 'MTD device/name/type differs'), (7, '0x0', 'MTD is not writable'),
     (7, None, 'MTD geometry is incomplete'), (6, '1', r'mtd0 \(boot\) has bad blocks'), (4, '4096', "boot writesize is 4096, not the package's")])
