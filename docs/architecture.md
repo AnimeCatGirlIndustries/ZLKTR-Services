@@ -157,9 +157,10 @@ command does, since when, and its process. Nothing waits, and nothing was change
 
 - The hold is the operating system's lock (`flock`) on `leases/unit.lock` in the store. It ends with the command,
   however that ends, so nothing ever has to judge whether it is stale. Do not remove the file by hand.
-- What a command started on the controller can outlast it, when `xs` is killed or its connection ends. The loader,
-  slot and flash-root writers look for a writer still running before they write; the other commands do not: after a
-  write that was cut off, see that no `flash_erase` or `nandwrite` runs there before any other change.
+- What a command started on the controller can outlast it, when `xs` is killed or its connection ends. The loader
+  and slot writers look for their own block writer before they write, and the flash-root writer for the mtd-utils it
+  uses; nothing else looks. After a write that was cut off, see that none of `mtd-block-write`, `flash_erase`,
+  `nandwrite`, `ubiformat`, `ubiattach` and `ubiupdatevol` runs there before any other change.
 - Reading the controller asks for nothing: the read-only `plan` of each writer, `xs bootloader capture`,
   `xs load --plan`, `xs unit status`, `xs unit ssh` and `xs bootenv show` run beside a change.
 - `xs unit ssh` holds nothing, whatever is done in it.
