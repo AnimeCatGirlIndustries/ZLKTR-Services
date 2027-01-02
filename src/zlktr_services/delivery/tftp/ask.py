@@ -15,7 +15,7 @@ import time
 from zlktr_services import catalog
 from zlktr_services.delivery.tftp.server import CHECK, ERROR, OACK, RRQ
 from zlktr_services.util import journal
-from zlktr_services.util.errors import Refused, require
+from zlktr_services.util.errors import require
 
 ADDRESS, PORT = '127.0.0.1', 69
 # how long one question waits, and how often it is asked before nothing is there: a server that starts again with new
@@ -90,7 +90,7 @@ def look(what, *args):
     """What `what` says; when it fails, that, as a fault: a look is for information, and never ends what asked for it."""
     try:
         return what(*args)
-    except (Refused, OSError, ValueError, OverflowError) as failure:
+    except (OSError, ValueError, OverflowError) as failure:
         return False, f'FAULT: this cannot be looked at: {failure}'
 
 
