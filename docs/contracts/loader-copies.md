@@ -9,7 +9,7 @@ xz-uboot makes. What all writers share is in [flash-writers.md](flash-writers.md
 
 The boot partition has four FCB blocks, which tell the boot ROM where the two copies are. Which copy
 the ROM starts is the loader's
-[architecture.md](../../../xz-uboot/docs/architecture.md#boot-order-and-fallback). A loader is never
+[architecture.md](../../../xz-uboot/docs/architecture.md#from-power-on-to-linux). A loader is never
 started by kexec or from the network: `xs load` and `xs package` take Linux alone.
 
 ## Implements

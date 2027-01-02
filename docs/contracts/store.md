@@ -55,7 +55,8 @@ journal that cannot be written does not hide what failed. A reader passes over a
 read.
 
 **A record names a path** by its place in the store or the build directory (`store:...`,
-`build:...`), and any other by its name alone, never by where those directories are.
+`build:...`), and any other by its name alone, never by where those directories are. An image's own
+manifest is the exception: packaging writes in it where its specification and its inputs were.
 
 **A file that something later depends on** is on the disk whole before its name is there: written
 beside it, made durable, renamed, and the directory made durable. Each save before a write to the
@@ -64,8 +65,8 @@ unit that is gone and a host that loses its power each leave a save that restore
 
 **Addresses** are replaced in what is printed and recorded: an Ethernet or IPv4 address in the
 results of `xs load --plan`, `xs kernel`, `xs flashroot` and `xs bootenv show`, in the message for a
-unit that does not answer, and in the reason an `xs load` failed. No entry has the address of a
-machine that fetched an image or asked for the server.
+unit that does not answer, in what SSH says of a command that failed, and in the reason an `xs load`
+failed. No entry has the address of a machine that fetched an image or asked for the server.
 
 **To move the store,** stop `xs serve` and every client, move the whole directory with its saves and
 journal, and name the new place in the setting. A client whose environment still names the old one

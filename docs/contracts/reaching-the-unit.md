@@ -56,8 +56,9 @@ Before it changes anything each delivery asks what it needs to know of the runni
 | `xs deck` | for the word `dev` there |
 | `xs bootenv write` | for the partition, writable, and `flash_erase` |
 
-A file goes only where `/tmp` is RAM with room. It is checked there by its SHA-256, or its MD5 where
-the system has no `sha256sum`, before anything uses it.
+`xs load`, `xs bootloader`, `xs bootenv write`, and `xs flashroot` for an install and an update look
+that `/tmp` is RAM with room first. Whatever puts a file there checks it by its SHA-256, or its MD5
+where the system has no `sha256sum`, before anything uses it.
 
 When a command runs out of time `xs` stops with `the controller did not answer within N s` and does
 not try again. What it started on the unit may still run there. What clears up after a write is
@@ -109,4 +110,5 @@ command that uses it.
 |---|---|
 | The unit found by mDNS in place of the router's DNS: every image announces its own `.local` name and its SSH service | `xs unit status` works on the utility, recovery and release images with a router that names no clients |
 | One fixed host key in the images, so that it can be checked | the images carry one |
+| `xs kernel`, `xs deck` and a restore of a saved `system` put their files in `/tmp` with no look at its room: one that does not fit fails as a command does | each looks, as the others do |
 | `xs` says "the controller" for the unit in what it prints, and in its source | it says the unit, as the [glossary](../../../docs/specs/glossary.md) does |

@@ -63,8 +63,8 @@ it are UBI's, and an attach alone would take one for ours.
 | 4 | read back; `config` and `data` hashed again, and refused unless they are as they were; detach |
 
 **The way back** takes only a save that is recorded: the file is the one its record names, and the
-partition is where it was saved from and, for a whole one, with as many bad blocks. It saves nothing
-of what it writes over.
+partition is where it was saved from and, for a whole one, with as many bad blocks. Nothing is saved
+of what it writes over, but by a snapshot's restore.
 
 - An install's save is the whole partition. It is erased and written from the host as a stream, as
   it does not fit the unit's RAM. Every page that is all 0xFF is left erased. Written, it would

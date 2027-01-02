@@ -22,6 +22,8 @@ from pathlib import Path
 import subprocess
 import time
 
+from zlktr_services.util.redact import redact
+
 NAME = 'xdj-xz'
 SSH_VARIABLE = 'XS_UNIT_SSH'
 OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'LogLevel=ERROR',
@@ -99,7 +101,7 @@ def run(command, data=None, timeout=30, check=True, named=False, fresh=False):
     except subprocess.TimeoutExpired as late:
         raise Unreachable(f'the controller did not answer within {timeout} s') from late
     if check and result.returncode:
-        raise Unreachable(f'on the controller, `{command}` failed: {result.stderr.decode(errors="replace").strip()}')
+        raise Unreachable(f'on the controller, `{command}` failed: {redact(result.stderr.decode(errors="replace").strip())}')
     return result.stdout
 
 

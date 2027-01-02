@@ -33,9 +33,9 @@ Both places are RAM, so the next start runs the image's own.
 
 ## Limits and budgets
 
-20 s for the program to be started again. One that the supervisor has given up
-([what the unit starts](../../../docs/specs/system/what-the-unit-starts.md), `given-up`) is not: a
-replacement start or a new start begins again.
+20 s for the program to be started again. One that the supervisor has given up is not, by
+spec:system/what-the-unit-starts#given-up "One that fails five times within 60 s is not started
+again": a replacement start or a new start begins again.
 
 ## How it is checked
 

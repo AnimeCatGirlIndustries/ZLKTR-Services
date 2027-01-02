@@ -11,7 +11,8 @@ umbrella worktree.
   saves first, what it refuses, and that it reads back.
 - What is run on the unit, and what is written as JSON or device-tree text, is made by
   `util/render.py`. No address of the unit, or of a machine that asks, is printed or recorded:
-  `util/redact.py`. A file is recorded by `util/store.py`'s `relative`, with no path of the host's.
+  `util/redact.py`. The journal names a file by `util/store.py`'s `relative`, with no path of the
+  host's.
 - What several commands need is in `src/zlktr_services/util/`.
 - A form or a record is changed outright, with its contract, and nothing is kept for an older
   checkout.

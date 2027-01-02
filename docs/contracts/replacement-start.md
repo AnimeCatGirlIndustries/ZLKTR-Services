@@ -40,7 +40,7 @@ refused for it.
 **The new kernel** gets the image's own command line and `zlktr.source=kexec`. Nothing of the
 running line goes over. Its tree has the unit's Ethernet address, from the running kernel's tree,
 else from the environment's `ethaddr`, as the loader reads it. The host's `fdtput` writes it there,
-and without that tool the image is refused.
+and where there is one to write and no such tool the image is refused.
 
 **Storage** is a mount with a device under it: a block or MTD device, or a UBI volume. Left mounted
 it would cross into the new kernel. The restart lets go what is under `/run/stick/` and, but on the
@@ -62,7 +62,8 @@ The last two have `handed_over`: the image may be running all the same where it 
 ended while it asked for the restart cannot know whether that was heard. It leaves the kernel
 loaded, and the next `xs load` says so. One that is killed leaves a `load` with no outcome. Any
 failure between the kernel being loaded and the restart being asked for unloads it. Where `kexec -l`
-itself runs out of time the kernel may be left loaded, and the next says so too.
+itself or the look after it runs out of time the kernel may be left loaded, and the next says so
+too.
 
 It writes no loader, no environment and no flash, and does not change which image is selected.
 

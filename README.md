@@ -8,7 +8,8 @@ command, `xs`:
 - it keeps a catalog of images, and gives the selected one to the loader over the network;
 - it starts an image on the running unit now, by kexec, with nothing written to its flash;
 - it writes the unit's flash (a copy of the loader, a kernel slot, the flash root, the environment),
-  saving what is there before it is replaced, and checking and reading back what it writes;
+  saving what is there before it is replaced, unless a save is what it puts back, and reading back
+  what it writes;
 - it lets one command at a time change the unit.
 
 **An image that is wrong can leave a unit that does not start.** Have the factory's flash saved, and
@@ -26,8 +27,8 @@ a way back checked, before anything is written. When a unit may be written is th
 
 ## Build and test
 
-It needs Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Packaging, `xs load` and some
-tests also call the device-tree tools (`dtc`, `fdtput`) and U-Boot's `mkimage` from your `PATH`.
+It needs Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Packaging and `xs load` also
+call the device-tree tool `fdtput` from your `PATH`, and some tests `dtc` and U-Boot's `mkimage`.
 
 ```sh
 uv sync --locked         # puts xs into .venv/bin/xs, in each checkout
