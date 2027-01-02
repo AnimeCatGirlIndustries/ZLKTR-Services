@@ -202,18 +202,36 @@ def test_a_system_volume_is_its_manifests_ubifs_image_and_fits_its_volume(tmp_pa
     with pytest.raises(Refused, match='not a system-volume'):
         flashroot.system_volume(volume(tmp_path / 'kind', kind='recovery'))
     entry = volume(tmp_path / 'swapped')
-    (entry / 'system.ubifs').write_bytes(ubifs(8192))
-    with pytest.raises(Refused, match='another image than its manifest names'):
-        flashroot.system_volume(entry)
+    for another in (ubifs(8192), ubifs()[:-1] + b'\x01'):           # of another length, and of the same
+        (entry / 'system.ubifs').write_bytes(another)
+        with pytest.raises(Refused, match='another image than its manifest names'):
+            flashroot.system_volume(entry)
 
 
 def test_the_plan_refuses_a_table_without_the_partition_or_elsewhere(controller, tmp_path):
     controller(table={k: v for k, v in TABLE.items() if k != 'ubi'})
     with pytest.raises(Refused, match='no partition named ubi'):
         flashroot.plan(volume(tmp_path / 'v'))
-    controller(table=TABLE | {'ubi': (5, START, TABLE['ubi'][2] - ERASE)})
-    with pytest.raises(Refused, match='the layout has'):
-        flashroot.plan(volume(tmp_path / 'w'))
+    for elsewhere in ((5, START, TABLE['ubi'][2] - ERASE), (5, START + ERASE, TABLE['ubi'][2])):
+        controller(table=TABLE | {'ubi': elsewhere})
+        with pytest.raises(Refused, match='the layout has'):
+            flashroot.plan(volume(tmp_path / 'w'))
+    controller()
+    with pytest.raises(Refused, match=f'in {ERASE}-byte blocks; the layout has .* in {2 * ERASE}'):
+        flashroot.plan(volume(tmp_path / 'x', layout=LAYOUT | {'erase_block_bytes': 2 * ERASE}))
+
+
+@pytest.mark.parametrize('start, answer, why', [
+    ('test -d /sys/class/ubi', b'no', 'the running kernel has no UBI'),
+    ('awk', b'ext4', '/tmp on the controller is not RAM'),
+    ('df -k', b'1027', '/tmp on the controller has 1027 kB free, 1028 kB are needed')])
+@pytest.mark.parametrize('write, options', [(flashroot.install, {}), (flashroot.update, {'layout': True})])
+def test_no_write_starts_without_ubi_or_room_for_the_image(controller, tmp_path, store, monkeypatch, write, options, start, answer, why):
+    made = controller(**options)
+    says(monkeypatch, made, start, lambda _: answer)
+    with pytest.raises(Refused, match=why):
+        write(volume(tmp_path / 'v'), say=lambda line: None)
+    assert no_write(made)
 
 
 @pytest.mark.parametrize('options, why', [
@@ -426,6 +444,18 @@ def writes(command):
     return command.startswith(WRITES) and not command.endswith(('--version', '--help 2>&1 || true')) and '--version' not in command
 
 
+def says(monkeypatch, made, start, answer):
+    """The stand-in answers the commands that start with `start` with `answer(its own answer)`."""
+    def run(command, *args, **options):
+        said = made.run(command, *args, **options)
+        return answer(said) if command.startswith(start) else said
+    monkeypatch.setattr(unit, 'run', run)
+
+
+def no_write(made):
+    return not any(writes(command) for command in made.commands)
+
+
 def cut(made, at, answers):
     """The controller's `run`, where command number `at` fails half done: a write to the flash leaves half of what it
     was to put there, and nothing answers afterwards unless `answers`."""
@@ -549,7 +579,7 @@ def gone_at(made, tool, command, *args, **options):
 def test_a_restore_waits_for_a_write_left_running_and_for_no_attached_partition(controller, tmp_path, store, monkeypatch, answer, why):
     made, saved = failed_update(controller, tmp_path, store, monkeypatch)
     before = list(made.contents)
-    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: b'ubi0' if command.startswith(answer) else made.run(command, *a, **o))
+    says(monkeypatch, made, answer, lambda _: b'ubi0')
     with pytest.raises(Refused, match=why):
         flashroot.restore(saved, say=lambda line: None)
     assert made.contents == before
@@ -563,10 +593,10 @@ def test_no_write_starts_beside_one_left_running_or_on_an_attached_partition(con
     work = {'install': lambda: flashroot.install(volume(tmp_path / 'v'), say=lambda line: None),
             'update': lambda: flashroot.update(volume(tmp_path / 'v'), say=lambda line: None),
             'snapshot restore': lambda: flashroot.restore(snapshot(tmp_path / 's', chip_with([1] * (TABLE['ubi'][2] // ERASE))), say=lambda line: None)}[write]
-    monkeypatch.setattr(unit, 'run', lambda command, *a, **o: said if command.startswith(answer) else made.run(command, *a, **o))
+    says(monkeypatch, made, answer, lambda _: said)
     with pytest.raises(Refused, match=why):
         work()
-    assert not any(writes(command) for command in made.commands)
+    assert no_write(made)
 
 
 def test_a_volume_restore_that_leaves_anything_after_the_save_is_refused(controller, tmp_path, store, monkeypatch):
@@ -798,6 +828,8 @@ def test_a_snapshot_restore_refuses_a_snapshot_not_as_recorded(controller, tmp_p
 
 @pytest.mark.parametrize('change, why', [
     (dict(image=ubifs()[:20]), 'too short an image to be UBIFS'),
+    (dict(image=b'\0' + ubifs()[1:]), 'not a UBIFS image'),
+    (dict(image=ubifs()[:20] + b'\0' + ubifs()[21:]), 'not a UBIFS image'),
     (dict(layout=LAYOUT | {'volumes': []}), 'volumes are not sized'),
     (dict(layout=LAYOUT | {'volumes': [LAYOUT['volumes'][0], {'name': 'config', 'bytes': None}, LAYOUT['volumes'][2]]}), 'volumes are not sized'),
     (dict(layout=LAYOUT | {'volumes': [{'name': 'system', 'bytes': 4095}, *LAYOUT['volumes'][1:]]}), 'does not fit the system volume'),
@@ -808,18 +840,6 @@ def test_a_system_volume_whose_image_or_layout_cannot_be_written_is_refused(tmp_
         flashroot.system_volume(volume(tmp_path / 'v', **change))
 
 
-def says(monkeypatch, made, start, answer):
-    """The stand-in answers the commands that start with `start` with `answer(its own answer)`."""
-    def run(command, *args, **options):
-        said = made.run(command, *args, **options)
-        return answer(said) if command.startswith(start) else said
-    monkeypatch.setattr(unit, 'run', run)
-
-
-def no_write(made):
-    return not any(writes(command) for command in made.commands)
-
-
 def test_install_writes_nothing_when_a_read_of_the_partition_is_short(controller, tmp_path, store, monkeypatch):
     made = controller()
     says(monkeypatch, made, '/usr/sbin/nanddump --bb=skipbad -q', lambda data: data[:-2048])
@@ -828,15 +848,18 @@ def test_install_writes_nothing_when_a_read_of_the_partition_is_short(controller
     assert no_write(made)
 
 
-def test_an_install_whose_volumes_come_back_by_another_name_or_smaller_is_refused(controller, tmp_path, store, monkeypatch):
+def test_an_install_whose_volumes_come_back_by_another_name_is_refused(controller, tmp_path, store, monkeypatch):
     made = controller()
     says(monkeypatch, made, 'cat /sys/class/ubi/ubi0_1/name', lambda _: b'other')
     with pytest.raises(Refused, match="the volumes read back as .*'other'.*xs flashroot restore"):
         flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
+
+
+def test_an_install_whose_volumes_come_back_smaller_is_refused(controller, tmp_path, store):
     made = controller()
     made.sizes[1] = CONFIG - 1
     with pytest.raises(Refused, match=f'the config volume is {CONFIG - 1} bytes, less than {CONFIG}.*xs flashroot restore'):
-        flashroot.install(volume(tmp_path / 'w'), say=lambda line: None)
+        flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
 
 
 @pytest.mark.parametrize('start, answer, why', [
@@ -860,7 +883,7 @@ def test_update_writes_nothing_when_two_reads_of_the_volume_differ(controller, t
     says(monkeypatch, made, 'cat /dev/ubi0_0', unsteady)
     with pytest.raises(Refused, match='two reads of /dev/ubi0_0 differ'):
         flashroot.update(volume(tmp_path / 'v'), say=lambda line: None)
-    assert no_write(made)
+    assert no_write(made) and not made.up
 
 
 # What the running kernel may say of the partition that no way back is written over: (the stand-in's options, the
@@ -875,11 +898,21 @@ ELSEWHERE = {
 
 
 @pytest.mark.parametrize('case', ELSEWHERE)
-def test_no_save_is_put_back_on_another_partition_than_it_came_from(controller, tmp_path, store, case):
+def test_no_save_is_put_back_without_recovery_and_the_writable_partition_it_came_from(controller, tmp_path, store, case):
     options, why, _ = ELSEWHERE[case]
     saved = saved_install(controller, tmp_path, bad=0)
     made = controller(**options)
     with pytest.raises(Refused, match=why):
+        flashroot.restore(saved, say=lambda line: None)
+    assert no_write(made)
+
+
+def test_no_save_is_put_back_in_blocks_of_another_size(controller, tmp_path, store):
+    saved = saved_install(controller, tmp_path, bad=0)
+    record = json.loads((saved / 'result.json').read_text())
+    (saved / 'result.json').write_text(json.dumps(record | {'erase': 2 * ERASE}))
+    made = controller()
+    with pytest.raises(Refused, match='not the writable partition'):
         flashroot.restore(saved, say=lambda line: None)
     assert no_write(made)
 
@@ -894,11 +927,11 @@ def test_no_snapshot_is_put_back_without_recovery_and_a_writable_partition(contr
 
 
 def test_a_run_that_kept_no_save_has_none_to_put_back(controller, tmp_path, store):
-    saved = saved_install(controller, tmp_path)
-    (saved / 'before.bin').unlink()
-    made = controller(bad=1)
+    made = controller(unsteady=True)                     # refused at the save
+    with pytest.raises(Refused, match='differ'):
+        flashroot.install(volume(tmp_path / 'v'), say=lambda line: None)
     with pytest.raises(Refused, match='holds no save'):
-        flashroot.restore(saved, say=lambda line: None)
+        flashroot.restore(next((store / 'flashroot').iterdir()), say=lambda line: None)
     assert no_write(made)
 
 
@@ -909,13 +942,16 @@ def test_a_restore_whose_raw_read_is_not_whole_pages_is_refused(controller, tmp_
         flashroot.restore(saved, say=lambda line: None)
 
 
-def test_a_snapshot_restore_needs_the_kernels_count_of_bad_blocks_and_the_whole_span(controller, tmp_path, store, monkeypatch):
+def test_a_snapshot_restore_needs_the_kernels_count_of_bad_blocks(controller, tmp_path, store, monkeypatch):
     source = snapshot(tmp_path / 's', chip_with([5] * (TABLE['ubi'][2] // ERASE)))
     made = controller(bad=1)
     says(monkeypatch, made, '/usr/sbin/mtdinfo -M', lambda text: text.replace(b'BAD', b'   '))
     with pytest.raises(Refused, match='mtdinfo marks 0 bad blocks in /dev/mtd5; the kernel counts 1'):
         flashroot.restore(source, say=lambda line: None)
     assert no_write(made)
+
+
+def test_a_snapshot_that_ends_before_the_partition_does_is_refused(controller, tmp_path, store):
     made = controller()
     with pytest.raises(Refused, match='ends before ubi does'):
         flashroot.restore(snapshot(tmp_path / 'short', chip_with([5] * (TABLE['ubi'][2] // ERASE))[:END - ERASE]), say=lambda line: None)

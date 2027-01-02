@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """The environment partition: the block's form, and the steps of writing a saved block back."""
 import hashlib
+import struct
+import zlib
 
 from conftest import mtd_answer
 import pytest
@@ -22,12 +24,27 @@ def test_a_block_round_trips_and_is_checked():
     assert len(block) == bootenv.SIZE and bootenv.decode(block) == FACTORY and list(bootenv.decode(block)) == list(FACTORY)
     with pytest.raises(ValueError, match='checksum'):
         bootenv.decode(block[:100] + b'X' + block[101:])
-    with pytest.raises(ValueError):
-        bootenv.decode(block[:-1])
-    with pytest.raises(ValueError):
-        bootenv.encode({'bad name': 'x'})
+    with pytest.raises(ValueError, match='exactly 128 KiB'):
+        bootenv.decode(summed(block[4:-1]))
+    for entry in ({'bad name': 'x'}, {'name': 'two\nlines'}):
+        with pytest.raises(ValueError, match='not an environment entry'):
+            bootenv.encode(entry)
     with pytest.raises(ValueError, match='does not fit'):
         bootenv.encode({'big': 'x' * bootenv.SIZE})
+
+
+def summed(data):
+    return struct.pack('<I', zlib.crc32(data)) + data
+
+
+@pytest.mark.parametrize('data, why', [
+    (b'a=1\0'.ljust(bootenv.SIZE - 4, b'x'), 'has no end'),
+    (b'word\0\0', 'not an environment entry'),
+    (b'bad name=1\0\0', 'not an environment entry'),
+    (b'a=1\0a=2\0\0', 'not an environment entry')])
+def test_a_block_with_a_right_checksum_and_no_environment_in_it_is_refused(data, why):
+    with pytest.raises(ValueError, match=why):
+        bootenv.decode(summed(data.ljust(bootenv.SIZE - 4, b'\0')))
 
 
 class Controller:
@@ -189,6 +206,30 @@ def test_a_partition_with_a_bad_block_or_no_nand_is_refused(monkeypatch):
     monkeypatch.setattr(unit, 'run', lambda command, **options: mtd_answer({'env': (2, 0x400000, 0x100000)}, bad='1'))
     with pytest.raises(Refused, match='bad block'):
         bootenv.device()
+
+
+def test_a_partition_in_blocks_of_another_size_is_refused(monkeypatch):
+    monkeypatch.setattr(unit, 'run', lambda command, **options: mtd_answer({'env': (2, 0x400000, 0x100000)}, erase=0x40000))
+    with pytest.raises(Refused, match=f'erase block is {2 * bootenv.SIZE} bytes'):
+        bootenv.device()
+
+
+@pytest.mark.parametrize('start, answer, why', [
+    ('nanddump', lambda block: block[:-1], f'read {bootenv.SIZE - 1} bytes of the environment'),
+    ('awk', lambda _: b'ext4', '/tmp on the controller is not RAM'),
+    ('df -k', lambda _: b'511', '/tmp on the controller has 511 kB free, 512 kB are needed'),
+    ('sha256sum /tmp/', lambda _: b'', 'neither sha256sum nor md5sum'),
+    ('sha256sum /tmp/', lambda _: b'0' * 64 + b'  x', 'env.bin arrived on the controller with other bytes')])
+def test_nothing_is_erased_before_the_block_there_is_read_and_the_new_one_is_whole_in_ram(controller, store, monkeypatch, start, answer, why):
+    made = controller(EARLIER)
+
+    def run(command, *args, **options):
+        said = made.run(command, *args, **options)
+        return answer(said) if command.startswith(start) else said
+    monkeypatch.setattr(unit, 'run', run)
+    with pytest.raises((Refused, unit.Unreachable), match=why):
+        bootenv.write(bootenv.encode(FACTORY), say=lambda line: None)
+    assert '/usr/bin/flash_erase' not in made.commands and bootenv.decode(bytes(made.flash)) == EARLIER
 
 
 def test_the_factory_system_writes_with_its_own_tools(controller, store):
