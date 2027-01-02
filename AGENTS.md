@@ -1,39 +1,46 @@
-# Services development
+# Services
 
-Read [README.md](README.md) and the affected contract. Work on a branch in an isolated
-checkout. For changes across components use one umbrella worktree with its own clones.
-State required access up front. Complete, test, commit and push authorized work, reporting
-the tested revision and gaps. If blocked, give the exact command or decision needed and
-continue independent work.
+Read the [contract](docs/README.md#contracts) of what you change. Work on a component branch, in an
+umbrella worktree.
 
-## Design and verification
+## The code
 
-- Start with a failing example in `tests/unit/`. Run the affected pytest node or file
-  first. Use compact synthetic data. Exercise full geometry for layout or writer
-  changes and the affected emulator path for delivery changes. See the README for commands.
-- Keep shared Services utilities in `src/zlktr_services/util`. Producers define image
-  content. Services checks formats, hashes, loader constraints and write preconditions.
-  Preserve each writer's backup, refusal and read-back behavior.
-- Update the owning spec with code. Describe behavior and limitations directly.
-  Remove replaced paths and dead tests while preserving coverage of failure cases.
-  Keep captures, logs, device identifiers and private paths outside the repository.
+- Other components decide what an image holds. Services checks forms, hashes, what the loader states
+  and what must be true before a write, and imports no other component.
+- Keep what each writer of the flash does: it saves first, refuses what it does not know, and reads
+  back.
+- What is run on the unit, and what is written as JSON or device-tree text, is made by
+  `util/render.py`. What is printed or recorded has no address: `util/redact.py`.
+- What several commands need is in `src/zlktr_services/util/`.
+- A form or a record is changed outright, with its contract, and nothing is kept for an older
+  checkout.
+- Never committed: images, the store (`store/`), anything made from the unit's own software or
+  settings (`build/`, `unit/`), and any address or serial number of a unit or a network.
 
-## The store, the controller and live installations
+## The store and the unit
 
-Every live checkout on the host uses the one store the machine names (`zlktr.store`;
-[where it is set](docs/architecture.md#the-store-and-the-journal)). Set
-`ZLKTR_HOLDER` to a short session name, which the journal and a refused command show.
+Every checkout on a host uses the one [store](docs/contracts/store.md). Set `ZLKTR_HOLDER` to a
+short name for your session: the journal and a command that is refused show it.
 
-- Reading the controller asks for nothing: what takes nothing from a running program and
-  clears nothing. Hardware work, deployment, restarts and each NAND write require
-  explicit direction.
-- [One command at a time changes the controller](docs/architecture.md#one-command-at-a-time-changes-the-controller).
-  Another is refused with exit 75: nothing was run or changed, so it is not a failure.
-  Run it again once the named command has ended. That lock lasts for one command, and `xs unit ssh`
-  has none: agree by message on a sitting of several commands or on a change made over ssh.
-- Emulated machines and builds start at once. Use `zlktr-emu` for launches.
+- Reading the unit asks for nothing: what takes nothing from a running program and clears nothing.
+  Work on the hardware, a restart, a deployment and each write to the flash need explicit direction.
+  A free unit is not one.
+- [One command at a time](docs/contracts/one-change-at-a-time.md) changes the unit. Another ends
+  with status 75: nothing was run, so it is no failure. Run it again when the named one has ended.
+  The lock lasts for one command and `xs unit ssh` has none: agree by message on a sitting of
+  several, or on a change made over SSH.
+- Emulated machines and builds start at once, by `zlktr-emu`.
 
-The editable install reloads `xs serve` on source changes. Loader suites hash
-`src/` and `tests/emulator/` at startup. Fast-forward a live checkout only after
-checking for active campaigns. Run the U-Boot loader suite against delivery changes
-before the next loader installation.
+## Check and land
+
+- Start with a failing test in `tests/unit/`, run the one file first, make it pass and simplify.
+  Keep the cover of what fails.
+- After a change to a layout or a writer run all at [the board's sizes](docs/development.md#tests),
+  and after one to what is done on the unit the emulator's run for it. Run the loader's suite before
+  the next loader is written to a unit.
+- `uv run ruff check`.
+- A running `xs serve` and the loader's suites read this source. Look at what runs before a
+  [live checkout](docs/development.md#the-running-server) is brought forward.
+- Push the branch, have a fresh reviewer read the commits, answer each finding, and land with the
+  umbrella's `tools/land zlktr-services COMMIT --review NAME`. Delete the branch here and on origin
+  once it is on main.

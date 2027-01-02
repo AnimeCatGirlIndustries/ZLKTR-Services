@@ -1,398 +1,66 @@
 # Architecture
 
-How `xs` is put together, and how its main mechanisms work. The detailed contracts are in
-[packaging.md](packaging.md) (packages, kexec, the NAND writers), [boot-settings.md](boot-settings.md)
-(what boots, the environment partition) and [network.md](network.md) (how the controller is found).
-This document links to them rather than repeating them.
+`xs` stands between a build and the unit that runs it. The other components hand over built files
+with manifests. Services never imports their code, and its contracts never say how a file was built.
 
-## Where it sits
-
-The other projects build things and hand them over as files with manifests. This project never imports
-their code.
-
-| From | What | Where it is read from |
+| From | What | Read from |
 |---|---|---|
-| The kernel project (ZLKTR-Linux) | The kernel, its device trees and `System.map` | The kernel store, named in a package spec by path and SHA-256 |
-| The runtime project (ZLKTR-XZ) | Root filesystems, the system volume for the flash root, the deck program | The root store; the deck program as a file |
-| The boot loader project (ZLKTR-UBoot) | A loader build (its contract and tools), and NAND packages for a loader copy or a kernel slot | The loader store, the build store's `loader/<build id>/`; packages as directories |
-| The emulation project (ZLKTR-Emulation) | The emulated controller | Started by this project's kexec regression, and by the boot loader project's suites, which run this project's loader and slot code |
+| xz-linux | kernels, their trees and `System.map` | the build directory's `kernel/`, named in a package's specification by path and SHA-256 |
+| zlktr-xz | roots, the system volume of the flash root, the deck program | the build directory's `root/`; the program as a file |
+| xz-uboot | a loader build, with its contract and tools; packages for a loader copy or a kernel slot | the build directory's `loader/`; packages as directories |
+| xz-emu | the emulated unit | started by this component's own runs and by the loader's suites, which run this component's writers |
 
-From there to the controller is this project's work. There are three ways an image reaches it:
+## Three ways to the unit
 
-1. **Network boot.** `xs package` makes a FIT, `xs image add` puts it in the catalog, `xs select` chooses
-   it, and `xs serve` gives it to the boot loader by TFTP at the controller's next power-on.
-2. **Kexec.** `xs load` puts the image in the running controller's memory and starts it now. Nothing is
-   written to flash; a power cycle returns the controller to its boot settings.
-3. **NAND.** From a recovery image, `xs bootloader`, `xs kernel` and `xs flashroot` write a loader copy, a
-   kernel slot or the flash root, and `xs bootenv write` writes the environment partition.
+| Way | By | What it writes |
+|---|---|---|
+| A [network start](contracts/network-start.md) | `xs package` makes the image, `xs image add` and `xs select` choose it, `xs serve` gives it to the loader at the next start from power | nothing |
+| A [replacement start](contracts/replacement-start.md) | `xs load` puts it in the running unit's memory and starts it now | nothing |
+| The [flash](contracts/flash-writers.md) | from the recovery image, `xs bootloader`, `xs kernel`, `xs flashroot` and `xs bootenv write` | the unit's flash |
 
-## The command
+What the unit starts, and when, is [defined](../../docs/specs/system/what-the-unit-starts.md) once
+for the project.
 
-Everything is one command, `xs` (`src/zlktr_services/cli.py`). `uv sync` installs it as `.venv/bin/xs`;
-other programs call that path directly. `uv run xs COMMAND --help` lists each command's options.
+## The commands
 
-| Command | What it does |
+`uv sync` installs `xs` as `.venv/bin/xs`, and other programs call that path. `xs COMMAND --help`
+has each command's options.
+
+| Command | Does | Contract |
+|---|---|---|
+| `xs package` | makes an image from a specification, for one loader build | [image-package.md](contracts/image-package.md) |
+| `xs image add`, `check`, `rename`, `remove`, `inspect`; `xs list`; `xs select`; `xs export-tftp` | the images, and the one the unit starts from the network | [catalog.md](contracts/catalog.md) |
+| `xs serve` | the server; `--check` and `--watch` say what the running one does | [network-start.md](contracts/network-start.md) |
+| `xs load` | an image started now; `--plan` only checks | [replacement-start.md](contracts/replacement-start.md) |
+| `xs deck` | a build of the deck program run now | [deck-program.md](contracts/deck-program.md) |
+| `xs unit status`, `xs unit ssh` | what the unit runs; a shell or one command on it | [reaching-the-unit.md](contracts/reaching-the-unit.md) |
+| `xs bootloader` | one copy of the loader | [loader-copies.md](contracts/loader-copies.md) |
+| `xs kernel` | one kernel slot | [kernel-slots.md](contracts/kernel-slots.md) |
+| `xs flashroot` | the flash root | [flash-root.md](contracts/flash-root.md) |
+| `xs bootenv` | the environment partition | [environment.md](contracts/environment.md) |
+
+| Exit status | Means |
+|---:|---|
+| 0 | done |
+| 1 | refused, printed as `REFUSED: why`: something `xs` does not do, or stopped. A writer that stopped on the way says so, and what puts it right |
+| 2 | called wrongly, or a failure it did not expect |
+| 3 | the unit did not answer, or a command on it failed |
+| 75 | not started: [another command is changing the unit](contracts/one-change-at-a-time.md) |
+
+`xs serve` has one more, 70, when its answer to loaders ended. A command that a signal ended has the
+shell's status for it.
+
+## Where things are
+
+Under `src/zlktr_services/`:
+
+| Path | Has |
 |---|---|
-| `xs package SPEC --loader BUILD --out DIR` | Packages a kernel, its device tree and (when it has one) its initramfs into a FIT for one loader build |
-| `xs image add/check/rename/remove/inspect` | The catalog's images; `inspect` checks a FIT or package without adding it |
-| `xs list`, `xs select NAME`, `xs select --clear` | Which image the controller boots at its next power-on |
-| `xs serve`, `xs export-tftp DIR` | The TFTP server (`--check`, `--watch`: [what the running one does](#asking-the-running-server)); the same files written to a directory, for the emulator |
-| `xs load NAME --plan`, `xs load NAME` | A read-only check of the running controller; a kexec load |
-| `xs deck FILE`, `xs deck --back` | A development build of the deck program, run now without a kexec |
-| `xs unit status`, `xs unit ssh` | What the controller runs and whose load it was; a shell on it |
-| `xs bootloader capture/plan/install/restore/arm/restart` | One loader copy in the boot partition |
-| `xs kernel plan/install/restore a\|b PACKAGE` | One kernel slot |
-| `xs flashroot plan/install/update VOLUME`, `xs flashroot restore SAVED` | The root filesystem on the controller's own flash |
-| `xs bootenv show`, `xs bootenv write --file BLOCK` | The environment partition, which holds the unit's identity |
+| `cli.py` | the commands, their arguments and how each ends. What they do is elsewhere |
+| `catalog.py`, `holding.py`, `unit.py` | the catalog, the lock, the connection to the unit |
+| `image/` | images on the host, with no unit: packaging, admission, the command line, the loader build's contract, the loader package's reader |
+| `delivery/` | everything done on the unit, and `tftp/` and `bootserver/` for the loader |
+| `util/` | what all of it shares: the store, the journal, keeping a file, hashes, refusals, taking addresses out, and the one writer of JSON, shell and device-tree text |
 
-Every command ends with one of these exit statuses: 0 done; 1 refused (something `xs` does not do, or
-stopped before doing, printed as `REFUSED: why`); 2 failed; 3 the controller did not answer; 75 not
-started: another command is changing the controller ([one at a time](#one-command-at-a-time-changes-the-controller)).
-
-### The store and the journal
-
-The store is this computer's state, one a machine, so every `xs` on it uses the same one. The build store
-is where the projects publish what they build. Records written by a run name a path inside either by its place there (`store:...`,
-`build:...`), never by where the directory is. It holds the catalog (`catalog.json` and `images/NAME/boot.img`), the
-lock of the command that is changing the controller (`leases/unit.lock`), the journal, and what each NAND write saves (`bootenv/`, `bootloader/`, `slots/`,
-`flashroot/`). It is never committed.
-
-Where it is set (`src/zlktr_services/util/store.py`). Services has no default: a store inside a
-checkout is another one for each worktree, so the store is outside every checkout
-and absolute. A machine names it once, with the build store, in git's configuration
-(`zlktr.store`, `zlktr.build`), and `xs` reads it there itself: in the umbrella that holds
-this checkout as a submodule (a linked worktree of the submodule reads the same umbrella), else
-in the checkout. So a shell needs only `xs`, from the environment's own activation or by its
-path; no shell profile or source step names a store. `XS_STORE` and `ZLKTR_BUILD_DIR` in the
-environment override the setting for that command, and a job with no settings (CI) sets them.
-Without both in the environment `xs` needs a git that will read the checkout. Refused: a directory named
-by neither, a name that is not absolute, and a store that is not an existing directory. A build
-store that is not one is refused by the verb that uses it. `xs` makes neither: on a new host make the store first, and the umbrella's
-`tools/prepare-machine` makes the build store. The umbrella's
-[stores.md](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/stores.md)
-says where a machine sets them.
-
-To relocate the store, stop all clients and `xs serve`, and move the whole directory
-including saves and journal. Name the new place
-in the machine's setting (`zlktr.store`) before restarting; a client whose environment still
-names the old one is refused. Verify the catalog.
-Keep published builds separate from these records.
-
-The journal, `journal.jsonl` in the store, gets one line of JSON for each thing `xs` did or refused: when,
-who, what, and the details (`src/zlktr_services/util/journal.py`). Lines from commands running at once do
-not mix, because each is one write. Who is the session: its name in
-`ZLKTR_HOLDER`, or `an unnamed session in WORKTREE`, the umbrella worktree it was started in. It is never the
-user's login name, which every session shares.
-No journal entry records the TFTP client's address. The results of `xs load --plan`, `xs kernel`,
-`xs flashroot` and `xs bootenv show`, and the message for an unreachable controller, pass through a redactor
-that replaces IP and Ethernet addresses (`src/zlktr_services/util/redact.py`). The store is private all the same:
-a saved environment block holds the unit's identity (its Ethernet address and serial number), and a NAND
-capture holds the controller's own software.
-
-### Reaching the controller
-
-`src/zlktr_services/unit.py`. The controller takes its address by DHCP, and the router gives that address
-the name `xdj-xz`. `xs` asks the router itself for that name (this computer's default gateway, with `dig`),
-so no address is written anywhere. One run of `xs` makes one SSH connection and sends every command
-through it. `XS_UNIT_SSH` can replace the whole SSH command line, for a controller reached another way.
-If the controller does not answer, a command exits with status 3.
-
-`src/zlktr_services/delivery/remote.py` holds what every delivery asks first: what the controller is (an
-XDJ-XZ, real or emulated), the words of its running kernel's command line, and whether its `/tmp` is RAM
-with room enough. It also puts files in the controller's RAM and checks each one arrived whole, by
-`sha256sum` (or `md5sum` where that is all the system has), before anything uses it.
-
-#### Time limits
-
-What `xs` allows the controller over SSH. Every limit is on this computer's clock and is sized for the
-controller itself. An emulated machine keeps its own clock and can run at a fraction of the host's pace, so on
-one a limit can run out while nothing is wrong; the programs in `tests/emulator` therefore give an emulated
-one longer, as the text under the table says (the umbrella's `docs/development/emulator.md`, "What it does not hold").
-
-| What | Limit | Where |
-|---|---|---|
-| Making a connection | 8 s | `unit.py`, `OPTIONS` |
-| `xs`'s own shared connection with no answer | about 8 s: three checks 2 s apart, given up at the next | `unit.py`, `SHARED` |
-| Putting a file in RAM | 60 s, and a second for each 100,000 bytes | `remote.py`, `stage` |
-| The deck program started again | 20 s, looked at each second | `program.py`, `START_SECONDS` |
-| The controller back after a kexec load | 180 s, tried every 3 s, each try 10 s; on an emulated one 900 s, each try 100 s | `kexec.py`, `START_SECONDS`; `tests/emulator/load.py` |
-| Reading the device tree; loading the kernel for kexec | 60 s | `device.py`, `kexec.py` |
-| A dump of a loader or kernel partition | 120 s raw, 180 s corrected | `nand_io.py` |
-| The writer, for one erase block; waiting for one left running | 120 s; 120 s and 30 more | `nand_io.py`, `WRITER_SECONDS` |
-| The boot environment: read; erase; write | 120 s; 60 s; 60 s | `bootenv.py` |
-| The flash root: dump, erase, format or write the partition | 1,800 s | `flashroot.py` |
-| The flash root: a volume written; read or hashed whole | 600 s; 900 s | `flashroot.py`, `VOLUME_READ_SECONDS` |
-| The flash root: attach; make a volume; detach at the end | 300 s; 60 s; 120 s | `flashroot.py` |
-| Every other command but `xs unit`'s own, which has none; the detach after a failure among them | 30 s | `unit.run` |
-
-`XS_UNIT_SSH` replaces the whole SSH command line, so the first two apply under it only if it names them. The
-programs in `tests/emulator` do not use it: through `machine.controller` a connection has 60 s and every command
-ten times its limit here, at most an hour (`tests/emulator/machine.py`); they use no shared connection. The
-program's 20 s is not scaled, and none of them starts the deck program.
-
-When a command runs out, `xs` stops with "the controller did not answer within N s" and does not try it again; what it
-started on the controller may still be running there. What clears up after a write is tried and its own failure
-passed over, so the message is why the write failed. The exit status is 3, but 1 from `bootenv write`, `flashroot install`, `flashroot
-update` and the restore of a whole-NAND snapshot, which name the command that puts their save back. A connection that is
-lost says "on the controller, ... failed". The kexec wait and the program's start have their own messages (exit 3 and exit 1). One is
-passed over: a load whose reading of the boot environment runs out goes on without the Ethernet address.
-
-What has been seen: one kexec load ran out its 180 s (2026-11-18, the store's journal). The journal cannot show the
-rest, since most commands write no failure to it. No log the loader's cases kept from 2026-12-21 to
-2026-12-27 has one; the longest connection and login they measured on an emulated machine was 6.0 s.
-Reads can take far longer: on 2026-12-25, on the host's clock at a load of 7.5 to 8.2, a loader case's reads over
-SSH took 2 to 55 s each against under 3 s in a passing run, with the machine itself keeping time. The disk was
-suspected and not shown.
-
-`xs` cannot count these on the machine's clock: it reaches a machine only by SSH, as it does the unit, and the
-machine's clock is read over the emulator's monitor. A runner that has the monitor can bound the whole of `xs` on it.
-
-## One command at a time changes the controller
-
-`src/zlktr_services/holding.py`. The commands that change or run something on the controller hold it for as long
-as they run: `xs load`, `xs deck`, `xs bootloader install/restore/arm/restart`, `xs kernel install/restore`,
-`xs flashroot install/update/restore` and `xs bootenv write`. While one does, another is refused before it asks the
-controller anything: exit status 75 and one line that names the session, the component it was started in, what the
-command does, since when, and its process. Nothing waits, and nothing was changed.
-
-- The hold is the operating system's lock (`flock`) on `leases/unit.lock` in the store. It ends with the command,
-  however that ends, so nothing ever has to judge whether it is stale. Do not remove the file by hand.
-- What a command started on the controller can outlast it, when `xs` is killed or its connection ends. The loader
-  and slot writers look for their own block writer before they write, and the flash-root writer for the mtd-utils it
-  uses; nothing else looks. After a write that was cut off, see that none of `mtd-block-write`, `flash_erase`,
-  `nandwrite`, `ubiformat`, `ubiattach` and `ubiupdatevol` runs there before any other change.
-- Reading the controller asks for nothing: the read-only `plan` of each writer, `xs bootloader capture`,
-  `xs load --plan`, `xs unit status`, `xs unit ssh` and `xs bootenv show` run beside a change.
-- `xs unit ssh` holds nothing, whatever is done in it.
-- It lasts for one command. Sessions that share a sitting of several commands agree on it between themselves.
-- Starting an emulated machine or a build is not `xs`'s to allow: the emulator's launcher and the kernel's tool
-  start at once.
-
-It keeps the sessions of this computer apart and is not a security boundary.
-
-## Packaging
-
-`src/zlktr_services/image/package.py`; the contract is [packaging.md](packaging.md#payloads).
-
-`xs package SPEC --loader BUILD --out DIR` turns built files into the one file the boot loader starts, a
-FIT.
-
-**The spec** is a small TOML file: a profile, a target (hardware or emulator), the kernel release, a
-provenance note, and the inputs, each by path and SHA-256. The inputs are the kernel (an ARM zImage), its
-device tree, its `System.map`, and an initramfs when the image starts from one. An input whose bytes differ
-from its SHA-256 is refused.
-
-**The command line** has one home: the input tree's `/chosen/bootargs`. `xs` judges no image by it: it
-refuses a line only when it is not literal words or already carries the identity or source `xs` adds
-(`src/zlktr_services/image/words.py`), and reads `emu` from it. The spec's profile is a
-label it records. A FIT holds an initramfs when the spec gives one; a release that boots from flash has none,
-for a loader whose contract boots that.
-
-**The loader build** is named by its directory, usually a published build in the loader store. Its
-`contract.json` (`src/zlktr_services/image/loader.py`), checked against the build's manifest, says
-everything the loader decides: where the FIT is loaded, where each part goes and how large it may be,
-the room for the unpacked kernel, the FIT configuration it starts, and whether it boots a FIT without an
-initramfs. The build's own `mkimage` and `dtc` make the FIT, each checked against the manifest.
-
-**The FIT** is made twice and compared byte for byte, so packaging is reproducible. The image's identity is
-12 hex digits of a SHA-256 over the profile, target, release, command line and input hashes. Packaging
-adds it to the command line in a copy of the device tree as `zlktr.image=`. The finished FIT is checked
-again by the same admission code that checks any image (`src/zlktr_services/image/payload.py`): the
-SHA-256 of each part, the zImage, the device tree, the command line. The manifest beside it records the
-inputs, the tools' hashes, the loader build and its contract's hash.
-
-## The catalog and selection
-
-`src/zlktr_services/catalog.py`.
-
-The catalog is `catalog.json` in the store: for each image its length, SHA-256, what inspection found it
-to be (target, profile, image identity), the SHA-256 of its package's manifest, when it was added, by whom,
-where it came from and the checks it is recorded to have passed; and which image is selected for the one
-name the boot loader asks for, `xdj/boot.itb`.
-
-- `xs image add NAME FILE|DIR` takes a boot file, a package directory or its manifest, and only what the
-  admission code passes, whichever form it is given. The bytes inspected are the bytes stored, read-only, in
-  `images/NAME/boot.img`; a package's manifest is kept beside them. No recorded check is asked for.
-- `xs select NAME` refuses an image whose file is not the one that was added. `xs select --clear` serves
-  nothing, so the loader's fetch fails and it boots from its NAND slots.
-- Whatever takes an image out again (`xs select`, the TFTP server, `xs export-tftp`, `xs load NAME`) is
-  given its bytes by the catalog in one read, checked against the entry and inspected again, and uses
-  those bytes.
-- A change holds the catalog's lock alone and a read of an image shares it; an image's directory is made
-  whole and renamed into place before the catalog names it, and the catalog is written by rename. Two
-  commands at once lose nothing, and a reader has the catalog and the file of one moment. `xs select` does
-  not hold the controller.
-
-The details: [what the catalog admits and gives out](packaging.md#what-the-catalog-admits-and-gives-out).
-
-## The TFTP server and its journal
-
-`src/zlktr_services/delivery/tftp/server.py`.
-
-`xs serve` answers read requests on UDP port 69. It serves exactly one name, `xdj/boot.itb`, and gives the
-image currently selected for it, reading the catalog at every request, so a new selection takes effect
-with no restart. Anything else gets a TFTP error. The protocol is RFC 1350 read requests in octet mode,
-with the options a client asks for answered by an OACK: the block size (RFC 2348; the loader asks for 1468,
-one Ethernet frame), the window size (RFC 7440: that many blocks before an acknowledgement, a gap answered by
-sending again from the block after the last acknowledged) and the transfer size (RFC 2349). A client that asks for
-none gets 512-byte blocks, one at a time. Each transfer runs in its own thread on its own port, and a window is
-sent again after a second with no progress, up to eight times in a row.
-At every request the catalog reads the selected file once, checks it against its entry and inspects it;
-the server sends those bytes from memory, so nothing done to the store while a transfer runs changes what it
-sends. A file that is not the one that was added, or does not pass inspection, and a store that is damaged or
-cannot be read, is answered with a TFTP access violation, which the boot loader does not retry: it goes on to its NAND slots.
-
-Every transfer is written to the journal as a `tftp transfer` entry: the name, whether it passed, the
-bytes and their SHA-256, the blocks and how many were sent again, or why it was refused. The client's address is never written. When this
-checkout's code changes, the server restarts itself as the same process once the files have stayed the same for 5 s,
-nothing is being sent and only if the new code imports and takes the server's arguments; that keeps macOS's local network permission
-([network.md](network.md#macos-local-network-permission)). So the checkout it runs from can be fast-forwarded and
-synced under it, and it then runs the new code; nobody has to stop or start it. It ends only if the new code
-imports and then refuses to serve; its last line says why.
-
-### Asking the running server
-
-`src/zlktr_services/delivery/tftp/ask.py`. `xs serve --check` starts nothing and prints two lines: whether the
-controller would get the selected image now, and the last fetch of the boot name in the journal (the journal never says whose: a
-fetch made by hand counts too).
-
-    up: xdj/boot.itb is NAME (SHA-256's first 12)
-    last fetched: NAME, whole, 2027-01-01T11:37:53-0500
-
-It asks the server itself: the loader's read request for the boot name with the option `zlktr.check`. The server
-finds the image as it would for the loader and answers with its SHA-256, which is compared with the selection in this
-store. No bytes are sent, and nothing is recorded, since it is no fetch.
-
-| First line | Exit |
-|---|---|
-| `up:` with the selected image, or with nothing when nothing is selected | 0 |
-| `FAULT: nothing answers`, after two questions of 3 s each (a server that starts again with new code is away for less) | 1 |
-| `FAULT: the server refuses` the image selected in its store: its file is not the one that was added, or does not pass inspection, or that store is damaged or cannot be read | 1 |
-| `FAULT: the server gives` another image, or none: it serves another store | 1 |
-| `FAULT: what answers ... does not answer a check`: another program, an older server, or one that failed at it | 1 |
-| `FAULT: this cannot be looked at`, with the reason: no store, a catalog that cannot be read, an address that cannot be reached | 1 |
-
-A last fetch that was `NOT WHOLE` is said with its reason and does not change the exit status: it is the past. `xs serve --watch`
-looks every 10 s until it is interrupted, through any fault, and prints a line, with the time, only when it is not what it was. `xs select` prints
-the first line after each selection; the selection stands and the exit status is 0 whatever it says; with no server
-that line takes 6 s. Not looked at: the answer to a loader's DHCP broadcast, which the server itself ends with
-([network.md](network.md#the-boot-servers-answer)).
-
-`xs export-tftp DIR` writes the selected image under the same name, with a manifest, for an emulated
-controller's TFTP.
-
-## Kexec loads
-
-`src/zlktr_services/delivery/kexec.py`; the steps are in [packaging.md](packaging.md).
-
-`xs load NAME` starts an image on the running controller now. `xs load NAME --plan` makes the same checks
-and changes nothing.
-
-1. The image is admitted (the same FIT checks as packaging). Its target must be the running controller's
-   (hardware or emulator), the running kernel must have kexec with nothing loaded, and `/tmp` must be RAM
-   with room for the image.
-2. The first program must be the supervisor, and no storage (a mount with a device under it) may be mounted that
-   its restart does not let go: it unmounts the sticks under `/run/stick/` and, but on the recovery image, `config`
-   and `data` at `/var/lib/`. Read-only UBI volumes may stay. This is looked at again just before the hand-over.
-3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
-   each checked by hash, and `kexec -l` loads them. The tree carries the unit's Ethernet address in
-   `local-mac-address` at the node its `ethernet0` alias names, as the loader writes it at every start.
-4. The new kernel's command line is the image's own plus `zlktr.source=kexec`. Nothing of the running
-   command line carries over.
-5. `xs` asks the supervisor to restart (SIGTERM to PID 1): it stops the program and every service, syncs,
-   unmounts that storage, and restarts into the loaded kernel by kexec. `xs` then waits up to 180 seconds
-   for the controller to answer by name with a new boot id, the image's identity and the kexec source word.
-
-A load says first what the controller runs and, where that was a kexec, which session loaded it and when;
-`xs unit status` says the same. It is what the journal has, for information: nothing is refused on that
-account, and a journal that cannot be read only leaves it out.
-
-The journal has `load` at the hand-over and then one outcome: `loaded`, `load FAILED` with the reason (the
-hand-over did not go through, or no answer came), or `load ended early` when a hang-up, an interrupt or a
-termination ended the command, or it lost its reader. Either has `handed_over`: the image may be running all the
-same when it is true. A command ended while it asked for the restart cannot know whether that was heard, and
-leaves the kernel loaded; the next load then says so. A command ended in another way (SIGKILL, SIGQUIT, the
-host's end) leaves a `load` with no outcome, as does a journal that cannot be written by then.
-
-`xs deck FILE` is lighter: on a development image, it copies a deck program into the controller's RAM and
-asks the running program to stop; the supervisor starts the new one (`src/zlktr_services/delivery/program.py`).
-
-## The NAND writers
-
-The controller's flash holds the boot partition (two loader copies and their FCB control blocks), the
-environment partition, two kernel slots (`kernel_a`, `kernel_b`) and the flash root (`ubi`). Each has a
-writer. What they share:
-
-- **From recovery.** The loader, slot and flash-root writers run only when the controller runs a recovery
-  image: its kernel attaches nothing at boot, and its root carries the tools (a bounded block writer,
-  `mtd-block-write`, and mtd-utils).
-- **Partitions by label.** A writer finds what it writes by name in the running kernel's table
-  (`/proc/mtd`), and where each partition starts from the running kernel's own device tree
-  (`/sys/firmware/fdt`), never by a fixed number or address (`src/zlktr_services/delivery/device.py`).
-- **Geometry from the package.** A loader or slot package names the loader build it was made with. `xs`
-  reads that build's contract from the loader store and takes the page and erase sizes, the partitions'
-  sizes and the boot partition's layout from it; it keeps no NAND layout of its own. The package's
-  partition must be where the running kernel has it.
-- **Saved first, read back after.** Each writer saves or captures what is there before anything changes,
-  and reads back what it wrote. The loader and slot writers write one erase block at a time with the
-  bounded writer, read each block back raw, and at the end compare the whole partition, and the regions they
-  must not change, with what they expect; an interrupted write resumes from the same package. The flash
-  root is formatted and filled through UBI, and read back through UBI. The environment is one block, erased,
-  written and read back.
-- **One at a time.** The command holds the controller while it runs.
-
-| Writer | Source | Its own checks, in short |
-|---|---|---|
-| Loader copy: `xs bootloader` | `src/zlktr_services/delivery/bootloader.py`, `image/bootloader.py` | Copy 1 is written while every FCB points at copy 2, so the boot ROM always has a whole copy to start; the other copy must read through ECC first; this copy must read back through ECC before any FCB changes; the loader must fetch the boot file `xs` serves; the recovery tools must match the hashes the package was qualified with |
-| Kernel slot: `xs kernel` | `src/zlktr_services/delivery/slot.py` | Only the named slot is written; the slot must match the package outside its blocks; a FIT's own device tree must agree with the running table about the slot and every partition the new image attaches |
-| Flash root: `xs flashroot` | `src/zlktr_services/delivery/flashroot.py` | The layout comes from the system volume's manifest and must match the running table; nothing may be attached to the partition; install takes only a chip not laid out, update only a laid-out one, which keeps config and data and proves it; the image must read back through UBI; a restore takes only a save an install, update or restore recorded, or a whole-NAND snapshot whose data matches its record; a partition written back leaves its pages of 0xFF erased |
-| Environment: `xs bootenv write` | `src/zlktr_services/delivery/bootenv.py` | A new block may not drop or change the eight variables a wipe loses (among them the unit's identity); it runs on the factory system or a recovery image, and needs their `flash_erase` |
-
-The step-by-step contracts are in [packaging.md](packaging.md#loader-copies),
-[packaging.md](packaging.md#kernel-slots), [packaging.md](packaging.md#the-flash-root) and
-[boot-settings.md](boot-settings.md#the-environment-partition).
-
-## Tests
-
-`uv run pytest -q` runs the unit tests in `tests/unit/`. They use stand-in controllers that answer the
-commands `xs` sends, and touch no controller or emulator. Among them is the writers' cut matrix: every step of
-both loader copies' packages and every block of a slot install and restore, each stopped five ways (before the
-erase, torn, erased, after the first page, before the last page). The writer must find the partition where the
-cut left it, the same package must finish it, and every interrupted boot partition must still give the boot
-ROM a whole loader copy.
-
-For ordinary runs the loader and slot stand-ins divide byte counts by 32, preserving page and
-block counts, placement relative to other blocks and the ratio of data to spare bytes. The UBI
-tests keep board-sized pages and erase blocks in a short partition with a nonzero offset. The
-loader contract tests always use board dimensions. Run `XS_TEST_FULL_NAND=1 uv run pytest -q`
-to exercise all cases at board size when checking geometry, offsets or size limits. Neither
-mode reads captured flash. Each checkout has its own temporary root. Pytest removes passing
-cases and keeps failed cases for one run. Use `--durations=10` to identify slow cases.
-
-`tests/emulator/` holds small programs that run the real delivery code against an emulated controller:
-
-- `kexec_run.py` starts a machine itself, at once and on the counted clock, on a utility kernel and root, and
-  loads the recovery images it is given in turn: the utility to recovery handoff, then recovery to recovery.
-  Each must come back by name with a new boot id and a clean runtime.
-- `bootloader.py` and `slot.py` run in the boot loader project's suites, which start the emulator from its
-  boot ROM and keep one cut-and-resume per package kind.
-- `flashroot.py` runs against a machine started on a recovery image with a copy of a NAND chip.
-- `flashroot_run.py` starts its machines itself, on a copy of a laid-out chip: an update cut half way through the
-  volume's write, once with the controller still answering and once with it gone, each undone by `xs flashroot
-  restore` and every volume compared with what it held before.
-
-## What is proven, and what is not
-
-[plan.md](plan.md) lists what works. In short, from this tree's records:
-
-- Network boot, the catalog and selection, packaging and kexec loads are listed there as working.
-- Both loader copies on the controller are the modern loader; the boot loader project holds the install
-  record.
-- The loader, slot and flash-root writers pass on the emulator; for the loader and slot writers that
-  includes power cuts and write failures partway through.
-- The flash root has been laid out on a real controller (an install, 2026-12-05); an update has run on the
-  emulator only ([packaging.md](packaging.md#the-flash-root)).
-  This tree does not record a kernel-slot write on a real controller; the boot loader project's records
-  would hold one.
-- A release image booting its root from the laid-out flash has run on the emulator
-  ([packaging.md](packaging.md#the-flash-root)); it has not been shown on a real controller here.
+A refusal is one exception, `util/errors.py`'s `Refused`, whose text says why. What is run on the
+unit is made of words by `util/render.py`, so no value becomes syntax.

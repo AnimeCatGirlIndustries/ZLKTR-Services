@@ -3,7 +3,7 @@
 (`xs flashroot`).
 
 What is laid out is a system volume, zlktr-xz's store artifact (kind `system-volume`): its UBIFS image and, in its
-manifest, the layout it was made for (xz-linux's xz/docs/kernel/notes/flash-root.md): the partition by name, where it
+manifest, the layout it was made for (xz-linux/xz/docs/kernel/notes/flash-root.md): the partition by name, where it
 starts and ends, the NAND's erase size, and the volumes (`system` holding the image, `config`, and `data` taking the
 rest). Nothing of the layout is kept here. A unit's partition is not blank (stock's settings, program and display data
 are there, two of them UBI), and an attach alone would take stock's volume for its own, so the layout starts by

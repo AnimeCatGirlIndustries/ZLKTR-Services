@@ -1,81 +1,44 @@
 # ZLKTR-Services
 
-The development tools that sit between a build and the XDJ-XZ running it. The other ZLKTR projects hand
-over built files: the kernel, the root filesystems, the deck program and the boot loader. This project
-puts them on the controller, with one command, `xs`:
+What stands between a build and the XDJ-XZ that runs it. The other components hand over built files:
+the kernel, the roots, the deck program and the loader. This one puts them on the unit, with one
+command, `xs`:
 
-- it packages a kernel, its device tree and a root filesystem into a FIT, the image the boot loader starts;
-- it keeps a catalog of images, chooses the one the controller boots, and serves it by TFTP;
-- it runs an image on the controller now, by kexec, without writing anything to its flash;
-- it writes the controller's NAND (a loader copy, a kernel slot, the flash root, the boot environment), each
-  write saved first, checked as it goes and read back;
-- it lets one command at a time change the controller.
+- it makes one image of a kernel, its device tree and a root, the file that the loader starts;
+- it keeps a catalog of images, and gives the selected one to the loader over the network;
+- it starts an image on the running unit now, by kexec, with nothing written to its flash;
+- it writes the unit's flash (a copy of the loader, a kernel slot, the flash root, the environment),
+  with each write saved first, checked as it goes and read back;
+- it lets one command at a time change the unit.
 
-How these fit together: [docs/architecture.md](docs/architecture.md).
+**An image that is wrong can leave a unit that does not start.** Have the factory's flash saved, and
+a way back checked, before anything is written. Every write to a unit needs its owner's word.
 
 ## Layout
 
-| Path | What is there |
+| Path | Has |
 |---|---|
-| `src/zlktr_services/` | `xs` itself. `cli.py` is the command; `catalog.py`, `holding.py` and `unit.py` hold the catalog, the rule that one command at a time changes the controller, and the connection to it |
-| `src/zlktr_services/image/` | Images on this computer: packaging (`package.py`), checking a FIT (`payload.py`, `fdt.py`), the kernel command line (`words.py`), a loader build's contract (`loader.py`), NAND packages (`bootloader.py`) |
-| `src/zlktr_services/delivery/` | Everything done on the controller: kexec loads, the deck program, the NAND writers, the TFTP server |
-| `src/zlktr_services/util/` | Shared pieces: the store, the journal, hashing, refusals, the one renderer for JSON, shell and device-tree text |
-| `tests/unit/` | The unit tests: no controller, no emulator |
-| `tests/emulator/` | The delivery paths run against an emulated controller: the kexec regression and the failed flash root update start their own (`kexec_run.py`, `flashroot_run.py`); the loader and slot paths run in the boot loader project's suites |
-| `docs/` | The documents below |
-
-## Documents
-
-| Document | Says |
-|---|---|
-| [docs/architecture.md](docs/architecture.md) | How the pieces fit, and how the commands, packaging, catalog, TFTP, kexec and NAND writers work |
-| [docs/packaging.md](docs/packaging.md) | The package spec and FIT, kexec loads, and each NAND writer's checks and steps |
-| [docs/boot-settings.md](docs/boot-settings.md) | What the controller boots at power-on, and the environment partition that holds its identity |
-| [docs/network.md](docs/network.md) | The network, and how the controller is found by name |
-| [docs/sittings.md](docs/sittings.md) | Operator checklist for hardware verification |
-| [docs/plan.md](docs/plan.md) | What works, and what comes next |
-| [AGENTS.md](AGENTS.md) | How work is done in this repository |
+| `src/zlktr_services/` | `xs`. [Where things are](docs/architecture.md#where-things-are) in it |
+| `tests/unit/` | the unit tests: no unit, no emulator |
+| `tests/emulator/` | the same code run against an emulated unit |
+| `docs/` | [the documents](docs/README.md): the architecture, a contract for each part, development and the plan |
 
 ## Build and test
 
-It needs Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Packaging and some tests also call the
-device-tree tools (`dtc`, `fdtput`) and U-Boot's `mkimage` from your `PATH`.
+It needs Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Packaging and some tests also
+call the device-tree tools (`dtc`, `fdtput`) and U-Boot's `mkimage` from your `PATH`.
 
 ```sh
-uv sync --locked         # installs xs into .venv/bin/xs
+uv sync --locked         # puts xs into .venv/bin/xs, in each checkout
 uv run xs --help         # every command; uv run xs COMMAND --help for each
 uv run pytest -q tests/unit/xs/test_catalog.py  # one area
-uv run pytest -q         # every unit test with compact synthetic flash
-XS_TEST_FULL_NAND=1 uv run pytest -q  # same cases at board size
-uv run ruff check
 ```
 
-The unit suite generates its own stores and flash images. It requires no controller,
-published builds or emulator. Use full NAND geometry for writer and layout qualification.
+The rest of the tests, and what they cover, are in [development.md](docs/development.md).
 
-## Running Services
-
-**Writing an incorrect image can brick the controller.** Preserve the stock flash and
-verify a restore path before deployment. Most NAND writes require a recovery image.
-See [network setup](docs/network.md). Exit 75 means that
-[another command is changing the controller](docs/architecture.md#one-command-at-a-time-changes-the-controller).
-
-Call `.venv/bin/xs` directly from other programs. The store and the build store are named
-once for the machine, not per checkout, and `xs` finds them itself. See
-[the store and the journal](docs/architecture.md#the-store-and-the-journal).
-Keep these directories out of cache cleanup.
-
-Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. A format is
-changed outright, with nothing kept for an older checkout: that checkout is brought to `main`.
-
-Each worktree syncs this component's environment before its `xs` exists
-([worktrees](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/worktrees.md)). See also
-[the emulator](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/emulator.md#what-it-does-not-hold),
-which says why a limit here can run out on an emulated controller: [time limits](docs/architecture.md#time-limits).
-
-Never committed: images, the store (`store/`), and anything made from the controller's own software or
-settings (`build/`, `unit/`), nor any address, serial number or Ethernet address of a controller or a network.
+`xs` finds the host's store by itself once the host
+[names one](docs/contracts/store.md#where-they-are). The commands and how each ends are in
+[architecture.md](docs/architecture.md#the-commands).
 
 ## License
 

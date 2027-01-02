@@ -1,72 +1,17 @@
-# Services capabilities and open work
+# Plan
 
-## Works
+What comes next. What is open in a part is in its [contract](README.md#contracts), under Open, and
+is not repeated here.
 
-| Part | Command |
+| Next | Done when |
 |---|---|
-| The controller boots from the network by DHCP; nothing on it names an address | [network.md](network.md) |
-| The catalog of images, and which one the controller boots | `xs image add/check/rename/remove`, `xs list`, `xs select` |
-| The TFTP server: `xdj/boot.itb`, the FIT chosen with `xs select` | `xs serve`, `xs export-tftp DIR`; whether it runs and what it gives: `xs serve --check`, `--watch` |
-| Linux packaging and inspection | `xs package`, `xs image inspect`; [payload contract](packaging.md) |
-| Running an admitted image from a clean runtime | `xs load NAME_OR_PATH`, `--plan` for read-only prep |
-| Either loader copy written from xz-uboot's nand-boot package (declared bytes, ordered steps): copy 1 out of the ROM's sight from its first step to its last, raw read-back per step, ECC read-back before the FCBs and at the end, resumable | `xs bootloader capture/plan/install/restore/arm/restart`; [delivery contract](packaging.md#loader-copies) |
-| Every NAND partition writable under a utility or recovery image (xz-linux's trees have no read-only partition) | the image as built |
-| Both loader copies are the modern U-Boot; at power-on: TFTP, then kernel_a, then kernel_b | xz-uboot's install record; [boot-settings.md](boot-settings.md) |
-| The environment partition (the unit's identity): read, saved, a saved block written back | `xs bootenv show`, `xs bootenv write --file` |
-| The controller found by name | `xs unit status`, `xs unit ssh` |
-| Nothing of another project is imported: the kernels, roots and loader and slot packages arrive as built files with manifests, each refused unless its manifest says so; the emulated machine is started by xz-uboot's suites | `pyproject.toml` |
-| One command at a time changes the controller | `holding.py` |
-| Kernel builds from the kernel project (xz-linux): one per set of inputs, in the build store's `kernel/<key>` with a manifest | `xzk build/key/path/require` |
-
-## Open integration work
-
-- The controller found by mDNS: every image announces its own `.local` name and its SSH service, and `xs`
-  asks for that in place of the router's DNS. Done when `xs unit status` works on utility, recovery and
-  release images with a router that names no clients.
-- The router and the relay hold no entry for any device of ours, and this host's name servers come from DHCP.
-  Done when a restart of the router, the relay and the controller, and a renewed lease of this host, end with
-  the selected image fetched and the controller found.
-- Exercise exported TFTP trees through the loader and `zlktr-emu boot`. Record
-  the exact loader, kernel and root hashes and evaluate the loader result.
-- Verify block-level loader package schema and samples with U-Boot before
-  consuming per-block operations and ECC hashes.
-- Define installation records for each NAND writer and coordinate selection
-  changes. Repackage any required image that fails
-  the current `zlktr.image` identity check from its original inputs.
-
-## Packaging and admission
-
-Found by the review of 2026-12-01 and still open; each is a check on this computer, before any device is touched.
-
-- `image/loader.py` takes a contract whose regions of memory overlap (`kernel` and `ramdisk`, say): it only asks
-  that each lies in the RAM.
-- `xs package` takes a tree whose partitions are not where the loader has them.
-- An initramfs is known by its gzip header alone: a cut archive, or one with no init, is admitted.
-- A package's files are put in place one at a time, so an interrupted repackaging leaves a new FIT beside an old
-  manifest. They belong in one new directory, put in place whole.
-- A release's identity does not name its system volume, so a kernel and a root that do not belong together are
-  not refused as a pair.
-- Packaging needs the tools of this computer; on a fresh or offline host it is untried.
-
-Each refusal in `delivery/slot.py`, `nand_io.py`, `bootloader.py`, `device.py`, `flashroot.py`, `bootenv.py` and
-`remote.py` has a test that fails without it, but three in `bootloader.py` that repeat what is already known there.
-Two cannot fail: the partition's length in `position`, and before a step its block's hash. The third, the copy's raw
-bytes before the FCBs, fails only for a contract that lays an FCB block inside a loader copy, which `image/loader.py`
-does not refuse. They go when the writers move to the flash tool, which has to refuse such a contract. Of the parts of
-a refusal, those that repeat another part have no test, and one that does not: `slot.py` takes a package that names no
-hash of the boot partition, and so is bound to no unit. The checks of the loader package's reader have not been looked
-at this way.
-
-For the flash tool, which is to be apart from `xs`: one update of kernel and root that either completes or goes
-back.
+| The unit found by mDNS in place of the router's DNS | [reaching-the-unit.md](contracts/reaching-the-unit.md#open) has its test |
+| The flash's writers leave for a tool of their own, and Services stays what runs things | the loader's [flash-tool.md](../../xz-uboot/docs/flash-tool.md) is built and the four writers here are gone |
 
 ## Later
 
-The USB-drive payload (how SSH gets onto a stock unit), and serving the image from the controller's own
-storage.
-
-A controller locked by a venue or a rental (zlktr's streaming plan): the program asks for a restart into
-recovery, recovery's tools write the locked settings and later set them back to our defaults. Here: the
-emulator proof of that restart and of the write and reset, any development command for setting or
-clearing a lock, and a review of the write order. The program's request is Runtime/Supervisor's and
-uboot's, the tools and the settings' record zlktr-xz's; the lock writes no boot environment.
+| | |
+|---|---|
+| A unit locked by a venue or a rental: the deck program asks for a restart into recovery, whose tools write the locked settings and later put the defaults back | here: the proof of that restart, write and reset on the emulator, a command for setting or clearing a lock while it is developed, and a review of the order of writing. The request is the supervisor's and the loader's, the tools and the settings' record zlktr-xz's. No lock is written to the environment |
+| What goes onto a USB drive so that SSH reaches a unit with the factory's system | |
+| The image given from the unit's own storage | |
