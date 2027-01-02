@@ -80,8 +80,10 @@ Each run's captures before and after, and its result with what stopped it, are i
 **Into the other copy.** `arm` looks that the package is written and puts a restart script in RAM.
 `restart` looks again and restarts, by Linux's named restart `secondary`, which sets the one bit the
 ROM reads. The loader clears that bit early, and power does. `--mode normal` asks for an ordinary
-restart; it does not clear a bit that is waiting. Writing, arming and restarting are separate, and
-none undoes what was written.
+restart: a kernel that has the
+[restart words](../../../xz-linux/xz/docs/kernel/spec/README.md#the-restart-words) clears a bit that
+is waiting, and an older one leaves it. Writing, arming and restarting are separate, and none undoes
+what was written.
 
 ## Limits and budgets
 
