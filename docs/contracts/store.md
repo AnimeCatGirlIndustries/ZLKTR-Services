@@ -86,4 +86,6 @@ is refused. Then `xs list`.
 
 ## Open
 
-None.
+| Open | Done when |
+|---|---|
+| Two failures can still print an address: `fdtput` failing in `xs load`, whose words hold the Ethernet address in six parts, and the end of the shared connection running out of time | the first is refused in words of its own, and the second is passed over |
