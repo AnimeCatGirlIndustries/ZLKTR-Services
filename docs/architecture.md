@@ -291,16 +291,16 @@ and changes nothing.
 1. The image is admitted (the same FIT checks as packaging). Its target must be the running controller's
    (hardware or emulator), the running kernel must have kexec with nothing loaded, and `/tmp` must be RAM
    with room for the image.
-2. Without the supervisor (the recovery image) the runtime must be clean: no mounted storage (a device under
-   it) but read-only UBI volumes, and no deck program. Under the supervisor its own restart lets everything go.
+2. The first program must be the supervisor, and no storage (a mount with a device under it) may be mounted that
+   its restart does not let go: it unmounts the sticks under `/run/stick/` and, but on the recovery image, `config`
+   and `data` at `/var/lib/`. Read-only UBI volumes may stay. This is looked at again just before the hand-over.
 3. The kernel, device tree, command line and initramfs (when there is one) go into the controller's RAM,
    each checked by hash, and `kexec -l` loads them. The tree carries the unit's Ethernet address in
    `local-mac-address` at the node its `ethernet0` alias names, as the loader writes it at every start.
 4. The new kernel's command line is the image's own plus `zlktr.source=kexec`. Nothing of the running
    command line carries over.
-5. Under the supervisor, `xs` asks PID 1 to restart (SIGTERM): the supervisor stops the program and every
-   service, syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded
-   kernel by kexec. Without it, `kexec -e` starts it. `xs` then waits up to 180 seconds for the controller to answer by name with a new
+5. `xs` asks the supervisor to restart (SIGTERM to PID 1): it stops the program and every service, syncs, lets that
+   storage go, and restarts into the loaded kernel by kexec. `xs` then waits up to 180 seconds for the controller to answer by name with a new
    boot id, the image's identity and the kexec source word.
 
 A load says first what the controller runs and, where that was a kexec, which session loaded it and when;

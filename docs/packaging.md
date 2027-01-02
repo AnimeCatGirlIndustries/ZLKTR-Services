@@ -121,7 +121,7 @@ tools (`mtd-block-write`, `nanddump`) are the recovery image's, not the utility 
 | Commands | `sh cat uname readlink pidof awk df sha256sum mkdir rm mv chmod kill ls test umount nohup sleep` on PATH, and `kexec` (kexec-tools: `-l` with `--dtb`, `--initrd`, `--command-line`; `-e`; `-u`) | what the verbs run |
 | Kernel interfaces | `/proc`, `/sys`, `/sys/kernel/kexec_loaded`, `/proc/device-tree/model`, cgroup2 at `/sys/fs/cgroup` | the load's preflight |
 | RAM | `/tmp` a tmpfs with room for an image and 64 kB; `/run` a tmpfs | staging; the program's files |
-| Supervisor | `/proc/1/exe` is `/sbin/supervisor`; on SIGTERM it restarts: stops the program and every service, syncs, lets the sticks and the flash root's volumes go, and with a kernel loaded (`/sys/kernel/kexec_loaded` 1) restarts into it by kexec, else through the loader | `xs load` hands over through that restart |
+| Supervisor | `/proc/1/exe` is `/sbin/supervisor`; on SIGTERM it restarts: stops the program and every service, syncs, lets the sticks and, but on the recovery image, the flash root's volumes go, and with a kernel loaded (`/sys/kernel/kexec_loaded` 1) restarts into it by kexec, else through the loader | `xs load` hands over through that restart |
 | Development plan | with `dev` on the line, the supervisor reads `/run/deck.path` at each program start; SIGTERM ends the program with status 0 and it is started again | `xs deck` |
 | Watchdog | `/dev/watchdog` opened and fed within 30 s of the kernel's start | the loader starts it; the kernel feeds it only until then |
 
@@ -132,19 +132,19 @@ at most 32 MiB, by path and SHA-256 outside its producer's working tree.
 # Clean handoff
 
 `load` checks target, kexec support and scratch RAM before any mutation. The payload's target must be the
-running device. One piece of code lets storage go before a kexec: under the supervisor (a utility or release image),
-`xs` loads the kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service,
-syncs, lets the sticks and the flash root's `config` and `data` go, and restarts into the loaded kernel (if that
-kexec returns, it restarts through the loader, and `xs` reports that the image did not answer). Without the
-supervisor (the recovery image), `xs` starts the kernel with `kexec -e`, and refuses a running deck or mounted
-storage: a mount with a device under it (a block or MTD device node, or a UBI volume), but for UBI volumes mounted
-read-only; the kernel's own filesystems (proc, sysfs, tmpfs, pstore, tracefs and the like) hold nothing to release.
-The NAND writers' preflight refuses the same. A failed
-hand-over before the start unloads the kernel. `--plan` says which hand-over a load would take.
+running device. One piece of code lets storage go before a kexec, the supervisor's restart, in every image: `xs` loads
+the kernel and asks PID 1 to restart (SIGTERM); the supervisor stops the program and every service, syncs, lets go
+what is mounted under `/run/stick/` and, but on the recovery image, which mounts neither, `config` and `data` at
+`/var/lib/`, and restarts into the loaded kernel (if that kexec returns, it restarts through the loader, and `xs`
+reports that the image did not answer). Storage mounted anywhere else, as by a person at a shell, would cross into the
+new kernel, so `xs` refuses it: a mount with a device under it (a block or MTD device node, or a UBI volume), but for
+UBI volumes mounted read-only; the kernel's own filesystems (proc, sysfs, tmpfs, pstore, tracefs and the like) hold
+nothing to release. The NAND writers' preflight refuses any storage mounted, but for read-only UBI volumes that are
+not the root, and a running deck. A failed hand-over before the start unloads the kernel.
 
 After admission, `load` uploads the three components and command line to tmpfs,
-checks each remote SHA-256, runs `kexec -l`, rechecks cleanliness, then executes
-kexec. A failed final cleanliness check unloads the staged kernel. Success needs
+checks each remote SHA-256, runs `kexec -l`, looks at the mounts again, then asks for
+the restart. A failed last look unloads the staged kernel. Success needs
 a changed boot ID and the expected image/source words over SSH. On hardware the
 reconnect uses router DNS; emulator tests substitute only the SSH forward.
 No kexec stage installs a bootloader, changes bootenv, arms a ROM selector or writes

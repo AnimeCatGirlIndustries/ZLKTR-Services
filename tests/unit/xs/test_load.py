@@ -59,7 +59,7 @@ def test_one_shared_connection_per_run_and_a_fresh_one_after_kexec(monkeypatch):
     assert 'ControlMaster=no' in fresh and 'ControlPath=none' in fresh and len(asked) == 2
 
 
-def test_only_what_a_device_holds_is_storage(monkeypatch):
+def test_only_what_a_device_holds_is_storage_and_the_nand_writers_take_none_but_read_only_volumes(monkeypatch):
     from zlktr_services import unit
     table = '\n'.join([
         'rootfs / rootfs rw 0 0', 'proc /proc proc rw 0 0', 'sysfs /sys sysfs rw 0 0', 'tmpfs /tmp tmpfs rw 0 0',
@@ -68,6 +68,10 @@ def test_only_what_a_device_holds_is_storage(monkeypatch):
         'cgroup2 /sys/fs/cgroup cgroup2 rw 0 0', 'devpts /dev/pts devpts rw 0 0', 'none /run tmpfs rw 0 0',
         'ubi0:config /var/lib/config ubifs ro 0 0',                  # read-only UBI: may cross
         'ubi0:data /var/lib/data ubifs rw 0 0', '/dev/sda1 /run/stick/sda1 vfat rw 0 0',
-        '/dev/mtdblock3 /mnt jffs2 rw 0 0', '/dev/ubi0_2 /mnt/data ubifs rw 0 0'])
-    monkeypatch.setattr(unit, 'text', lambda command, **options: table)
-    assert [row[1] for row in kexec.blocking()] == ['/var/lib/data', '/run/stick/sda1', '/mnt', '/mnt/data']
+        '/dev/mtdblock3 /mnt jffs2 rw 0 0', '/dev/ubi0_2 /mnt/data ubifs rw 0 0', 'ubi0:system / ubifs ro 0 0'])
+    answers = {'cat /proc/mounts': table, 'pidof deck || true': '12'}
+    monkeypatch.setattr(unit, 'text', lambda command, **options: answers[command])
+    assert kexec.clean_runtime() == ['mounted storage must be released first: /var/lib/data, /run/stick/sda1, /mnt, /mnt/data, /',
+                                     'the deck program is running']
+    answers = {'cat /proc/mounts': 'rootfs / rootfs rw 0 0\nubi0:config /var/lib/config ubifs ro 0 0', 'pidof deck || true': ''}
+    assert kexec.clean_runtime() == []

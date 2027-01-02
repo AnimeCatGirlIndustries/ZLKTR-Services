@@ -116,16 +116,16 @@ def test_missing_duplicate_and_oversized_kernel_boundaries(tmp_path, loader):
         package.package(spec_at(tmp_path, system_map=b'c0008000 T _text\nc0008000 T _stext\nc3000000 B _end\n'), tmp_path / 'out', build=loader)
 
 
-def controller(monkeypatch, *, mounted=False, deck=False, supervisor=False):
+def controller(monkeypatch, *, mounts=(), deck=False, recovery=True, first='/sbin/supervisor'):
     mutations = []
     def text(command, **kwargs):
         values = {
-            'cat /proc/cmdline': ('' if supervisor else 'recovery ') + 'dev isolcpus=3 rdinit=/bin/sh zlktr.image=old',
-            'readlink /proc/1/exe': '/sbin/supervisor' if supervisor else '/init',
+            'cat /proc/cmdline': ('recovery ' if recovery else '') + 'dev isolcpus=3 rdinit=/bin/sh zlktr.image=old',
+            'readlink /proc/1/exe': first,
             'cat /sys/fs/cgroup/rt/cgroup.freeze 2>/dev/null || true': '0',
             'cat /proc/sys/kernel/random/boot_id': 'before',
             'cat /proc/device-tree/model': 'Pioneer DJ XDJ-XZ',
-            'cat /proc/mounts': 'rootfs / rootfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n' + ('/dev/sda1 /run/stick/sda1 vfat rw 0 0' if mounted else ''),
+            'cat /proc/mounts': '\n'.join(['rootfs / rootfs rw 0 0', 'tmpfs /tmp tmpfs rw 0 0', *mounts]),
             'pidof deck || true': '12' if deck else '',
             'cat /sys/kernel/kexec_loaded 2>/dev/null || echo absent': '0',
             'command -v kexec || echo absent': '/usr/sbin/kexec',
@@ -140,17 +140,37 @@ def controller(monkeypatch, *, mounted=False, deck=False, supervisor=False):
     return mutations
 
 
-@pytest.mark.parametrize('mounted,deck', [(True, False), (False, True), (True, True)])
-def test_unclean_handoff_is_refused_before_any_mutation(tmp_path, monkeypatch, mounted, deck, loader):
+STICK, CONFIG, DATA = '/dev/sda1 /run/stick/1 vfat rw 0 0', 'ubi0:config /var/lib/config ubifs rw 0 0', 'ubi0:data /var/lib/data ubifs rw 0 0'
+
+
+@pytest.mark.parametrize('running, why', [
+    (dict(mounts=['/dev/sda1 /mnt vfat ro 0 0']), 'does not let go: /mnt'),
+    (dict(mounts=['/dev/sda1 /mnt vfat rw 0 0'], recovery=False), 'does not let go: /mnt'),
+    (dict(mounts=['/dev/sda1 /run/sticks vfat rw 0 0']), 'does not let go: /run/sticks'),
+    (dict(mounts=[STICK, CONFIG, DATA]), 'does not let go: /var/lib/config, /var/lib/data'),       # recovery mounts neither
+    (dict(mounts=['ubi0:config /mnt ubifs rw 0 0'], recovery=False), 'does not let go: /mnt'),
+    (dict(first='/bin/busybox'), 'the first program is not /sbin/supervisor')])
+def test_a_load_the_supervisor_cannot_hand_over_cleanly_is_refused_before_any_mutation(tmp_path, monkeypatch, running, why, loader):
     out = tmp_path / 'out'
     package.package(spec_at(tmp_path), out, build=loader)
     data = (out / 'boot.itb').read_bytes()
-    mutations = controller(monkeypatch, mounted=mounted, deck=deck)
+    mutations = controller(monkeypatch, **running)
     review = kexec.plan(data)
-    assert not review['ready'] and review['blockers'] and not mutations
-    with pytest.raises(Refused):
+    assert not review['ready'] and len(review['blockers']) == 1 and why in review['blockers'][0]
+    with pytest.raises(Refused, match=why):
         kexec.load(data)
     assert not mutations
+
+
+@pytest.mark.parametrize('running', [
+    dict(mounts=[STICK]), dict(mounts=[STICK, CONFIG, DATA], deck=True, recovery=False),
+    dict(mounts=['ubi0:system / ubifs ro 0 0', CONFIG, DATA], deck=True, recovery=False),            # a release
+    dict(mounts=['ubi0:config /mnt ubifs ro 0 0'])])
+def test_what_the_supervisor_lets_go_and_read_only_volumes_are_no_reason_to_refuse_a_load(tmp_path, monkeypatch, running, loader):
+    package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)
+    mutations = controller(monkeypatch, **running)
+    review = kexec.plan((tmp_path / 'out/boot.itb').read_bytes())
+    assert review['ready'] and not review['blockers'] and not mutations
 
 
 def test_ready_plan_is_read_only_and_discards_source_policy(tmp_path, monkeypatch, loader):
@@ -173,13 +193,6 @@ def test_map_from_another_kernel_is_refused(tmp_path, contract):
         package.load_spec(spec, contract)
 
 
-def test_under_the_supervisor_its_restart_hands_over_whatever_is_mounted_or_running(tmp_path, monkeypatch, loader):
-    package.package(spec_at(tmp_path), tmp_path / 'out', build=loader)
-    mutations = controller(monkeypatch, mounted=True, deck=True, supervisor=True)
-    result = kexec.plan((tmp_path / 'out/boot.itb').read_bytes())
-    assert result['ready'] and result['hand_over'] == "the supervisor's restart" and not mutations
-
-
 def test_cli_accepts_manifest_and_plans_without_check_override_or_hold(tmp_path, monkeypatch, capsys, loader):
     from zlktr_services import catalog, cli
     out = tmp_path / 'package'
@@ -198,11 +211,11 @@ def test_cli_accepts_manifest_and_plans_without_check_override_or_hold(tmp_path,
     assert 'true' in capsys.readouterr().out
 
 
-def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatch, loader):
+def test_late_storage_mount_unloads_without_asking_for_the_restart(tmp_path, monkeypatch, loader):
     out = tmp_path / 'out'
     package.package(spec_at(tmp_path), out, build=loader)
     item = payload.read(out)
-    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs, hand_over='kexec -e'))
+    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):
         commands.append(command)
@@ -211,21 +224,19 @@ def test_late_storage_mount_unloads_without_executing_kexec(tmp_path, monkeypatc
     def text(command, **kwargs):
         if command.startswith('sha256sum '):
             return sha256(sent[command.split('/')[-1]]) + ' file'
-        if command == 'readlink /proc/1/exe':
-            return '/init'                                          # a recovery source: kexec -e, after the checks
         assert command == 'cat /sys/kernel/kexec_loaded'
         return '1'
     monkeypatch.setattr(kexec.unit, 'run', run)
     monkeypatch.setattr(kexec.unit, 'text', text)
     monkeypatch.setattr(kexec, 'running', lambda device: 'another image')
     monkeypatch.setattr(kexec.remote, 'target', lambda: 'hardware')
-    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['storage became mounted'])
+    monkeypatch.setattr(kexec, 'crossing', lambda: ['storage became mounted'])
     monkeypatch.setattr(kexec, 'address', lambda: bytes.fromhex('020000000001'))
     with pytest.raises(Refused, match='became mounted'):
         kexec.load(item.data, say=lambda text: None)
     assert any(command.startswith('kexec -l ') for command in commands)
     assert commands[-1] == 'kexec -u'
-    assert not any('kexec -e' in command for command in commands)
+    assert not any('kill' in command for command in commands)
     # the tree staged for the new kernel carries the unit's address where its ethernet0 alias points
     staged = fdt.Tree(sent['tree'])
     if ('/aliases', 'ethernet0') in staged.props:
@@ -253,7 +264,7 @@ def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monk
     spec = spec_at(tmp_path, args=RELEASE_ARGS, profile='release', initrd=False) if release else spec_at(tmp_path)
     package.package(spec, tmp_path / 'out', build=loader)
     item = payload.read(tmp_path / 'out')
-    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs, hand_over='kexec -e'))
+    monkeypatch.setattr(kexec, 'plan', lambda image, **kwargs: dict(ready=True, blockers=[], boot_before='old', command_line=item.bootargs))
     commands, sent = [], {}
     def run(command, data=None, **kwargs):
         commands.append(command)
@@ -268,7 +279,7 @@ def test_kexec_stages_an_initramfs_only_for_an_image_that_has_one(tmp_path, monk
     monkeypatch.setattr(kexec, 'address', lambda: None)
     monkeypatch.setattr(kexec, 'running', lambda device: 'another image')
     monkeypatch.setattr(kexec.remote, 'target', lambda: 'hardware')
-    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['stop here'])
+    monkeypatch.setattr(kexec, 'crossing', lambda: ['stop here'])
     with pytest.raises(Refused, match='stop here'):
         kexec.load(item.data, say=lambda text: None)
     loaded = next(command for command in commands if command.startswith('kexec -l '))

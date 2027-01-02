@@ -57,10 +57,9 @@ def controller(monkeypatch, fits):
         monkeypatch.setattr(remote, 'target', lambda: 'hardware')
         monkeypatch.setattr(remote, 'stage', lambda *a, **k: {})
         monkeypatch.setattr(remote, 'tidy', made.tidy)
-        monkeypatch.setattr(kexec, 'supervised', lambda: True)
+        monkeypatch.setattr(kexec, 'crossing', lambda: [])
         monkeypatch.setattr(kexec, 'address', lambda: None)
-        monkeypatch.setattr(kexec, 'plan', lambda data: dict(ready=True, blockers=[], boot_before=str(made.boot), command_line='x',
-                                                             hand_over='the supervisor\'s restart'))
+        monkeypatch.setattr(kexec, 'plan', lambda data: dict(ready=True, blockers=[], boot_before=str(made.boot), command_line='x'))
         monkeypatch.setattr(kexec.time, 'sleep', lambda s: None)
         return made
     return make
@@ -316,8 +315,7 @@ def test_a_connection_that_will_not_close_is_after_the_hand_over(controller, mon
 
 def test_a_load_refused_at_the_last_look_has_no_entry(controller, monkeypatch):
     made = controller()
-    monkeypatch.setattr(kexec, 'supervised', lambda: False)
-    monkeypatch.setattr(kexec, 'clean_runtime', lambda: ['a mount'])
+    monkeypatch.setattr(kexec, 'crossing', lambda: ['a mount'])
     with pytest.raises(store.Refused, match='a mount'):
         kexec.load(made.bytes)
     assert verbs() == [] and made.tidied == 1

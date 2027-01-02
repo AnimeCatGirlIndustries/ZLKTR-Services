@@ -39,7 +39,7 @@ def loads(port, images):
             after = unit.text('cat /proc/sys/kernel/random/boot_id')
             if before == after or 'recovery' not in command_line.split():
                 raise ValueError('recovery did not restart')
-            unclean = [] if kexec.supervised() else kexec.clean_runtime()
+            unclean = kexec.clean_runtime()
             if unclean:
                 raise ValueError(f'target recovery is not clean: {"; ".join(unclean)}')
             # the unit's address reached the new kernel through its tree, where its FEC driver reads it
@@ -48,7 +48,7 @@ def loads(port, images):
                 raise ValueError('the new kernel\'s tree does not carry the unit\'s address')
             invalid = unit.text("dmesg 2>/dev/null | grep -c 'Invalid MAC address'; true")
             results.append(dict(sha256=sha256(image.data), image_id=image.image_id, boot_id_changed=True, clean_runtime=True,
-                                hand_over=review['hand_over'], command_line=command_line, address_in_tree=carried is not None and carried == known,
+                                command_line=command_line, address_in_tree=carried is not None and carried == known,
                                 invalid_mac_lines=invalid, addr_assign_type=unit.text('cat /sys/class/net/eth0/addr_assign_type 2>/dev/null; true')))
     return results
 
