@@ -65,6 +65,7 @@ profile as a label.
 |---|---|---|
 | `zlktr.image=ID` | packaging, in a copy of the tree | always |
 | `zlktr.source=tftp` | the loader | a network start |
+| `zlktr.source=nand-a`, `nand-b` | the loader | a start from a kernel slot |
 | `zlktr.source=kexec` | `xs load` | a replacement start |
 
 **The identity** is the first 12 hex digits of a SHA-256 over the profile, the target, the release,
@@ -78,19 +79,20 @@ must be what the zImage's own table says and fit the loader's room. A part too l
 is cut.
 
 **Admission** is the one check of an image, wherever it comes from: a FIT and nothing after it, each
-part's hash, an ARM zImage, a tree for this unit, a command line as above with one identity, and a
+part's hash, an ARM zImage, a tree for this unit, a command line as above with an identity, and a
 target on which the tree and the line agree. Read through a package or its manifest, what the
 manifest says must be what the image is. An image is known by its contents and never by its file's
 name. The hashes find damage. They are no signature.
 
 **The unit's Ethernet address** has one home in an image that runs: `local-mac-address` at the node
-that the tree's `ethernet0` alias names. The loader writes it there at every start, and a load into
-the tree it hands on ([replacement-start.md](replacement-start.md)). No image carries one.
+that the tree's `ethernet0` alias names. The loader writes it there at every start, and `xs load`
+into the tree it hands on ([replacement-start.md](replacement-start.md)). No image carries one.
 
 ## Limits and budgets
 
-The sizes are the loader contract's. A packaged root is one gzip-compressed newc cpio of at most 32
-MiB. It is handed over by path and SHA-256, outside its producer's working tree.
+The sizes are the loader contract's, a packed root's among them. A packaged root is one
+gzip-compressed newc cpio. It is handed over by path and SHA-256, outside its producer's working
+tree.
 
 ## How it is checked
 
@@ -105,6 +107,7 @@ Each is a check on the host, before any unit is touched.
 | Open | |
 |---|---|
 | A contract whose regions of memory overlap is taken: each is only asked to lie in the RAM | `loader.py` |
+| A command line with two identities is admitted, by the first | `words.py` |
 | A tree whose partitions are not where the loader has them is packaged | `package.py` |
 | A root is known by its gzip header alone: a cut archive, or one with no first program, is admitted | `payload.py` |
 | A package's files are put in place one at a time, so a repackaging that is stopped leaves a new FIT beside an old manifest. They belong in one new directory, put in place whole | `package.py` |

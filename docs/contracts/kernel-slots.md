@@ -29,6 +29,8 @@ erase blocks that differ, in the order they are written. Refused unless:
   no bad block, the one named on the command line, and where the running kernel has it;
 - for a FIT, its own tree agrees with the running kernel about the slot and every partition that
   image attaches (`ubi.mtd=`);
+- the unit's boot partition is the one of the capture the package was made from, where the package
+  has its hash, which binds it to that unit;
 - each file is the one the manifest names;
 - the blocks ascend, lie in the slot, and are exactly those that differ;
 - it is for the verb.

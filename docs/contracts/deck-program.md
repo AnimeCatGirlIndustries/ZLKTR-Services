@@ -25,16 +25,17 @@ kernel's command line. The file is a 32-bit ARM executable.
 
 The program goes to `/tmp/xs-deck/deck`, checked there, and its path into `/run/deck.path`, written
 beside it and renamed, so a start never reads half of it. Then the running one is asked to stop
-(SIGTERM). It ends with status 0, which the supervisor takes as asked for: it starts the program
-again after 500 ms and does not count it. `xs` then looks that the program that runs is the one
-named, and refuses otherwise.
+(SIGTERM), and the supervisor starts it again, as it does any that was asked to stop
+([its contract](../../../zlktr-xz/docs/components/supervisor/spec/README.md)). `xs` then looks that
+the program that runs is the one named, and refuses otherwise.
 
 Both places are RAM, so the next start runs the image's own.
 
 ## Limits and budgets
 
-20 s for the program to be started again. After more than four exits in a minute the supervisor
-gives a program up, and a load or a new start begins again.
+20 s for the program to be started again. One that the supervisor has given up
+([what the unit starts](../../../docs/specs/system/what-the-unit-starts.md), `given-up`) is not: a
+replacement start or a new start begins again.
 
 ## How it is checked
 

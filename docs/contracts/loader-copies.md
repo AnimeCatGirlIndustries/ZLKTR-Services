@@ -7,10 +7,10 @@ Source: `src/zlktr_services/delivery/bootloader.py`, `image/bootloader.py`.
 `xs bootloader` writes one of the two copies of the loader in the unit's flash, from a package that
 xz-uboot makes. What all writers share is in [flash-writers.md](flash-writers.md).
 
-The boot partition has four FCB blocks, which tell the boot ROM where a copy is, copy 1 at 0x100000
-and copy 2 at 0x200000. The ROM starts copy 1 from power, and copy 2 at a restart that asks for it
-or when copy 1 has no header. A loader is never started by kexec or from the network: `xs load` and
-`xs package` take Linux alone.
+The boot partition has four FCB blocks, which tell the boot ROM where the two copies are. Which copy
+the ROM starts is the loader's
+[architecture.md](../../../xz-uboot/docs/architecture.md#boot-order-and-fallback). A loader is never
+started by kexec or from the network: `xs load` and `xs package` take Linux alone.
 
 ## Implements
 
@@ -24,7 +24,7 @@ xzboot boot-package --copy 1|2 --snapshot DIR --out PACKAGE --target hardware [-
 xs image inspect PACKAGE
 xs bootloader plan PACKAGE
 xs bootloader install PACKAGE              # or restore, for a package that puts a saved copy back
-xs bootloader arm PACKAGE
+xs bootloader arm PACKAGE [--mode secondary|normal]
 xs bootloader restart PACKAGE [--mode secondary|normal]
 ```
 
@@ -38,7 +38,7 @@ contract of its loader build before it touches anything:
 
 | | Refused unless |
 |---|---|
-| The loader build | it is published and its contract is the one named; for an install, that loader fetches the file `xs serve` gives |
+| The loader build | it is published and its contract is the one named, and that loader fetches the file `xs serve` gives |
 | The partition | it is the whole boot partition as the contract has it, with no bad block, where the running kernel has `boot`, and the copy is 1 or 2 |
 | The files | each is the one the manifest names, and the snapshot is the before and environment files |
 | Each step | it is one erase block: `fcb-redirect` and `fcb` in the FCB blocks, `firmware` inside the package's copy, and nothing anywhere else |
@@ -52,17 +52,18 @@ contract of its loader build before it touches anything:
 ## Behaviour
 
 `plan` reads only. It asks for a clean recovery image and the exact sizes, with no bad block in
-`boot`, `env` and both slots. The partition must be the image after some number of the steps, or
-differ from one in the next step's block alone. A byte changed anywhere else is refused. With no
-step left it says the package is written only when the copy also reads back through the error
-correction.
+`boot`, `env` and both slots, for the recovery image's two tools as the package names them, and for
+a kernel that has the restart named `secondary`. The partition must be the image after some number
+of the steps, or differ from one in the next step's block alone. A byte changed anywhere else is
+refused. With no step left it says the package is written only when the copy also reads back through
+the error correction.
 
 `install` and `restore` are one writer, which writes the steps that are left:
 
 | When | |
 |---|---|
 | Before the first erase | every block is on the unit and checked there, named by its step |
-| Before each step | the partition read whole is at that step, and the environment is as it was at the run's start |
+| Before each step | the unit has not restarted and is still clean, the partition read whole is at that step, and the environment is as it was at the run's start |
 | Before the first `fcb-redirect` | the other copy reads through the error correction with no page lost: it is the one the ROM starts until the FCBs are back |
 | Before the first `fcb` | the whole copy reads through the error correction as the package has it, with no page lost. Raw bytes alone would pass a copy whose correction codes are wrong, and everything reads a loader through them |
 | Each step | one erase, then the pages that are not blank, by the bounded writer. It stops at the first error, never skips, moves or marks a block. Read back raw, the block must be the step's |
@@ -84,7 +85,7 @@ none undoes what was written.
 
 ## Limits and budgets
 
-One erase block a step. The sizes are the loader contract's.
+One erase block a step, and 2,048 kB free in `/tmp`. The sizes are the loader contract's.
 
 ## How it is checked
 

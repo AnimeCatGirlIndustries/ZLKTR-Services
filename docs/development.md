@@ -38,9 +38,9 @@ change to a writer, and before the next loader is written to a unit.
 
 ## The host's network
 
-The unit and the host are on one network, with the router's ordinary leases. Nothing is set on the
-router: no reservation, no entry for a start, none for a host. What the unit's name needs of it is
-in [reaching the unit](contracts/reaching-the-unit.md#finding-it).
+The unit and the host are on one network, with the router's ordinary leases and nothing of ours set
+on it. What the unit's name needs of it is in
+[reaching the unit](contracts/reaching-the-unit.md#finding-it).
 
 ### The Mac's local network permission
 

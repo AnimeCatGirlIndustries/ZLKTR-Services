@@ -16,7 +16,7 @@ with manifests. Services never imports their code, and its contracts never say h
 |---|---|---|
 | A [network start](contracts/network-start.md) | `xs package` makes the image, `xs image add` and `xs select` choose it, `xs serve` gives it to the loader at the next start from power | nothing |
 | A [replacement start](contracts/replacement-start.md) | `xs load` puts it in the running unit's memory and starts it now | nothing |
-| The [flash](contracts/flash-writers.md) | from the recovery image, `xs bootloader`, `xs kernel`, `xs flashroot` and `xs bootenv write` | the unit's flash |
+| The [flash](contracts/flash-writers.md) | from the recovery image, `xs bootloader`, `xs kernel`, `xs flashroot` and `xs bootenv write`, the last from the factory's system too | the unit's flash |
 
 What the unit starts, and when, is [defined](../../docs/specs/system/what-the-unit-starts.md) once
 for the project.
@@ -28,8 +28,8 @@ has each command's options.
 
 | Command | Does | Contract |
 |---|---|---|
-| `xs package` | makes an image from a specification, for one loader build | [image-package.md](contracts/image-package.md) |
-| `xs image add`, `check`, `rename`, `remove`, `inspect`; `xs list`; `xs select`; `xs export-tftp` | the images, and the one the unit starts from the network | [catalog.md](contracts/catalog.md) |
+| `xs package`; `xs image inspect` | makes an image from a specification, for one loader build; says what one is | [image-package.md](contracts/image-package.md) |
+| `xs image add`, `check`, `rename`, `remove`; `xs list`; `xs select`; `xs export-tftp` | the images, and the one the unit starts from the network | [catalog.md](contracts/catalog.md) |
 | `xs serve` | the server; `--check` and `--watch` say what the running one does | [network-start.md](contracts/network-start.md) |
 | `xs load` | an image started now; `--plan` only checks | [replacement-start.md](contracts/replacement-start.md) |
 | `xs deck` | a build of the deck program run now | [deck-program.md](contracts/deck-program.md) |
@@ -48,7 +48,10 @@ has each command's options.
 | 75 | not started: [another command is changing the unit](contracts/one-change-at-a-time.md) |
 
 `xs serve` has one more, 70, when its answer to loaders ended. A command that a signal ended has the
-shell's status for it.
+shell's status for it, and `xs unit ssh` ends with SSH's. Of the commands that only look,
+`xs load --plan` ends with 1 when something stands in the way, with its answer printed and no
+`REFUSED`, and `xs serve --check` with 1 at a `FAULT`. `xs flashroot plan` ends with 0 either way:
+read `ready` in what it prints. A file that is no environment block ends with 2.
 
 ## Where things are
 

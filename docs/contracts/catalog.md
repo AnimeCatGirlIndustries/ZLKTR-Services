@@ -29,7 +29,7 @@ xs export-tftp DIR
 | In an entry | |
 |---|---|
 | `bytes`, `sha256` | of the boot file |
-| `target`, `profile`, `image_id` | what [admission](image-package.md#behaviour) found |
+| `target`, `profile`, `image_id` | what [admission](image-package.md#behaviour) found. `xs list` shows `not recorded` for an entry without them |
 | `manifest_sha256` | of its package's manifest, when it was added as one |
 | `added`, `added_by`, `origin` | when, by which session, and where it came from in the adder's words |
 | `checks` | what it is recorded to have passed, in words. A note: nothing asks for one |

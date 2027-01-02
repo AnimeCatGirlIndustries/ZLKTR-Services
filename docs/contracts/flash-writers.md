@@ -13,8 +13,9 @@ What the four commands that write the unit's flash have in common. Each has a co
 | the flash root, `ubi` | `xs flashroot` | [flash-root.md](flash-root.md) |
 | the environment, `env` | `xs bootenv write` | [environment.md](environment.md) |
 
-Every write to a unit's flash needs the owner's word for that write. An image that is wrong can
-leave a unit that does not start: have the factory's flash saved, and a way back checked, first.
+When a unit's flash may be written is the umbrella's
+[trials on the unit](../../../docs/development/unit.md#before). An image that is wrong can leave a
+unit that does not start: have the factory's flash saved, and a way back checked, first.
 
 ## Implements
 
@@ -37,10 +38,12 @@ and the boot partition's layout. `xs` has no layout of its own.
   and where it starts from the running kernel's own tree, never by a fixed number or address. A
   package's partition must be where the running kernel has it. An image whose own tree has a
   partition elsewhere is refused, as it would start to another table than the one written.
-- **Nothing that runs or is mounted** is written under: the deck program must not run, and no
-  storage may be mounted but UBI volumes read-only that are not the root.
+- **Nothing in use is written under,** by three of them. The loader and slot writers refuse while
+  the deck program runs, and while any storage is mounted but UBI volumes read-only that are not the
+  root. The flash root's refuses any system but the recovery image, UBI attached to the partition,
+  and a writer of its own that still runs. The environment's looks at none of this.
 - **Saved first.** What is there is [on the host's disk whole](store.md#behaviour) before anything
-  changes.
+  changes, but for a restore of a recorded save of the flash root, which is that save put back.
 - **Read back after.** The loader and slot writers write one erase block at a time, read it back
   raw, and at the end compare the whole partition, and the partitions they must not change. The
   flash root is written and read through UBI. The environment is one block.
@@ -53,8 +56,9 @@ the same through the error correction. So a copy that must not change is compare
 ## Limits and budgets
 
 In [reaching the unit](reaching-the-unit.md#limits-and-budgets). A write whose SSH command ran out
-of time may still be running on the unit: nothing is read back or tried again until the writer has
-ended.
+of time may still be running on the unit. The loader and slot writers read nothing back and try
+nothing again until it has ended. The flash root's looks for one when its next command starts, and
+the environment's does not look ([one change at a time](one-change-at-a-time.md)).
 
 ## How it is checked
 
@@ -72,5 +76,5 @@ refusal that repeat another part have no test.
 | The writers go to a flash tool apart from `xs`, with one update of kernel and root that is done whole or goes back | that tool does it; its design is the loader's [flash-tool.md](../../../xz-uboot/docs/flash-tool.md) |
 | A contract that lays an FCB block in a loader copy is not refused by `loader.py` | the flash tool refuses it, and the three repeated refusals go |
 | A package that names no hash of the boot partition is taken by `slot.py`, and is so bound to no unit | it has its test, or is refused |
-| The checks of the loader package's reader | each is looked at as the writers' were |
+| The checks of the loader package's reader | each is looked at as the writers' were, and the package's form and its samples are read by U-Boot's own code before its hashes of the corrected data are relied on |
 | A record of each install, that a selection is made by | defined for each writer |

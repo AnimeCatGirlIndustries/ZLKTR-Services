@@ -8,8 +8,8 @@ VPN's and not know local names. No address is configured anywhere.
 `XS_UNIT_SSH`, when set, is the whole ssh command line to use instead, as a JSON list: for a
 controller that is not yet on the network in the ordinary way.
 
-The image makes a new SSH host key at every boot, so the key is not checked: there is nothing to check
-it against. That ends when images carry one fixed key.
+An image whose root is in RAM makes a new SSH host key at every boot, and the installed system keeps its
+own, so the key is not checked: there is nothing to check it against. That ends when images carry one fixed key.
 
 One run of `xs` makes one SSH connection and sends every command through it (OpenSSH's ControlMaster,
 its socket in /tmp/xs-ssh-<uid>), and asks the router for the address once a minute at most: a command costs a

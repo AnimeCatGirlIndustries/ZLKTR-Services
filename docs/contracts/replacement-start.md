@@ -9,9 +9,8 @@ the next start from power is as ever.
 
 ## Implements
 
-`replacement` of [what the unit starts](../../../docs/specs/system/what-the-unit-starts.md): "The
-running system can start another in its place. The loader has no part in it, and the network is not
-asked."
+spec:system/what-the-unit-starts#replacement "The running system can start another in its place. The
+loader has no part in it, and the network is not asked".
 
 ## Interfaces
 
@@ -23,8 +22,9 @@ xs load NAME|FILE|DIR
 What the running system provides is in
 [reaching-the-unit.md](reaching-the-unit.md#what-the-running-system-provides).
 
-`xs unit status` says what the unit runs and, where that was a load, which session made it and when,
-as the journal has it. A load says the same first. It is for information: nothing is refused for it.
+`xs unit status` says what the unit runs and, where that was a replacement start, which session made
+it and when, as the journal has it. `xs load` says the same first. It is for information: nothing is
+refused for it.
 
 ## Behaviour
 
@@ -39,7 +39,8 @@ as the journal has it. A load says the same first. It is for information: nothin
 
 **The new kernel** gets the image's own command line and `zlktr.source=kexec`. Nothing of the
 running line goes over. Its tree has the unit's Ethernet address, from the running kernel's tree,
-else from the environment's `ethaddr`, as the loader reads it.
+else from the environment's `ethaddr`, as the loader reads it. The host's `fdtput` writes it there,
+and without that tool the image is refused.
 
 **Storage** is a mount with a device under it: a block or MTD device, or a UBI volume. Left mounted
 it would cross into the new kernel. The restart lets go what is under `/run/stick/` and, but on the
@@ -59,8 +60,9 @@ it. `xs` cannot see that before.
 
 The last two have `handed_over`: the image may be running all the same where it is true. A command
 ended while it asked for the restart cannot know whether that was heard. It leaves the kernel
-loaded, and the next load says so. One that is killed leaves a `load` with no outcome. Any failure
-before the restart is asked for unloads the kernel.
+loaded, and the next `xs load` says so. One that is killed leaves a `load` with no outcome. Any
+failure between the kernel being loaded and the restart being asked for unloads it. Where `kexec -l`
+itself runs out of time the kernel may be left loaded, and the next says so too.
 
 It writes no loader, no environment and no flash, and does not change which image is selected.
 
@@ -70,13 +72,13 @@ It writes no loader, no environment and no flash, and does not change which imag
 |---|---|
 | RAM on the unit | the image's parts and 64 kB |
 | The answer | 180 s after the start |
-| What a load takes | about 30 s: 8 s for 10 MB at about 1.2 MB/s, the checks, and about 10 s from the start to the answer |
 
 ## How it is checked
 
 `tests/unit/xs/test_load.py`, `test_load_says.py`. On the emulator, `tests/emulator/kexec_run.py`
-loads the recovery images it is given one after the other: from the utility image, then from
-recovery. Each must answer by name with a new boot id, a clean runtime and the Ethernet address.
+loads the recovery images it is given one after the other: from the utility image, then from a
+recovery image. Each must answer by name with a new boot id, a clean runtime and the Ethernet
+address.
 
 ## Open
 

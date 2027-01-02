@@ -26,13 +26,14 @@ One block of 128 KiB at the partition's start, little-endian: a CRC-32 of the re
 
 | Variable | Read by |
 |---|---|
-| `ethaddr` | the loader, at every start; the supervisor; a load, where the running tree has none |
+| `ethaddr` | the loader, at every start; the supervisor; `xs load`, where the running tree has none |
 | `serial_num` | the supervisor |
 | `release`, `rev_boot`, `rev_kernel`, `rev_rootfs`, `rev_apl` | nothing of ours |
 | `ubifs_formatted` | the factory's system, which formats its settings and its GUI's partitions unless it is the literal `true` |
 
-The factory's own defaults have none of these eight, so a wipe loses them. `show` prints them, with
-the Ethernet address replaced, and names any that is missing.
+The factory's own defaults have none of these eight, so a wipe loses them. `show` prints them, and
+names any that is missing. The Ethernet address is replaced and the serial number is not: what it
+prints is private.
 
 ## Behaviour
 

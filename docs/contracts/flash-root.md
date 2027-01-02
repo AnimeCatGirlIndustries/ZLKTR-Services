@@ -18,7 +18,7 @@ None.
 xs flashroot plan VOLUME              # reads only: install or update, and what stands in the way
 xs flashroot install VOLUME           # a unit that is not laid out
 xs flashroot update VOLUME            # one that is: its system alone
-xs flashroot restore SAVED            # what an install, an update or a restore saved
+xs flashroot restore SAVED            # what an install, an update or a snapshot's restore saved
 xs flashroot restore SNAPSHOT         # the partition as a snapshot of the whole flash has it
 xs flashroot restore ... --plan       # all up to the first write, and what would be written
 ```
@@ -27,8 +27,8 @@ xs flashroot restore ... --plan       # all up to the first write, and what woul
 image, and in its manifest the layout it was made for, from xz-linux's
 [flash-root.md](../../../xz-linux/xz/docs/kernel/notes/flash-root.md): the partition by its name,
 where it starts and ends, the erase size, and the volumes `system`, `config` and `data`. `xs` has
-none of that itself, and refuses when the running kernel has the partition elsewhere or of another
-size.
+none of that itself, but for two names that a restore looks for: the partition `ubi` and the volume
+`system`. It refuses when the running kernel has the partition elsewhere or of another size.
 
 **A snapshot** is a directory with `snapshot.json` and the flash's corrected data in `nand.data`,
 bad blocks as 0xFF.
@@ -63,7 +63,8 @@ it are UBI's, and an attach alone would take one for ours.
 | 4 | read back; `config` and `data` hashed again, and refused unless they are as they were; detach |
 
 **The way back** takes only a save that is recorded: the file is the one its record names, and the
-partition is where it was saved from, with the same bad blocks.
+partition is where it was saved from and, for a whole one, with as many bad blocks. It saves nothing
+of what it writes over.
 
 - An install's save is the whole partition. It is erased and written from the host as a stream, as
   it does not fit the unit's RAM. Every page that is all 0xFF is left erased. Written, it would
@@ -82,17 +83,15 @@ unit no longer answers, start the recovery image again first.
 
 Saves are in the store's `flashroot/STAMP/`: `before.bin` or `system.bin`, and `result.json`.
 
-Once the partition is laid out the utility and release images attach it, and the deck mounts
+Once the partition is laid out the utility and release images attach it, and their supervisor mounts
 `config` and `data`. Nothing here detaches what an image attached.
 
 ## Limits and budgets
 
 | | |
 |---|---|
-| The partition | about 230 MiB |
-| `system`, `config`, `data` | 64 MiB, 8 MiB and the rest, by the layout |
-| An install | about a minute on a unit, about 2 on the emulator |
-| A restore of the whole partition | under 4 minutes on the emulator |
+| The partition and its volumes | the sizes of the [layout](../../../xz-linux/xz/docs/kernel/notes/flash-root.md#the-proposed-map) |
+| An install; a restore of the whole partition | minutes, on a unit as on the emulator. The limits are in [reaching the unit](reaching-the-unit.md#limits-and-budgets) |
 
 ## How it is checked
 
@@ -100,13 +99,9 @@ Once the partition is laid out the utility and release images attach it, and the
 flash, and `flashroot_run.py`, which cuts an update half way through, once with the unit still
 answering and once with it gone, and undoes each by `restore`, with every volume compared.
 
-| | Has run on |
-|---|---|
-| An install | a unit, and the emulator |
-| An update, and a stopped one put back | the emulator |
-| A restore of an install's save and of a snapshot | the emulator |
-| A release image started from the flash that was laid out | the emulator |
-| A stopped install and a stopped snapshot restore, put back | the unit tests alone |
+An install and a snapshot's restore that are stopped and put back are in the unit tests alone. What
+has been written and started on a real unit is in the loader's
+[status.md](../../../xz-uboot/docs/status.md).
 
 ## Open
 

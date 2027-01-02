@@ -83,6 +83,13 @@ def test_the_work_of_every_command_that_changes_the_controller_runs_while_it_is_
         pass
 
 
+@named([(words, does) for words, does in CHANGES if words[-1] == 'x' and words[0] != 'load'])
+def test_a_file_is_recorded_by_its_name_and_not_by_where_it_is(work, tmp_path, words, does):
+    assert work([*words[:-1], str(tmp_path / 'x')], does, lambda *a, **o: {}) == 0
+    said = [entry['purpose'] for entry in journal.tail(5) if entry['verb'] == 'controller held']
+    assert len(said) == 1 and str(tmp_path) not in said[0]
+
+
 @named(READS)
 def test_what_only_reads_the_controller_runs_beside_a_change(another, work, words, does):
     seen = []

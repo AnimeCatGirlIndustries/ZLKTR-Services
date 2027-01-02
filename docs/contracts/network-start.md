@@ -5,13 +5,12 @@ Status: Built.
 Source: `src/zlktr_services/delivery/tftp/server.py`, `tftp/ask.py`,
 `delivery/bootserver/answer.py`, `bootserver/listen.py`, and `serve` in `cli.py`.
 
-`xs serve` tells the loader where this host is, and gives it the selected image by TFTP. Nothing of
-it is set on the network or the unit.
+`xs serve` tells the loader where this host is, and gives it the selected image by TFTP.
 
 ## Implements
 
-`network-first` of [what the unit starts](../../../docs/specs/system/what-the-unit-starts.md), the
-host's half: "where a cable is in and a host offers one". The loader's half, and what it does at
+The host's half of spec:system/what-the-unit-starts#network-first "The loader first asks the network
+for an image, where a cable is in and a host offers one". The loader's half, and what it does at
 each failure, is its own
 [architecture.md](../../../xz-uboot/docs/architecture.md#boot-order-and-fallback).
 
@@ -38,7 +37,7 @@ reply that gives no address and names the boot server.
 | What is said | the address this host has on the interface the question came in on, as the next server |
 | Where | a socket an interface, UDP 67, bound to it. The answer is broadcast from it to UDP 68 |
 | A cable moved, a new lease | followed within 2 s, and said |
-| Recorded | `boot server answer`: the interface, the address given, to what. Never the asking machine's address |
+| Recorded | `boot server answer`: the interface, the address given, to what, and `passed`, false with the reason for a turn that failed. Never the asking machine's address |
 
 ### The file
 
@@ -105,7 +104,7 @@ answered no loader would look well and start nothing.
 
 | | |
 |---|---|
-| A window with no progress | sent again after 1 s, up to 8 times in a row, and then given up |
+| A window with no progress | sent at most 8 times in a row, 1 s apart, and then given up |
 | The host's interfaces | read again every 2 s; 1 s after a turn that failed |
 
 ## How it is checked

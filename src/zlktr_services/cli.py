@@ -215,7 +215,7 @@ def load(args):
 def deck(args):
     if not (args.back or args.file):
         raise Refused('name the program to run, or --back for the image\'s own')
-    with holding.changing('deck program: ' + ('the image\'s own' if args.back else args.file)):
+    with holding.changing('deck program: ' + ('the image\'s own' if args.back else store.relative(args.file))):
         if args.back:
             program.back()
         else:
@@ -227,7 +227,7 @@ def kernel_slot(args):
     if args.verb == 'plan':
         result = slot.plan(args.package, letter=args.slot)
     else:
-        with holding.changing(f'kernel slot {args.slot}: {args.verb} {args.package}'):
+        with holding.changing(f'kernel slot {args.slot}: {args.verb} {store.relative(args.package)}'):
             result = slot.write(args.package, args.verb, args.slot)
     print(redact(render.document(result)), end='')
     return 0
@@ -270,7 +270,7 @@ def loader_action(args):
     elif args.verb == 'plan':
         result = bootloader.plan(args.package)
     elif args.verb in ('install', 'restore'):
-        with holding.changing(f'bootloader {args.verb} {args.package}'):
+        with holding.changing(f'bootloader {args.verb} {store.relative(args.package)}'):
             result = bootloader.write(args.package, args.verb)
     else:
         with holding.changing(f'bootloader {args.verb}'):
@@ -313,7 +313,7 @@ def bootenv_show(args):
 
 
 def bootenv_write(args):
-    with holding.changing(f'write the environment ({args.file})'):
+    with holding.changing(f'write the environment ({store.relative(args.file)})'):
         kept = bootenv.write(open(args.file, 'rb').read())
     print(f'the way back: xs bootenv write --file {kept}')
     return 0

@@ -64,8 +64,8 @@ unit that is gone and a host that loses its power each leave a save that restore
 
 **Addresses** are replaced in what is printed and recorded: an Ethernet or IPv4 address in the
 results of `xs load --plan`, `xs kernel`, `xs flashroot` and `xs bootenv show`, in the message for a
-unit that does not answer, and in the reason a load failed. No entry has the address of a machine
-that fetched an image or asked for the server.
+unit that does not answer, and in the reason an `xs load` failed. No entry has the address of a
+machine that fetched an image or asked for the server.
 
 **To move the store,** stop `xs serve` and every client, move the whole directory with its saves and
 journal, and name the new place in the setting. A client whose environment still names the old one

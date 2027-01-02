@@ -7,10 +7,11 @@ umbrella worktree.
 
 - Other components decide what an image holds. Services checks forms, hashes, what the loader states
   and what must be true before a write, and imports no other component.
-- Keep what each writer of the flash does: it saves first, refuses what it does not know, and reads
-  back.
+- Keep what each [writer of the flash](docs/contracts/flash-writers.md#behaviour) does: what it
+  saves first, what it refuses, and that it reads back.
 - What is run on the unit, and what is written as JSON or device-tree text, is made by
-  `util/render.py`. What is printed or recorded has no address: `util/redact.py`.
+  `util/render.py`. No address of the unit, or of a machine that asks, is printed or recorded:
+  `util/redact.py`. A file is recorded by `util/store.py`'s `relative`, with no path of the host's.
 - What several commands need is in `src/zlktr_services/util/`.
 - A form or a record is changed outright, with its contract, and nothing is kept for an older
   checkout.
@@ -23,8 +24,8 @@ Every checkout on a host uses the one [store](docs/contracts/store.md). Set `ZLK
 short name for your session: the journal and a command that is refused show it.
 
 - Reading the unit asks for nothing: what takes nothing from a running program and clears nothing.
-  Work on the hardware, a restart, a deployment and each write to the flash need explicit direction.
-  A free unit is not one.
+  Work on the hardware, a restart, a deployment and a write to the flash need explicit direction, as
+  [trials on the unit](../docs/development/unit.md#before) have it. A free unit is not one.
 - [One command at a time](docs/contracts/one-change-at-a-time.md) changes the unit. Another ends
   with status 75: nothing was run, so it is no failure. Run it again when the named one has ended.
   The lock lasts for one command and `xs unit ssh` has none: agree by message on a sitting of
