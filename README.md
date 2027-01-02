@@ -69,10 +69,8 @@ Keep these directories out of cache cleanup.
 Each worktree runs its own `xs`, at its own Services commit, and all of them write the one store. A format is
 changed outright, with nothing kept for an older checkout: that checkout is brought to `main`.
 
-Services agrees to two parts of the umbrella's documents:
-[worktrees](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/worktrees.md):
-a checkout whose environment is not synced is refused by the tools that use it, which name
-`uv sync --locked`; and
+Each worktree syncs this component's environment before its `xs` exists
+([worktrees](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/worktrees.md)). See also
 [the emulator](https://github.com/AnimeCatGirlIndustries/ZLKTR/blob/main/docs/development/emulator.md#what-it-does-not-hold),
 which says why a limit here can run out on an emulated controller: [time limits](docs/architecture.md#time-limits).
 
