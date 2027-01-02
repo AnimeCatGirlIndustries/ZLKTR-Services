@@ -25,6 +25,7 @@
 
 """
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -92,13 +93,13 @@ def select(args):
             raise Refused(f'--clear takes no image: it clears {catalog.BOOT}')
         before = catalog.clear()
         print(f'{catalog.BOOT}: nothing (was {before or "nothing"}); the boot loader finds no file at its next boot')
-        print(ask.serving(ask.ADDRESS, ask.PORT)[1])
+        print(ask.look(ask.serving, ask.ADDRESS, ask.PORT)[1])
         return 0
     if args.name is None:
         raise Refused('select needs an image')
     boot, before = catalog.select(args.name)
     print(f'{boot}: {args.name} (was {before or "nothing"}); the boot loader fetches it at its next boot')
-    print(ask.serving(ask.ADDRESS, ask.PORT)[1])
+    print(ask.look(ask.serving, ask.ADDRESS, ask.PORT)[1])
     return 0
 
 
@@ -127,7 +128,9 @@ def serve(args):
     if args.check or args.watch:
         to = (ask.ADDRESS if args.address == EVERY else args.address, ask.PORT if args.port is None else args.port)
         if args.watch:
-            return ask.watch(*to)
+            with contextlib.suppress(KeyboardInterrupt):        # how a watch is ended
+                ask.watch(*to)
+            return 0
         well, lines = ask.check(*to)
         print('\n'.join(lines))
         return 0 if well else EXIT['refused']

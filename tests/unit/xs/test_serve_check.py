@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """`xs serve --check`, `--watch` and what `xs select` says of the server, against a real server on localhost."""
 import json
+import re
 import socket
 import threading
 
@@ -13,6 +14,7 @@ from zlktr_services.util import journal
 from zlktr_services.util.store import store as where
 
 BOOT = catalog.BOOT
+REAL_PORT = ask.PORT                         # as it is before the tests' own is set
 
 
 @pytest.fixture
@@ -76,21 +78,23 @@ def test_nothing_selected_is_no_fault(images, running, capsys):
 
 def test_a_server_of_another_store_is_a_fault(images, running, capsys, fits):
     other = (fits('b') / 'boot.itb').read_bytes()
-    running({BOOT: other}.get)
+    _, records = running({BOOT: other}.get)
     assert cli.main(['serve', '--check']) == 1
     assert capsys.readouterr().out.startswith(f'FAULT: the server gives {images["b"][:12]} and a ({images["a"][:12]}) is selected here')
-    running({}.get)
+    _, more = running({}.get)
     assert cli.main(['serve', '--check']) == 1
     assert capsys.readouterr().out.startswith(f'FAULT: the server gives nothing and a ({images["a"][:12]}) is selected here')
+    assert records == more == []
 
 
 def test_an_image_the_server_refuses_is_a_fault(images, running, capsys):
-    running()
+    _, records = running()
     path = where() / 'images' / 'a' / 'boot.img'
     path.unlink()
     path.write_bytes(b'another')
     assert cli.main(['serve', '--check']) == 1
-    assert capsys.readouterr().out.startswith('FAULT: the server refuses a (')
+    assert capsys.readouterr().out.startswith('FAULT: the server refuses the image selected in its store; a (')
+    assert records == []
 
 
 def test_another_program_on_the_port_is_a_fault(images, capsys, monkeypatch):
@@ -107,7 +111,7 @@ def test_another_program_on_the_port_is_a_fault(images, capsys, monkeypatch):
         thread.start()
         assert cli.main(['serve', '--check']) == 1
         thread.join()
-    assert 'is not this xs serve' in capsys.readouterr().out
+    assert 'does not answer a check' in capsys.readouterr().out
 
 
 def test_the_last_fetch_is_the_controllers_and_says_how_it_ended(images, running, capsys):
@@ -121,21 +125,29 @@ def test_the_last_fetch_is_the_controllers_and_says_how_it_ended(images, running
     fetched(name='another', sha256=images['b'])
     assert last().startswith('last fetched: cccccccccccc, in no image here, whole, ')
     fetched(sha256=images['a'], passed=False, error='no acknowledgement of block 7')
-    assert last().startswith('last fetched: a, NOT WHOLE (no acknowledgement of block 7), ')
+    assert last().startswith('last fetched: a, NOT WHOLE ("no acknowledgement of block 7"), ')
     fetched(passed=False, error='not found')
-    assert last().startswith('last fetched: no image, NOT WHOLE (not found), ')
+    assert last().startswith('last fetched: no image, NOT WHOLE ("not found"), ')
+    fetched(passed=False, error='x\nup: all well\x1b[2J')          # a client's own words
+    assert '("x\\nup: all well\\u001b[2J")' in last()
+    fetched(name='/' + BOOT, sha256=images['b'])
+    assert last().startswith('last fetched: b, whole, ')
+    catalog.rename('a', 'c')
+    catalog.add('d', where() / 'images' / 'c' / 'boot.img')
+    fetched(sha256=images['a'])
+    assert last().startswith('last fetched: c or d, whole, ')
 
 
 def test_the_watch_says_what_changes_and_nothing_else(images, running, capsys, monkeypatch):
     """Three looks alike, a selection, and the server gone."""
     _, records = running()
-    monkeypatch.setattr(ask, 'PERIOD', 0)
     looks = []
 
     class Enough(Exception):
         pass
 
     def slept(seconds):
+        assert seconds == ask.PERIOD
         looks.append(capsys.readouterr().out)
         if len(looks) == 3:
             catalog.select('b')
@@ -149,6 +161,7 @@ def test_the_watch_says_what_changes_and_nothing_else(images, running, capsys, m
     assert looks[1:3] == ['', '']
     assert f'up: {BOOT} is a (' in looks[0] and f'up: {BOOT} is b (' in looks[3] and 'FAULT: nothing answers' in looks[4]
     assert looks[3].count('\n') == 1                      # the last fetch had not changed
+    assert re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  up: ', looks[0])
     assert records == []
 
 
@@ -177,3 +190,99 @@ def test_a_check_gets_the_hash_and_no_bytes(images, running):
         with pytest.raises(TimeoutError):
             link.recvfrom(1024)
     assert records == [], json.dumps(records)
+
+
+def test_the_server_and_the_questions_are_on_the_loaders_port(monkeypatch):
+    """69: what a boot loader's TFTP asks, and no option of ours tells it another."""
+    assert REAL_PORT == 69
+    asked, served = [], []
+    monkeypatch.setattr(ask, 'asked', lambda *to: asked.append(to))
+    monkeypatch.setattr(server, 'serve', lambda find, *at, **options: served.append(at[:2]))
+    monkeypatch.setattr(cli.boot_listen, 'serve', lambda record, stop: stop.wait())
+    monkeypatch.setattr(cli.os, 'execv', lambda *a: None)
+    cli.main(['serve'])
+    cli.main(['serve', '--check'])
+    cli.main(['serve', '--check', '--address', '192.0.2.1', '--port', '70'])
+    assert served == [('0.0.0.0', ask.PORT)] and asked == [('127.0.0.1', ask.PORT), ('192.0.2.1', 70)]
+
+
+@pytest.fixture
+def answering(monkeypatch):
+    """`answering(*replies)`: a program on the port that gives each question the next reply; None: it says nothing."""
+    monkeypatch.setattr(ask, 'WAIT', 1.0)
+    link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    link.bind(('127.0.0.1', 0))
+    monkeypatch.setattr(ask, 'PORT', link.getsockname()[1])
+
+    def start(*replies):
+        def answer():
+            for reply in replies:
+                client = link.recvfrom(1024)[1]
+                if reply is not None:
+                    link.sendto(reply, client)
+        threading.Thread(target=answer, daemon=True).start()
+    yield start
+    link.close()
+
+
+@pytest.mark.parametrize('reply', [
+    b'', b'\0', b'\0\6', b'\0\6zlktr.check', b'\0\6zlktr.check\0\xff\0', b'\0\6zlktr.check\0up\x1b[2J\0',
+    b'\0\6tsize\x007\0', b'\0\6tsize\0' + b'a' * 64 + b'\0', b'\0\5\0\4Illegal\0', b'\0\5'])
+def test_an_answer_that_is_no_answer_to_a_check_is_a_fault_and_leaves_the_selection(images, answering, capsys, reply):
+    answering(reply)
+    assert cli.main(['select', 'b']) == 0
+    said = capsys.readouterr().out.splitlines()
+    assert len(said) == 2 and 'does not answer a check' in said[1]
+    assert catalog.read()['selected'] == {BOOT: 'b'}
+
+
+def test_a_question_that_is_lost_is_asked_again(images, answering, capsys):
+    answering(None, b'\0\6zlktr.check\0' + images['a'].encode() + b'\0')
+    assert cli.main(['serve', '--check']) == 0
+
+
+def test_a_selection_made_during_the_question_is_not_a_fault(images, capsys, monkeypatch):
+    def asked(address, port):
+        now = catalog.read()['images'][catalog.read()['selected'][BOOT]]['sha256']
+        catalog.select('b')                               # just after the server looked
+        return now
+    monkeypatch.setattr(ask, 'asked', asked)
+    assert cli.main(['serve', '--check']) == 0
+    assert f'up: {BOOT} is b (' in capsys.readouterr().out
+
+
+def broken(text):
+    def change(store):
+        (store / 'catalog.json').write_text(text)
+    return change
+
+
+@pytest.mark.parametrize('change, why', [
+    (broken('not JSON'), 'this cannot be looked at'),
+    (broken(json.dumps({'images': {}, 'selected': {BOOT: 'gone'}})), 'gone is selected and not in the catalog'),
+    (lambda store: store.rename(store.with_name('away')), 'which is not a directory')])
+def test_a_look_that_fails_is_a_fault_and_the_watch_goes_on(images, running, store, capsys, monkeypatch, change, why):
+    running()
+    looks = []
+
+    def slept(seconds):
+        looks.append(capsys.readouterr().out)
+        if len(looks) == 1:
+            change(store)
+        if len(looks) == 3:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(ask.time, 'sleep', slept)
+    assert cli.main(['serve', '--watch']) == 0            # an interrupt is how it ends
+    assert 'up: ' in looks[0] and 'FAULT: ' in looks[1] and why in looks[1] and looks[2] == ''
+    assert cli.main(['serve', '--check']) == 1
+
+
+def test_a_question_that_cannot_be_sent_says_why(images, capsys):
+    assert cli.main(['serve', '--check', '--port', '70000']) == 1
+    assert capsys.readouterr().out.startswith('FAULT: this cannot be looked at: ')
+
+
+def test_check_and_watch_are_one_or_the_other(capsys, monkeypatch):
+    monkeypatch.setattr(ask, 'watch', lambda *to: None)
+    with pytest.raises(SystemExit):
+        cli.main(['serve', '--check', '--watch'])

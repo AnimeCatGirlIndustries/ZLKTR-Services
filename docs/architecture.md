@@ -253,7 +253,8 @@ imports and then refuses to serve; its last line says why.
 ### Asking the running server
 
 `src/zlktr_services/delivery/tftp/ask.py`. `xs serve --check` starts nothing and prints two lines: whether the
-controller would get the selected image now, and what it last fetched, from the journal.
+controller would get the selected image now, and the last fetch of the boot name in the journal (the journal never says whose: a
+fetch made by hand counts too).
 
     up: xdj/boot.itb is NAME (SHA-256's first 12)
     last fetched: NAME, whole, 2027-01-01T11:37:53-0500
@@ -265,15 +266,16 @@ store. No bytes are sent, and nothing is recorded, since it is no fetch.
 | First line | Exit |
 |---|---|
 | `up:` with the selected image, or with nothing when nothing is selected | 0 |
-| `FAULT: nothing answers`: no server runs, after two questions of 3 s each (one that starts again with new code is away for less) | 1 |
-| `FAULT: the server refuses` the selected image: its file is not the one that was added, or does not pass inspection | 1 |
+| `FAULT: nothing answers`, after two questions of 3 s each (a server that starts again with new code is away for less) | 1 |
+| `FAULT: the server refuses` the image selected in its store: its file is not the one that was added, or does not pass inspection | 1 |
 | `FAULT: the server gives` another image, or none: it serves another store | 1 |
-| `FAULT: what answers ... is not this xs serve, or runs older code` | 1 |
+| `FAULT: what answers ... does not answer a check`: another program, an older server, or one that failed at it | 1 |
+| `FAULT: this cannot be looked at`, with the reason: no store, a catalog that cannot be read, an address that cannot be reached | 1 |
 
 A last fetch that was `NOT WHOLE` is said with its reason and does not change the exit status: it is the past. `xs serve --watch`
-looks every 10 s until it is stopped and prints a line, with the time, only when it is not what it was. `xs select` prints
-the first line after each selection; the selection stands whatever it says, and no command waits for the server or
-refuses because of it. Not looked at: the answer to a loader's DHCP broadcast, which the server itself ends with
+looks every 10 s until it is interrupted, through any fault, and prints a line, with the time, only when it is not what it was. `xs select` prints
+the first line after each selection; the selection stands and the exit status is 0 whatever it says; with no server
+that line takes 6 s. Not looked at: the answer to a loader's DHCP broadcast, which the server itself ends with
 ([network.md](network.md#the-boot-servers-answer)).
 
 `xs export-tftp DIR` writes the selected image under the same name, with a manifest, for an emulated
