@@ -5,9 +5,8 @@ import json
 import re
 import socket
 import threading
-import time
 
-from conftest import HUNG_SECONDS
+from conftest import HUNG_SECONDS, until
 import pytest
 
 from zlktr_services import catalog, cli
@@ -296,9 +295,19 @@ def test_a_server_whose_catalog_is_damaged_still_answers_and_the_loader_goes_on_
         link.sendto(b'\0\1' + BOOT.encode() + b'\0octet\0', ('127.0.0.1', port))
         answer = link.recvfrom(1024)[0]
     assert answer[:4] == b'\0\5\0\2'                       # one of the codes the loader gives up on at once
-    while not records:                                    # written after the answer
-        time.sleep(0.01)
+    until(lambda: records)                                # written after the answer
     assert records[0]['error'].startswith('refused: ') and str(store) not in records[0]['error']
+
+
+def test_a_catalog_that_cannot_be_opened_is_a_refusal_and_its_place_is_not_recorded(images, running, store):
+    port, records = running()
+    (store / 'catalog.json').chmod(0)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as link:
+        link.settimeout(HUNG_SECONDS)
+        link.sendto(b'\0\1' + BOOT.encode() + b'\0octet\0', ('127.0.0.1', port))
+        assert link.recvfrom(1024)[0][:4] == b'\0\5\0\2'
+    until(lambda: records)
+    assert records[0]['error'] == 'refused: PermissionError: Permission denied'
 
 
 def test_a_question_that_cannot_be_sent_says_why(images, capsys):

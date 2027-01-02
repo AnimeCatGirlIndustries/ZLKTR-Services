@@ -78,7 +78,9 @@ def transfer(find, request, client, address, record, retry=None):
             except Exception as failure:  # a damaged store fails in more ways than it refuses, and the loader waits on silence
                 # codes 1 and 2 are the ones the boot loader gives up on at once; any other it asks again
                 link.sendto(error(2, 'Access violation'), client)
-                entry['error'] = f'refused: {failure}' if isinstance(failure, Refused) else f'refused: {type(failure).__name__}: {failure}'
+                # an OSError's own text has the file's whole path, which a record never has
+                why = failure.strerror if isinstance(failure, OSError) else failure
+                entry['error'] = f'refused: {why}' if isinstance(failure, Refused) else f'refused: {type(failure).__name__}: {why}'
                 return
             if data is None:
                 link.sendto(error(1, 'File not found'), client)

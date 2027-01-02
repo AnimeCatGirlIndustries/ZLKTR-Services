@@ -239,8 +239,8 @@ none gets 512-byte blocks, one at a time. Each transfer runs in its own thread o
 sent again after a second with no progress, up to eight times in a row.
 At every request the catalog reads the selected file once, checks it against its entry and inspects it;
 the server sends those bytes from memory, so nothing done to the store while a transfer runs changes what it
-sends. A file that is not the one that was added, or does not pass inspection, is answered with a TFTP
-access violation, which the boot loader does not retry: it goes on to its NAND slots.
+sends. A file that is not the one that was added, or does not pass inspection, and a store that is damaged or
+cannot be read, is answered with a TFTP access violation, which the boot loader does not retry: it goes on to its NAND slots.
 
 Every transfer is written to the journal as a `tftp transfer` entry: the name, whether it passed, the
 bytes and their SHA-256, the blocks and how many were sent again, or why it was refused. The client's address is never written. When this
@@ -267,7 +267,7 @@ store. No bytes are sent, and nothing is recorded, since it is no fetch.
 |---|---|
 | `up:` with the selected image, or with nothing when nothing is selected | 0 |
 | `FAULT: nothing answers`, after two questions of 3 s each (a server that starts again with new code is away for less) | 1 |
-| `FAULT: the server refuses` the image selected in its store: its file is not the one that was added, or does not pass inspection | 1 |
+| `FAULT: the server refuses` the image selected in its store: its file is not the one that was added, or does not pass inspection, or that store is damaged or cannot be read | 1 |
 | `FAULT: the server gives` another image, or none: it serves another store | 1 |
 | `FAULT: what answers ... does not answer a check`: another program, an older server, or one that failed at it | 1 |
 | `FAULT: this cannot be looked at`, with the reason: no store, a catalog that cannot be read, an address that cannot be reached | 1 |
