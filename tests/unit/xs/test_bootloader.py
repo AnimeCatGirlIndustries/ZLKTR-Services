@@ -536,6 +536,7 @@ def test_a_running_release_is_refused_with_nothing_written(tmp_path, controller,
 
 @pytest.mark.parametrize('asked, answer, why', [
     ('cat /proc/device-tree/model', 'Pioneer DJ XDJ-XZ', 'the package is for emulator, the controller is hardware'),
+    ('cat /proc/device-tree/model', 'another board', 'the controller is not an XDJ-XZ: its tree says another board'),
     ('/sbin/mtd-block-write --version', 'mtd-block-write v0', 'the bounded raw MTD writer is required'),
     ('i=0; while pidof', 'running', 'is still running on the controller'),
     ('sha256sum /sbin/mtd-block-write', '0' * 64 + '  x', 'mtd-block-write differs from qualified input'),
