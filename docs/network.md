@@ -52,8 +52,8 @@ boot. The editable installation reloads after source changes settle for five
 seconds, active transfers finish and the updated code imports successfully.
 Use an isolated checkout for development.
 
-`xs serve --check`, from any checkout, says whether the server answers, which image it gives and what the controller
-last fetched; `xs serve --watch` keeps looking and prints what changes. See
+`xs serve --check`, from any checkout, says whether the server answers, which image it gives and the last
+fetch in the journal; `xs serve --watch` keeps looking and prints what changes. See
 [asking the running server](architecture.md#asking-the-running-server).
 
 Check the journal's `tftp transfer` records for requested names, errors and hashes.

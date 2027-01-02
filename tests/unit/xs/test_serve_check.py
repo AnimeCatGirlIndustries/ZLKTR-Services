@@ -195,12 +195,13 @@ def test_a_check_gets_the_hash_and_no_bytes(images, running):
 def test_the_server_and_the_questions_are_on_the_loaders_port(monkeypatch):
     """69: what a boot loader's TFTP asks, and no option of ours tells it another."""
     assert REAL_PORT == 69
-    asked, served = [], []
+    asked, served, listening = [], [], threading.Event()
     monkeypatch.setattr(ask, 'asked', lambda *to: asked.append(to))
     monkeypatch.setattr(server, 'serve', lambda find, *at, **options: served.append(at[:2]))
-    monkeypatch.setattr(cli.boot_listen, 'serve', lambda record, stop: stop.wait())
+    monkeypatch.setattr(cli.boot_listen, 'serve', lambda record, stop: (listening.set(), stop.wait()))
     monkeypatch.setattr(cli.os, 'execv', lambda *a: None)
     cli.main(['serve'])
+    assert listening.wait(HUNG_SECONDS)                    # its thread has the stand-in, not the real one later
     cli.main(['serve', '--check'])
     cli.main(['serve', '--check', '--address', '192.0.2.1', '--port', '70'])
     assert served == [('0.0.0.0', ask.PORT)] and asked == [('127.0.0.1', ask.PORT), ('192.0.2.1', 70)]
@@ -209,7 +210,7 @@ def test_the_server_and_the_questions_are_on_the_loaders_port(monkeypatch):
 @pytest.fixture
 def answering(monkeypatch):
     """`answering(*replies)`: a program on the port that gives each question the next reply; None: it says nothing."""
-    monkeypatch.setattr(ask, 'WAIT', 1.0)
+    monkeypatch.setattr(ask, 'WAIT', HUNG_SECONDS)
     link = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     link.bind(('127.0.0.1', 0))
     monkeypatch.setattr(ask, 'PORT', link.getsockname()[1])
@@ -236,7 +237,9 @@ def test_an_answer_that_is_no_answer_to_a_check_is_a_fault_and_leaves_the_select
     assert catalog.read()['selected'] == {BOOT: 'b'}
 
 
-def test_a_question_that_is_lost_is_asked_again(images, answering, capsys):
+def test_a_question_that_is_lost_is_asked_again(images, answering, capsys, monkeypatch):
+    monkeypatch.setattr(ask, 'WAIT', 1.0)                 # waited out once
+    monkeypatch.setattr(ask, 'TRIES', HUNG_SECONDS)
     answering(None, b'\0\6zlktr.check\0' + images['a'].encode() + b'\0')
     assert cli.main(['serve', '--check']) == 0
 
@@ -258,7 +261,8 @@ def broken(text):
 
 
 @pytest.mark.parametrize('change, why', [
-    (broken('not JSON'), 'this cannot be looked at'),
+    (broken('not JSON'), 'catalog.json is not a catalog: '),
+    *((broken(text), 'catalog.json is not a catalog') for text in ('{}', '[]', 'null', '{"images": {}, "selected": null}')),
     (broken(json.dumps({'images': {}, 'selected': {BOOT: 'gone'}})), 'gone is selected and not in the catalog'),
     (lambda store: store.rename(store.with_name('away')), 'which is not a directory')])
 def test_a_look_that_fails_is_a_fault_and_the_watch_goes_on(images, running, store, capsys, monkeypatch, change, why):
@@ -277,9 +281,41 @@ def test_a_look_that_fails_is_a_fault_and_the_watch_goes_on(images, running, sto
     assert cli.main(['serve', '--check']) == 1
 
 
+@pytest.mark.parametrize('text', ['not JSON', '{}', 'null'])
+def test_a_server_whose_catalog_is_damaged_still_answers_and_the_loader_goes_on_at_once(images, running, store, text):
+    port, records = running()
+    (store / 'catalog.json').write_text(text)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as link:
+        link.settimeout(HUNG_SECONDS)
+        link.sendto(b'\0\1' + BOOT.encode() + b'\0octet\0', ('127.0.0.1', port))
+        answer = link.recvfrom(1024)[0]
+    assert answer[:4] == b'\0\5\0\2'                       # one of the codes the loader gives up on at once
+
+
 def test_a_question_that_cannot_be_sent_says_why(images, capsys):
     assert cli.main(['serve', '--check', '--port', '70000']) == 1
     assert capsys.readouterr().out.startswith('FAULT: this cannot be looked at: ')
+
+
+@pytest.mark.parametrize('command', [['select', 'b'], ['select', '--clear'], ['serve', '--check']])
+def test_a_question_the_system_refuses_to_send_is_not_taken_for_silence(images, capsys, monkeypatch, command):
+    """As macOS does without the local network permission. A selection is made all the same."""
+    class Refusing(socket.socket):
+        def sendto(self, *_):
+            raise PermissionError(1, 'Operation not permitted')
+    monkeypatch.setattr(ask.socket, 'socket', Refusing)
+    assert cli.main(command) == (1 if command[0] == 'serve' else 0)
+    said = capsys.readouterr().out
+    assert 'FAULT: this cannot be looked at: PermissionError' in said and 'nothing answers' not in said
+    assert catalog.read()['selected'].get(BOOT) == {'b': 'b', '--clear': None, '--check': 'a'}[command[1]]
+
+
+def test_a_journal_that_cannot_be_read_is_a_fault_though_the_server_is_up(images, running, capsys):
+    running()
+    fetched(sha256=7)
+    assert cli.main(['serve', '--check']) == 1
+    said = capsys.readouterr().out.splitlines()
+    assert said[0].startswith('up: ') and said[1].startswith('FAULT: this cannot be looked at: TypeError')
 
 
 def test_check_and_watch_are_one_or_the_other(capsys, monkeypatch):

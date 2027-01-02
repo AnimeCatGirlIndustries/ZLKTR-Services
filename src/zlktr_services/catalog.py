@@ -60,11 +60,17 @@ def image_path(name):
 
 
 def read():
-    """The catalog as it is now: {'images': {name: entry}, 'selected': {boot name: image name}}."""
+    """The catalog as it is now: {'images': {name: entry}, 'selected': {boot name: image name}}; refused when the file holds
+    anything else."""
     path = store() / FILE
     if not path.is_file():
         return {'images': {}, 'selected': {}}
-    return json.loads(path.read_text())
+    try:
+        held = json.loads(path.read_text())
+    except ValueError as failure:
+        raise Refused(f'{path} is not a catalog: {failure}') from failure
+    require(isinstance(held, dict) and all(isinstance(held.get(part), dict) for part in ('images', 'selected')), f'{path} is not a catalog')
+    return held
 
 
 @contextmanager

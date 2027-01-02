@@ -431,7 +431,7 @@ def parser():
     served.add_argument('--address', default=EVERY, help='every address by default, which is how an ordinary process takes port 69 on macOS')
     served.add_argument('--port', type=int, help=f'{ask.PORT} by default')
     looks = served.add_mutually_exclusive_group()
-    looks.add_argument('--check', action='store_true', help='start nothing: say whether the running server answers, which image it gives and what the controller last fetched; exit 1 when it does not give the selected image')
+    looks.add_argument('--check', action='store_true', help='start nothing: say whether the running server answers, which image it gives and the last fetch in the journal; exit 1 when it does not give the selected image')
     looks.add_argument('--watch', action='store_true', help='the same look every few seconds until stopped; only what has changed is printed')
     served.set_defaults(action=serve)
 

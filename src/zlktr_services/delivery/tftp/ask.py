@@ -90,8 +90,8 @@ def look(what, *args):
     """What `what` says; when it fails, that, as a fault: a look is for information, and never ends what asked for it."""
     try:
         return what(*args)
-    except (OSError, ValueError, OverflowError) as failure:
-        return False, f'FAULT: this cannot be looked at: {failure}'
+    except Exception as failure:  # a damaged store raises KeyError and TypeError too, whose text alone says little
+        return False, f'FAULT: this cannot be looked at: {type(failure).__name__}: {failure}'
 
 
 def check(address, port):
