@@ -48,17 +48,11 @@ Found by the review of 2026-12-01 and still open; each is a check on this comput
   not refused as a pair.
 - Packaging needs the tools of this computer; on a fresh or offline host it is untried.
 
-Found by the review of 2027-01-01: checks of the loader and slot writers that are made and have no
-test that fails without them. It did not look at the flash root's, the boot environment's or the loader package's.
-
-- `delivery/slot.py`: the package's kind and target, a file outside it, its snapshot, its actions' order, range
-  and place on the chip; the slot changed between the plan and the write; the wait for
-  the writer before the final read-back.
-- `delivery/nand_io.py`: a partition's fields incomplete, its name or type, and one that is not writable.
-- `delivery/bootloader.py`: the partition's place, room in RAM, a finished copy whose parity is wrong, a short read,
-  the NAND changed after the plan; before each step the geometry, the position and the block's hash; the finished copy read
-  through ECC.
-- `delivery/device.py`: an image whose tree lacks a partition it needs, and a running kernel without a tree.
+Each check in `delivery/slot.py`, `nand_io.py`, `bootloader.py` and `device.py` has a test that fails without it, but
+three in `bootloader.py` that repeat what is already known there, and so cannot fail: the partition's length in
+`position`, and before a step its block's hash and, before the FCBs, the copy's raw bytes. They go when the writers
+move to the flash tool. The checks of the flash root's writer, the boot environment's and the loader package's reader have not been
+looked at this way.
 
 For the flash tool, which is to be apart from `xs`: one update of kernel and root that either completes or goes
 back.

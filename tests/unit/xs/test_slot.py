@@ -199,6 +199,64 @@ def test_an_action_whose_hash_is_not_of_the_files_is_refused(tmp_path, field):
         slot.read(path, 'install')
 
 
+def reorder(manifest):
+    manifest['actions'].reverse()
+
+
+@pytest.mark.parametrize('change, why', [
+    (lambda m: m.update(kind='nand-boot'), 'not an XDJ-XZ nand-slot package'),
+    (lambda m: m.update(schema=2), 'not an XDJ-XZ nand-slot package'),
+    (lambda m: m.update(platform='another'), 'not an XDJ-XZ nand-slot package'),
+    (lambda m: m.update(target='anything'), 'unknown target'),
+    (lambda m: m['files']['ecc'].update(file='../slot-ecc.bin'), 'ecc is outside the package'),
+    (lambda m: m['snapshot'].update(kernel_b_sha256='0' * 64), 'the snapshot is not the before file'),
+    (reorder, 'actions are not in ascending order, once each'),
+    (lambda m: m['actions'].insert(0, m['actions'][0]), 'actions are not in ascending order, once each'),
+    (lambda m: m['actions'][-1].update(offset=SIZE), "an action outside kernel_b's erase blocks"),
+    (lambda m: m['actions'][-1].update(offset=m['actions'][-1]['offset'] + 1), "an action outside kernel_b's erase blocks"),
+    (lambda m: m['actions'][0].update(bytes=2 * G.erase), "an action outside kernel_b's erase blocks"),
+    (lambda m: m['actions'][1].update(nand_offset=0), f'nand_offset differs from the slot\'s at {G.erase:#x}')])
+def test_a_package_that_is_not_what_it_says_is_refused(tmp_path, change, why):
+    path = package(tmp_path / 'install', STOCK, FIT, ECC)
+    (tmp_path / 'slot-ecc.bin').write_bytes(ECC)          # outside the package, and the same bytes
+    manifest = json.loads((path / 'manifest.json').read_text())
+    change(manifest)
+    (path / 'manifest.json').write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match=why):
+        slot.read(path, 'install')
+
+
+@pytest.mark.parametrize('block, why', [(0, 'kernel_b changed after the preflight'), (40, "kernel_b differs outside the package's blocks")])
+def test_a_slot_that_changes_between_the_plan_and_the_write_is_not_written(tmp_path, controller, monkeypatch, block, why):
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC})
+    directory = slot.run_directory
+
+    def changed(kind):                                    # the first thing after the plan
+        unit_.mtd[4][:] = with_blocks(STOCK, {block: 0x11})
+        return directory(kind)
+    monkeypatch.setattr(slot, 'run_directory', changed)
+    with pytest.raises(ValueError, match=why):
+        slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
+    assert unit_.writes == [] and unit_.files == {}
+
+
+def test_a_slot_is_not_called_written_while_a_writer_still_runs(tmp_path, controller, monkeypatch):
+    unit_ = controller(STOCK, ecc_for={sha256(FIT): ECC})
+    monkeypatch.setattr(unit, 'run', lambda command, *rest, **named:
+                        b'running' if command.startswith('i=0; while pidof') and unit_.writes else unit_.run(command, *rest, **named))
+    with pytest.raises(ValueError, match='mtd-block-write is still running on the controller'):
+        slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
+    assert not list((stores.store() / 'slots').glob('*/kernel_b-after.raw'))
+
+
+def test_a_slot_whose_read_back_met_an_uncorrectable_page_is_an_error(tmp_path, controller, monkeypatch):
+    controller(STOCK, ecc_for={sha256(FIT): ECC})
+    counts = iter([(0, 0), (1, 0)])
+    monkeypatch.setattr(slot, 'ecc_counts', lambda name: next(counts))
+    with pytest.raises(ValueError, match='kernel_b does not read back through ECC as the package says'):
+        slot.write(package(tmp_path / 'install', STOCK, FIT, ECC), 'install', say=lambda line: None)
+
+
 @pytest.mark.parametrize('name, file', [('before', 'kernel_b-before.raw'), ('after', 'kernel_b-after.raw'), ('ecc', 'slot-ecc.bin')])
 @pytest.mark.parametrize('damage', [lambda data: data[:-1], lambda data: bytes([data[0] ^ 1]) + data[1:]], ids=['short', 'changed'])
 def test_a_damaged_file_of_a_package_is_refused(tmp_path, name, file, damage):
@@ -208,8 +266,10 @@ def test_a_damaged_file_of_a_package_is_refused(tmp_path, name, file, damage):
         slot.read(path, 'install')
 
 
-@pytest.mark.parametrize('line, value, why', [(6, '1', r'mtd0 \(boot\) has bad blocks'), (4, '4096', "boot writesize is 4096, not the package's")])
-def test_a_partition_with_a_bad_block_or_another_geometry_is_refused(tmp_path, controller, monkeypatch, line, value, why):
+@pytest.mark.parametrize('line, value, why', [
+    (0, 'env', 'MTD device/name/type differs'), (1, 'nor', 'MTD device/name/type differs'), (7, '0x0', 'MTD is not writable'),
+    (7, None, 'MTD geometry is incomplete'), (6, '1', r'mtd0 \(boot\) has bad blocks'), (4, '4096', "boot writesize is 4096, not the package's")])
+def test_a_partition_that_is_not_as_the_package_needs_it_is_refused(tmp_path, controller, monkeypatch, line, value, why):
     """By the preflight that the loader writer shares."""
     unit_ = controller(STOCK)
 
@@ -218,7 +278,7 @@ def test_a_partition_with_a_bad_block_or_another_geometry_is_refused(tmp_path, c
         if not command.startswith('for f in name'):
             return answer
         lines = answer.decode().splitlines()
-        lines[line] = value
+        lines[line:line + 1] = [] if value is None else [value]
         return '\n'.join(lines).encode()
     monkeypatch.setattr(unit, 'run', run)
     with pytest.raises(ValueError, match=why):

@@ -378,6 +378,17 @@ def test_arming_needs_the_package_written(tmp_path, controller):
         delivery.arm(path)
 
 
+def test_arming_needs_a_restart_it_knows_and_the_tool_for_it(tmp_path, controller, monkeypatch):
+    path, unit = package(tmp_path / 'b', STOCK, NEW_B, 2), controller(NEW_B)
+    with pytest.raises(ValueError, match='unknown restart mode'):
+        delivery.arm(path, mode='another')
+    monkeypatch.setattr(delivery.unit, 'run', lambda command, *rest, **named:
+                        b'' if command.startswith('test -x /sbin/recovery-reboot') else unit.run(command, *rest, **named))
+    with pytest.raises(ValueError, match='named restart tool absent'):
+        delivery.arm(path)
+    assert unit.files == {}
+
+
 def test_restore_is_the_same_writer_on_another_package(tmp_path, controller):
     path = package(tmp_path / 'r', NEW_A, STOCK, 1, operation='restore')
     unit = controller(NEW_A)
@@ -466,6 +477,24 @@ def test_a_capture_whose_two_reads_of_the_boot_partition_differ_is_refused_and_k
     assert not (tmp_path / 'capture').exists()
 
 
+def test_a_capture_is_not_made_over_another_or_of_partitions_that_disagree(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+    (tmp_path / 'there').mkdir()
+    with pytest.raises(ValueError, match='capture directory already exists'):
+        delivery.capture(tmp_path / 'there')
+
+    def run(command, *rest, **named):
+        data = unit.run(command, *rest, **named)
+        if not command.startswith('for f in name') or not data.startswith(b'kernel_b'):
+            return data
+        lines = data.decode().splitlines()
+        return '\n'.join([*lines[:3], str(2 * ERASE), *lines[4:]]).encode()
+    monkeypatch.setattr(delivery.unit, 'run', run)
+    with pytest.raises(ValueError, match="the partitions disagree about the NAND's geometry"):
+        delivery.capture(tmp_path / 'capture')
+    assert not (tmp_path / 'capture').exists()
+
+
 def test_a_capture_holds_both_kernel_slots_as_well(tmp_path, controller):
     controller(STOCK)
     record = delivery.capture(tmp_path / 'capture')
@@ -511,7 +540,9 @@ def test_a_running_release_is_refused_with_nothing_written(tmp_path, controller,
     ('i=0; while pidof', 'running', 'is still running on the controller'),
     ('sha256sum /sbin/mtd-block-write', '0' * 64 + '  x', 'mtd-block-write differs from qualified input'),
     ('sha256sum /sbin/recovery-reboot', '0' * 64 + '  x', 'recovery-reboot differs from qualified input'),
-    ('cat /sys/class/reboot-mode', 'normal', 'secondary reboot mode unavailable')])
+    ('cat /sys/class/reboot-mode', 'normal', 'secondary reboot mode unavailable'),
+    ('awk', 'ext4', '/tmp on the controller is not RAM'),
+    ('df -k', '2047', '/tmp on the controller has 2047 kB free, 2048 kB are needed')])
 def test_a_recovery_that_is_not_as_the_write_needs_it_is_refused_with_nothing_written(tmp_path, controller, monkeypatch, asked, answer, why):
     unit = controller(STOCK)
     run = unit.run
@@ -544,6 +575,100 @@ def test_another_environment_or_a_restart_during_the_write_stops_it_before_the_n
     with pytest.raises(ValueError, match=why):
         delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
     assert len(unit.writes) == 4 and all(startable(state, STOCK, NEW_A) for state in unit.states)
+
+
+def test_a_package_for_a_boot_partition_elsewhere_than_the_running_table_is_refused(tmp_path, controller):
+    unit = controller(STOCK)
+    with pytest.raises(ValueError, match='the package is for boot as mtd1.* the running kernel has it as mtd0'):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1, change=lambda m: m['partition'].update(mtd=1)), 'install', say=quiet)
+    assert unit.writes == []
+
+
+def test_a_finished_copy_whose_parity_is_wrong_is_not_called_installed(tmp_path, controller):
+    controller(NEW_B, ecc_wrong=True)
+    with pytest.raises(ValueError, match='loader copy 2 matches raw but does not read back through ECC as the package says'):
+        delivery.plan(package(tmp_path / 'b', STOCK, NEW_B, 2))
+
+
+def test_a_short_raw_read_is_refused(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+    monkeypatch.setattr(delivery.unit, 'run', lambda command, *rest, **named:
+                        unit.run(command, *rest, **named)[:-1 if command.startswith('busybox nanddump -n -o') else None])
+    with pytest.raises(ValueError, match='short raw NAND read'):
+        delivery.write(package(tmp_path / 'b', STOCK, NEW_B, 2), 'install', say=quiet)
+    assert unit.writes == []
+
+
+def test_an_other_copy_that_reads_short_through_ecc_keeps_copy_1(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+    monkeypatch.setattr(delivery, 'ecc', lambda label, size, offset=0: nand_io.ecc(label, size, offset)[:-1])
+    with pytest.raises(ValueError, match='loader copy 2 does not read through ECC; copy 1 is left as it is'):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert unit.writes == []
+
+
+def test_a_boot_partition_that_changes_between_the_plan_and_the_write_is_not_written(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+    directory = delivery.run_directory
+
+    def changed(kind):                                    # the first thing after the plan
+        unit.boot[-1] ^= 1
+        return directory(kind)
+    monkeypatch.setattr(delivery, 'run_directory', changed)
+    with pytest.raises(ValueError, match='NAND changed after preflight'):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert unit.writes == [] and unit.files == {}
+
+
+@pytest.mark.parametrize('what, why', [
+    ('a bad block', r'mtd0 \(boot\) has bad blocks'),
+    ('a block elsewhere', "at none of the package's steps"),
+    ('an earlier step', 'the boot partition is not at step 4')])
+def test_a_boot_partition_that_is_not_where_the_last_step_left_it_stops_the_write(tmp_path, controller, monkeypatch, what, why):
+    unit, writes = controller(STOCK), []
+
+    def run(command, *rest, **named):
+        if len(unit.writes) == 4 and not writes:          # once, after the fourth step and its read-back
+            if command.startswith('for f in name') and what == 'a bad block':
+                lines = unit.run(command, *rest, **named).decode().splitlines()
+                return '\n'.join([*lines[:6], '1', lines[7]]).encode()
+            if command.startswith('for f in name'):
+                writes.append(what)
+                if what == 'an earlier step':
+                    unit.boot[:] = unit.states[2]
+                else:
+                    unit.boot[-1] ^= 1
+        return unit.run(command, *rest, **named)
+    monkeypatch.setattr(delivery.unit, 'run', run)
+    with pytest.raises(ValueError, match=why):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert len(unit.writes) == 4
+
+
+def test_a_block_that_does_not_read_back_as_written_stops_the_write(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+
+    def run(command, *rest, **named):
+        data = unit.run(command, *rest, **named)
+        if command.startswith('/sbin/mtd-block-write /dev') and len(unit.writes) == 2:
+            unit.boot[unit.writes[-1] // PAGE * RAW_PAGE + 7] ^= 1       # the writer says nothing is wrong
+        return data
+    monkeypatch.setattr(delivery.unit, 'run', run)
+    with pytest.raises(ValueError, match=f'raw read-back differs at {FCBS[1]:#x}'):
+        delivery.write(package(tmp_path / 'a', STOCK, NEW_A, 1), 'install', say=quiet)
+    assert unit.writes == FCBS[:2]
+
+
+def test_a_finished_copy_is_read_through_ecc_once_more(tmp_path, controller, monkeypatch):
+    unit = controller(STOCK)
+
+    def run(command, *rest, **named):
+        unit.ecc_wrong = len(unit.writes) == 6            # the last FCB is written: only the finished copy's read is left
+        return unit.run(command, *rest, **named)
+    monkeypatch.setattr(delivery.unit, 'run', run)
+    with pytest.raises(ValueError, match='loader copy 2 does not read back through ECC as the package says$'):
+        delivery.write(package(tmp_path / 'b', STOCK, NEW_B, 2), 'install', say=quiet)
+    assert len(unit.writes) == 6
 
 
 @pytest.mark.parametrize('changed', ['env', '/dev/mtd3ro', '/dev/mtd4ro', 'boot'])
